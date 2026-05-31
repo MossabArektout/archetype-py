@@ -160,6 +160,34 @@ def without_type_checking_imports(graph: nx.DiGraph) -> nx.DiGraph:
     return runtime_graph
 
 
+class ImportGraphBuildError(ValueError):
+    """Raised when a Python file cannot be read or parsed for graph building."""
+
+
+def _syntax_error_reason(exc: SyntaxError) -> str:
+    location_parts = []
+    if exc.lineno is not None:
+        location_parts.append(f"line {exc.lineno}")
+    if exc.offset is not None:
+        location_parts.append(f"column {exc.offset}")
+    location = f" ({', '.join(location_parts)})" if location_parts else ""
+    return f"{exc.msg}{location}"
+
+
+def _parse_python_file(file_path: Path) -> ast.AST:
+    """Read and parse a Python file, raising ImportGraphBuildError on failure."""
+    try:
+        source = read_source(file_path)
+    except OSError as exc:
+        raise ImportGraphBuildError(f"failed to read {file_path}: {exc}") from exc
+    try:
+        return ast.parse(source, filename=str(file_path))
+    except SyntaxError as exc:
+        raise ImportGraphBuildError(
+            f"failed to parse {file_path}: {_syntax_error_reason(exc)}"
+        ) from exc
+
+
 def path_to_module(file_path: Path, project_root: Path) -> str:
     """Convert a Python file path to its fully-qualified module path."""
     relative = file_path.relative_to(project_root).with_suffix("")
@@ -358,7 +386,7 @@ def build_import_graph(
 
         graph.add_node(current_module)
 
-        tree = ast.parse(read_source(file_path), filename=str(file_path))
+        tree = _parse_python_file(file_path)
 
         for node, kind in _iter_import_nodes(tree):
             if isinstance(node, ast.Import):

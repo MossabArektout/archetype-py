@@ -33,6 +33,7 @@ from archetype.analysis.cache import (
     load_cached_graph,
 )
 from archetype.analysis.imports import (
+    ImportGraphBuildError,
     build_import_graph,
     discover_package_roots,
     edge_import_sites,
@@ -369,13 +370,17 @@ def check(
         effective_excludes = list(exclude_patterns)
 
     use_cache = True if effective_cache is None else effective_cache
-    load_project(
-        project_path,
-        src_root=src_root,
-        no_cache=not use_cache,
-        exclude_patterns=effective_excludes,
-        include_type_checking=bool(config.include_type_checking_imports),
-    )
+    try:
+        load_project(
+            project_path,
+            src_root=src_root,
+            no_cache=not use_cache,
+            exclude_patterns=effective_excludes,
+            include_type_checking=bool(config.include_type_checking_imports),
+        )
+    except ImportGraphBuildError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
 
     module_name = f"_archetype_user_architecture_{uuid.uuid4().hex}"
     spec = importlib.util.spec_from_file_location(module_name, architecture_file)
