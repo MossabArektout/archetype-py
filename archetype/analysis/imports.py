@@ -31,7 +31,7 @@ def path_to_module(file_path: Path, project_root: Path) -> str:
     relative = file_path.relative_to(project_root).with_suffix("")
     parts = list(relative.parts)
 
-    if parts and parts[-1] in {"__init__", "init"}:
+    if file_path.name == "__init__.py":
         parts = parts[:-1]
 
     return ".".join(parts)
@@ -133,9 +133,6 @@ def discover_package_roots(
     return [resolved_root]
 
 
-_INIT_FILENAMES = ("__init__.py", "init.py")
-
-
 def resolve_module_file(
     module_name: str,
     project_root: Path,
@@ -145,7 +142,7 @@ def resolve_module_file(
     """Return the source file that defines a local module, if any.
 
     Tries each discovered package root for a matching leaf `.py` file or,
-    for a package, `__init__.py`/`init.py`. Used by rules that need to
+    for a package, `__init__.py`. Used by rules that need to
     point a violation at the file defining a module, rather than at one of
     the edges to or from it.
     """
@@ -156,10 +153,9 @@ def resolve_module_file(
         leaf_file = base.with_suffix(".py")
         if leaf_file.is_file():
             return leaf_file
-        for filename in _INIT_FILENAMES:
-            candidate = base / filename
-            if candidate.is_file():
-                return candidate
+        initializer = base / "__init__.py"
+        if initializer.is_file():
+            return initializer
     return None
 
 
@@ -240,7 +236,7 @@ def build_import_graph(
             if isinstance(node, ast.ImportFrom):
                 if node.level and node.level > 0:
                     resolution_context = current_module
-                    if file_path.stem in {"__init__", "init"}:
+                    if file_path.name == "__init__.py":
                         resolution_context = f"{current_module}.__init__"
                     base_module = resolve_relative_import(
                         resolution_context,

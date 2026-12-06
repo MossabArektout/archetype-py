@@ -5,7 +5,11 @@ from pathlib import Path
 
 import archetype.dsl.query as query_module
 from archetype.analysis.cache import ensure_gitignore_entry, get_cache_path
-from archetype.analysis.imports import build_import_graph, discover_package_roots
+from archetype.analysis.imports import (
+    build_import_graph,
+    discover_package_roots,
+    resolve_module_file,
+)
 
 
 def _fixture_root() -> Path:
@@ -370,3 +374,42 @@ def test_graph_retains_base_package_edge_for_star_from_import(tmp_path: Path) ->
     graph = build_import_graph(tmp_path)
 
     assert graph.has_edge("consumer", "pkg")
+
+
+def test_graph_treats_init_as_an_ordinary_module(tmp_path: Path) -> None:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("from . import exports\n", encoding="utf-8")
+    (pkg / "init.py").write_text("from . import sibling\n", encoding="utf-8")
+    (pkg / "exports.py").write_text("", encoding="utf-8")
+    (pkg / "sibling.py").write_text("", encoding="utf-8")
+    (tmp_path / "direct.py").write_text("import pkg.init\n", encoding="utf-8")
+    (tmp_path / "from_import.py").write_text("from pkg import init\n", encoding="utf-8")
+
+    graph = build_import_graph(tmp_path)
+
+    assert graph.has_edge("direct", "pkg.init")
+    assert graph.has_edge("from_import", "pkg.init")
+    assert not graph.has_edge("from_import", "pkg")
+    assert graph.has_edge("pkg.init", "pkg.sibling")
+    assert not graph.has_edge("pkg", "pkg.sibling")
+    assert graph.has_edge("pkg", "pkg.exports")
+    assert not graph.has_node("pkg.__init__")
+
+
+def test_resolve_module_file_distinguishes_init_from_package_initializer(
+    tmp_path: Path,
+) -> None:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    module = pkg / "init.py"
+    module.write_text("", encoding="utf-8")
+
+    assert resolve_module_file("pkg.init", tmp_path) == module
+    assert resolve_module_file("pkg", tmp_path) is None
+
+    initializer = pkg / "__init__.py"
+    initializer.write_text("", encoding="utf-8")
+
+    assert resolve_module_file("pkg", tmp_path) == initializer
+    assert resolve_module_file("pkg.init", tmp_path) == module
