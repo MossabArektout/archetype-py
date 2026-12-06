@@ -1,0 +1,10 @@
+# Exact floors for the runtime dependencies declared in pyproject.toml
+# ([project.dependencies]). CI installs the package with this constraints
+# file (the "packaging" job in ci.yml) to prove that the declared minimum
+# versions still support the full test suite.
+#
+# When raising a floor in pyproject.toml, update the pin here in the same
+# commit so CI keeps testing the new floor.
+networkx==3.0
+click==8.1.0
+rich==13.0.0

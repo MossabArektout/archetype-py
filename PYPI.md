@@ -1,86 +1,223 @@
+<!-- PYPI.md is generated from README.md by scripts/generate_pypi_md.py. -->
+<!-- Do not edit it directly: edit README.md, then run the script. -->
+<!-- CI (ci.yml, packaging job) fails if this file is out of date. -->
+
 # archetype-py
 
-Enforce architectural rules as code. Catch structural violations before they merge.
+**Architecture tests for Python.** Write rules like "the API layer must not import the database" in plain Python, and fail CI the moment someone breaks one.
 
-[GitHub Repository](https://github.com/MossabArektout/archetype-py)  
-[Documentation](https://github.com/MossabArektout/archetype-py#readme)
+Archetype builds a static import graph of your project (your code is never imported or run), checks it against the rules in `architecture.py`, and points at the exact file and line of every violation.
 
-## Why archetype-py
+## Why
 
-Most tooling checks formatting, typing, and tests, but not architecture drift.  
-`archetype-py` lets you codify structural boundaries and enforce them in local runs, CI, and pytest.
+Linters check style, type checkers check types, and tests check behavior. Nothing checks *structure*, so it erodes one reasonable-looking import at a time: the API reaches into the database, one feature package quietly starts depending on another, a circular import appears. The rules that would have prevented it live in team memory and code review comments. That doesn't scale, especially now that AI tools write code faster than anyone can review its shape.
 
-## When to use / When not to use
+Archetype turns those rules into checks that run in CI, in a pre-commit hook, and in pytest.
+
+## When to Use / When Not to Use
 
 Use archetype-py when:
+
 - You want architecture rules to run automatically in CI and pytest.
 - You need to prevent forbidden imports, layer violations, or import cycles.
 - You are adopting architecture checks incrementally in a legacy codebase (baseline mode).
 
 Do not use archetype-py when:
+
 - You only need style/type checks (linters and type checkers are enough).
 - Your project is a very small script with no meaningful module boundaries.
 - You are looking for runtime policy enforcement instead of static import-graph checks.
 
-## Install
+## Quick Start
+
+Install the package (requires Python 3.11+):
 
 ```bash
 pip install archetype-py
 ```
 
-## Quick Start
+Rules live in an `architecture.py` file at your project root. A rule is a plain Python function:
+
+```python
+# architecture.py
+from archetype import imports, rule
+
+@rule("api-must-not-import-db")
+def api_must_not_import_db() -> None:
+    imports("myapp.api").must_not_import("myapp.db")
+```
+
+Run it:
 
 ```bash
-archetype init . --infer
 archetype check .
 ```
 
-`init --infer` reads your import graph and writes rules that already pass: layers, independent packages, protected internals, and cycle checks. Existing problems are added as warnings, so the first run is green and later runs catch new drift.
+When someone breaks the rule, the check names the exact file and line and exits `1`:
 
-Or write rules yourself in `architecture.py`:
+```text
+General
+=======
+  ✗ api-must-not-import-db
+    - myapp/api/routes.py:1
+        imports myapp.db.session
+  0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
+```
+
+Don't want to write rules by hand? Generate them from the structure your code already has:
+
+```bash
+archetype init . --infer
+```
+
+```text
+Analyzed shop: 25 modules, 22 internal imports, 8 top-level components.
+
+  Layers        api → services → repositories → db → core
+  Independent   billing, orders, shipping
+  Protected     core.internal (already leaking)
+  Cycles        found in 2 places (added as a warning)
+  Likely leaks  db → api (1×)
+
+Wrote ./architecture.py: 5 rules, no failures today, 3 warnings pointing at problems that already exist.
+```
+
+The inferred rules pass on today's code, so the first run is green and every later run catches new drift. Problems that already exist are added as warnings, with the evidence in comments, so nothing is hidden. See [how inference works](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md#inferring-rules-from-your-code).
+
+## What You Can Check
+
+| Rule | Example |
+|---|---|
+| Forbidden imports | `imports("myapp.api").must_not_import("myapp.db")` |
+| Forbidden indirect dependencies | `imports("myapp.api").must_not_depend_on("myapp.db")` |
+| Allowlisted imports | `imports("myapp.domain").must_only_import_from("myapp.domain", "myapp.core")` |
+| Layer order | `layers(["myapp.api", "myapp.services", "myapp.db"]).are_ordered()` |
+| Strict layering (no skipping layers) | `layers([...]).are_adjacent()` |
+| Independent feature packages | `independent(["myapp.billing", "myapp.orders", "myapp.shipping"])` |
+| No import cycles | `no_cycles("myapp")` |
+| Private internals | `module("myapp.core.internal").only_imported_within("myapp.core")` |
+| Public API from `__all__` | `public_api("myapp.billing").enforce()` |
+| Deprecated modules with a sunset date | `deprecated("myapp.legacy", sunset="2027-06-30")` |
+| Import depth and coupling limits | `imports("myapp.api.*").fan_out_at_most(8)` |
+| Naming conventions | `classes_in("myapp.services").all_match(r"[A-Z]\w*Service")` |
+
+`imports` comes from `archetype`; the rest come from `archetype.rules`. Every check, the pattern syntax, and worked examples are in **[Writing Rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**.
+
+## A Fuller Example
+
+Rules can be grouped, made warning-only, or scoped to new code:
 
 ```python
-from archetype import rule
-from archetype.rules import layers
+from archetype import group, imports, rule, since, warn
+from archetype.rules import no_cycles
 
-@rule("layers are ordered")
-def layer_order() -> None:
-    layers(["myapp.api", "myapp.services", "myapp.db"]).are_ordered()
+with group("Layer boundaries"):
+    @rule("api-must-not-import-db")
+    def api_must_not_import_db() -> None:
+        imports("myapp.api").must_not_import("myapp.db")
+
+@rule("services-should-not-use-db-internals")
+@warn  # reported, but never fails the run
+def services_should_not_use_db_internals() -> None:
+    imports("myapp.services").must_not_import("myapp.db.internal")
+
+@rule("recent-code-must-not-use-legacy")
+@since("2026-01-01")  # only checks files changed after this date
+def recent_code_must_not_use_legacy() -> None:
+    imports("myapp.api").must_not_import("myapp.legacy")
+
+@rule("no-import-cycles")
+def no_import_cycles() -> None:
+    no_cycles("myapp")
 ```
 
-## Core Features
+```text
+General
+=======
+  ⚠ services-should-not-use-db-internals
+    - myapp/services/reports.py:1
+        imports myapp.db.internal.session
+  ✓ recent-code-must-not-use-legacy (since 2026-01-01)
+  ✓ no-import-cycles
+  2 passed, 0 failed
 
-- Architecture rules for forbidden imports, allowlisted imports, and protected boundaries
-- Transitive dependency checks with `must_not_depend_on`
-- Layer order enforcement with `layers(...).are_ordered()`, and strict no-skipping mode with `.are_adjacent()`
-- Sibling package independence with `independent([...])`
-- Import cycle detection with `no_cycles(...)`
-- Public API enforcement from a package's declared `__all__` with `public_api(...).enforce()`
-- Import depth limits and fan-in/fan-out coupling thresholds with `imports(...).max_depth(n)`, `.fan_in_at_most(n)`, `.fan_out_at_most(n)`
-- Deprecated-module sunset warnings with `deprecated(pattern, sunset=..., reason=...)`
-- Rule decorators: `@rule`, `@warn`, `@skip`, `@since`
-- Rule grouping via `group("...")` and targeted execution with `--group`
-- `archetype init --infer` generates passing rules from the existing import graph; `archetype init` scaffolds a starter file
-- JSON and text reporting (`--format json|text`) with stable JSON contract versioning
-- Quiet output mode (`--quiet`) for CI-friendly logs
-- Import graph caching for faster repeated runs (`--cache`, `--no-cache`)
-- Parallel execution control with `--workers`
-- Baseline adoption for legacy codebases (`--write-baseline`, `--baseline`)
-- Changed-files scope mode (`--changed-from <git-ref>`)
-- GitHub Actions inline PR annotations (`--github-annotations`)
-- Project diagnostics with `archetype doctor`
-- Import graph export with `archetype graph --format mermaid|json`
-- Unmatched pattern warnings with suggestions for likely misspellings
-- Path exclusions via CLI (`--exclude`) and config
-- Project config defaults through `archetype.toml`
-- Git pre-commit hook installer (`archetype install-hook`)
-- Project layout support for flat, `src/`, namespace packages (PEP 420), and monorepos
-- CLI command and pytest plugin support for local and CI enforcement
+Layer boundaries
+================
+  ✗ api-must-not-import-db
+    - myapp/api/users.py:7
+        imports myapp.db.internal.session
+  0 passed, 1 failed
+Summary: 2 passed, 1 failed, 1 warned, 0 skipped, 4 total rules.
+```
 
-## CI Example
+If a rule's pattern matches no modules (usually a typo, or a rename the rule missed), it is reported as a warning with suggestions instead of passing silently.
+
+For copy-paste rules covering the most common checks (API must not import the database, services must not import the API, no import cycles, and protected internal modules), see [Common Rule Recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md).
+
+For a complete rule file for a layered FastAPI project, see [`examples/fastapi/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/fastapi).
+
+## Adopting It in an Existing Codebase
+
+You don't have to fix everything before turning it on:
+
+- **Start from what you have.** `archetype init . --infer` writes rules that already pass, and marks existing problems as warnings.
+- **Freeze old violations.** `archetype check . --write-baseline archetype-baseline.json` records today's violations; `--baseline archetype-baseline.json` then fails only on new ones.
+- **Check only what a PR touches.** `archetype check . --changed-from origin/main`.
+- **Tighten gradually.** `@since("2026-01-01")` applies a rule to recently changed files only, and `@escalate(warn_until="2027-06-30")` turns a warning into a failure on a set date.
+- **Show progress.** `--record-trend archetype-trend.jsonl` tracks the violation count over time, and `archetype trend` charts it.
+
+Details in [Using the CLI](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md).
+
+## Run It Everywhere
+
+**GitHub Actions**, in one step (checkout and Python setup included):
 
 ```yaml
-- run: archetype check .
+- uses: MossabArektout/archetype-py@v0.6.0
 ```
 
-For full guides, examples, and release notes, use the GitHub README and changelog.
+Violations show up as inline annotations on the pull request. If a `CODEOWNERS` file exists, each violation is tagged with the team that owns the file.
+
+**pre-commit**:
+
+```yaml
+repos:
+  - repo: https://github.com/MossabArektout/archetype-py
+    rev: v0.6.0
+    hooks:
+      - id: archetype
+```
+
+**pytest**: with Archetype installed, `pytest` picks up `architecture.py` and runs each rule as a test.
+
+**Anywhere else**, run `archetype check .`. It exits `1` on failures, and `--format json` or `--format sarif` gives machine-readable output.
+
+GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion are covered in [CI and Integrations](https://github.com/MossabArektout/archetype-py/blob/main/docs/integrations.md).
+
+## Documentation
+
+- **[Writing Rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
+- **[Common Rule Recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
+- **[Using the CLI](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md)**: commands, configuration (`archetype.toml`), diagnostics, baselines, changed-files mode, trends, and troubleshooting
+- **[CI and Integrations](https://github.com/MossabArektout/archetype-py/blob/main/docs/integrations.md)**: GitHub Actions, GitLab CI, Azure Pipelines, pre-commit, pytest, CODEOWNERS, and shell completion
+- **[Report Formats](https://github.com/MossabArektout/archetype-py/blob/main/docs/reports.md)**: the JSON report contract, SARIF, and import graph export
+- **[Changelog](https://github.com/MossabArektout/archetype-py/blob/main/CHANGELOG.md)**
+
+## Security
+
+Archetype makes no network calls and sends no telemetry. Note that `architecture.py` is ordinary Python and is executed when you run `archetype check`, so don't run it on untrusted changes (for example, from a fork's pull request) in a CI job that has secrets or write access. See [`SECURITY.md`](https://github.com/MossabArektout/archetype-py/blob/main/SECURITY.md).
+
+## Contributing
+
+Contributions of every size are welcome: bug reports, rule ideas, docs, integrations, and performance work. Feedback counts too. If something here is confusing or missing, [open an issue](https://github.com/MossabArektout/archetype-py/issues).
+
+New to open source? Start with an issue labeled
+[`good first issue`](https://github.com/MossabArektout/archetype-py/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Questions are welcome on any issue.
+
+See [`CONTRIBUTING.md`](https://github.com/MossabArektout/archetype-py/blob/main/CONTRIBUTING.md) for the development setup.
+
+## License
+
+MIT. See [`LICENSE`](https://github.com/MossabArektout/archetype-py/blob/main/LICENSE).

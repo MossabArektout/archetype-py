@@ -16,6 +16,20 @@ Linters check style, type checkers check types, and tests check behavior. Nothin
 
 Archetype turns those rules into checks that run in CI, in a pre-commit hook, and in pytest.
 
+## When to Use / When Not to Use
+
+Use archetype-py when:
+
+- You want architecture rules to run automatically in CI and pytest.
+- You need to prevent forbidden imports, layer violations, or import cycles.
+- You are adopting architecture checks incrementally in a legacy codebase (baseline mode).
+
+Do not use archetype-py when:
+
+- You only need style/type checks (linters and type checkers are enough).
+- Your project is a very small script with no meaningful module boundaries.
+- You are looking for runtime policy enforcement instead of static import-graph checks.
+
 ## Quick Start
 
 Install the package (requires Python 3.11+):
