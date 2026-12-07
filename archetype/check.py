@@ -43,7 +43,7 @@ from archetype.init import (
     generate_architecture_py,
     write_architecture_py,
 )
-from archetype.analysis.models import RuleResult
+from archetype.analysis.models import RuleResult, Violation
 from archetype.reporter import (
     format_github_annotations,
     format_results_json,
@@ -143,13 +143,20 @@ def _scope_results_to_changed_files(
 ) -> None:
     resolved_root = project_root.resolve()
 
-    def is_changed(violation_file: Path) -> bool:
+    def is_changed_file(violation_file: Path) -> bool:
         violation_path = (
             (resolved_root / violation_file).resolve()
             if not violation_file.is_absolute()
             else violation_file.resolve()
         )
         return violation_path in changed_files
+
+    def is_changed(violation: Violation) -> bool:
+        # A violation is in scope if its anchor file or any file along the
+        # import path/cycle that produced it changed.
+        if is_changed_file(Path(violation.file)):
+            return True
+        return any(is_changed_file(Path(edge_file)) for edge_file in violation.edge_files)
 
     for result in results:
         if result.skipped or result.error is not None:
@@ -158,14 +165,10 @@ def _scope_results_to_changed_files(
             continue
 
         result.violations = [
-            violation
-            for violation in result.violations
-            if is_changed(Path(violation.file))
+            violation for violation in result.violations if is_changed(violation)
         ]
         result.suppressed_violations = [
-            violation
-            for violation in result.suppressed_violations
-            if is_changed(Path(violation.file))
+            violation for violation in result.suppressed_violations if is_changed(violation)
         ]
         if not result.violations:
             result.passed = True
