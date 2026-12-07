@@ -202,6 +202,7 @@ GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion ar
 - **[Using the CLI](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md)**: commands, configuration (`archetype.toml`), diagnostics, baselines, changed-files mode, trends, and troubleshooting
 - **[CI and Integrations](https://github.com/MossabArektout/archetype-py/blob/main/docs/integrations.md)**: GitHub Actions, GitLab CI, Azure Pipelines, pre-commit, pytest, CODEOWNERS, and shell completion
 - **[Report Formats](https://github.com/MossabArektout/archetype-py/blob/main/docs/reports.md)**: the JSON report contract, SARIF, and import graph export
+- **[Python API and Custom Checks](https://github.com/MossabArektout/archetype-py/blob/main/docs/python-api.md)**: run checks from Python with `archetype.run()`, and write your own checks against the import graph
 - **[Changelog](https://github.com/MossabArektout/archetype-py/blob/main/CHANGELOG.md)**
 
 ## Security

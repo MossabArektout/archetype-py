@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NoReturn
 
 
 @dataclass
@@ -14,6 +16,44 @@ class Violation:
     file: Path
     line: int
     message: str
+
+
+class ArchitectureViolation(AssertionError):
+    """Raised by a rule to report one or more violations.
+
+    Built-in rules raise this, and custom checks can too (most easily
+    through :func:`fail`). It subclasses ``AssertionError``, so plain
+    ``assert`` statements and code that catches ``AssertionError`` keep
+    working.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        violations: Iterable[Violation] = (),
+        *,
+        context: Iterable[str] = (),
+    ) -> None:
+        super().__init__(message)
+        self.violations: list[Violation] = list(violations)
+        self.violation_context: list[str] = list(context)
+
+
+def fail(
+    violations: Iterable[Violation],
+    message: str | None = None,
+    *,
+    context: Iterable[str] = (),
+) -> NoReturn:
+    """Report violations from a rule and stop it.
+
+    ``message`` summarizes the failure; ``context`` lines are shown above
+    the violations in reports (for example, what the rule allows).
+    """
+    collected = list(violations)
+    if message is None:
+        message = f"{len(collected)} violation(s) found."
+    raise ArchitectureViolation(message, collected, context=context)
 
 
 @dataclass

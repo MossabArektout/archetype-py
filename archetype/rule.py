@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextvars
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date
 from functools import wraps
 from pathlib import Path
@@ -11,11 +14,12 @@ from types import ModuleType
 from typing import Callable, Iterable
 
 from archetype.analysis.git_utils import get_files_modified_after, parse_date_string
-from archetype.analysis.models import RuleResult
+from archetype.analysis.models import ArchitectureViolation, RuleResult, Violation, fail
 from archetype.dsl import query as query_module
+from archetype.project import Project, get_current_project, using_project
 
 
-RuleFn = Callable[[], None | RuleResult]
+RuleFn = Callable[[], None | RuleResult | list[Violation]]
 RuleEntry = tuple[RuleFn, str | None]
 _current_group = threading.local()
 RulePolicy = str
@@ -38,6 +42,28 @@ class _RuleGroupContext:
     def __exit__(self, exc_type, exc, tb) -> bool:
         setattr(_current_group, "name", None)
         return False
+
+
+def _invoke(func: RuleFn) -> None | RuleResult:
+    """Call a rule and normalize what it returns.
+
+    A rule reports problems in one of two equivalent ways: by returning a
+    list (or tuple) of :class:`Violation` objects, or by raising
+    :class:`ArchitectureViolation` (which is what :func:`fail` and the
+    built-in rules do). A returned non-empty violation list is turned into
+    the raised form here, so ``@warn``, ``@since`` and ``@escalate`` treat
+    both the same way. An empty list means the rule passed.
+    """
+    outcome = func()
+    if isinstance(outcome, (list, tuple)) and all(
+        isinstance(item, Violation) for item in outcome
+    ):
+        if outcome:
+            fail(list(outcome))
+        return None
+    if isinstance(outcome, RuleResult):
+        return outcome
+    return None
 
 
 def group(name: str) -> _RuleGroupContext:
@@ -155,7 +181,7 @@ class RuleRegistry:
         def run_func() -> None | RuleResult:
             nonlocal captured_diagnostics
             if timeout is None:
-                return func()
+                return _invoke(func)
 
             outcome: None | RuleResult = None
             caught_error: BaseException | None = None
@@ -164,14 +190,20 @@ class RuleRegistry:
                 nonlocal outcome, caught_error, captured_diagnostics
                 query_module.clear_pattern_diagnostics()
                 try:
-                    outcome = func()
+                    outcome = _invoke(func)
                 except BaseException as exc:  # noqa: BLE001
                     caught_error = exc
                 finally:
                     captured_diagnostics = query_module.get_pattern_diagnostics()
 
             timeout_seconds = float(timeout)
-            thread = threading.Thread(target=run_rule, daemon=True)
+            # A new thread starts with an empty context; copy ours so the rule
+            # sees the same active project.
+            thread = threading.Thread(
+                target=contextvars.copy_context().run,
+                args=(run_rule,),
+                daemon=True,
+            )
             thread.start()
             thread.join(timeout_seconds)
             if thread.is_alive():
@@ -249,8 +281,17 @@ class RuleRegistry:
         group_filter: str | None = None,
         workers: int = 1,
         rule_policies: dict[str, str] | None = None,
+        *,
+        project: Project | None = None,
     ) -> list[RuleResult]:
-        """Execute all registered rules and collect results."""
+        """Execute all registered rules and collect results.
+
+        With ``project``, the rules run against that project instead of the
+        one currently active (or loaded with ``load_project()``).
+        """
+        if project is not None:
+            with using_project(project):
+                return self.run_all(group_filter, workers, rule_policies)
         entries = [
             (func, group_name)
             for func, group_name in self._entries
@@ -265,14 +306,48 @@ class RuleRegistry:
                 self._run_entry(func, group_name, policy)
                 for (func, group_name), policy in zip(entries, policies, strict=True)
             ]
-        funcs = [func for func, _group_name in entries]
-        groups = [group_name for _func, group_name in entries]
-        policy_values = policies
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            return list(executor.map(self._run_entry, funcs, groups, policy_values))
+            # Each task gets its own copy of the caller's context so worker
+            # threads check the same project as the caller.
+            futures = [
+                executor.submit(
+                    contextvars.copy_context().run,
+                    self._run_entry,
+                    func,
+                    group_name,
+                    policy,
+                )
+                for (func, group_name), policy in zip(entries, policies, strict=True)
+            ]
+            return [future.result() for future in futures]
+
+    @property
+    def rules(self) -> list[RuleFn]:
+        """The registered rule functions, in registration order."""
+        return list(self._rules)
 
 
 registry = RuleRegistry()
+"""The default registry ``@rule`` adds to when no other registry is active."""
+
+_active_registry: contextvars.ContextVar[RuleRegistry | None] = contextvars.ContextVar(
+    "archetype_active_registry", default=None
+)
+
+
+def active_registry() -> RuleRegistry:
+    """Return the registry ``@rule`` and ``use()`` currently register into."""
+    return _active_registry.get() or registry
+
+
+@contextmanager
+def using_registry(target: RuleRegistry) -> Iterator[RuleRegistry]:
+    """Make ``@rule`` and ``use()`` register into ``target`` inside the block."""
+    token = _active_registry.set(target)
+    try:
+        yield target
+    finally:
+        _active_registry.reset(token)
 
 
 def rule(name: str, *, timeout: float | None = None) -> Callable[[RuleFn], RuleFn]:
@@ -286,7 +361,7 @@ def rule(name: str, *, timeout: float | None = None) -> Callable[[RuleFn], RuleF
 
         @wraps(func)
         def wrapped() -> None | RuleResult:
-            return func()
+            return _invoke(func)
 
         setattr(wrapped, "_rule_name", name)
         setattr(wrapped, "_group", group_name)
@@ -296,7 +371,7 @@ def rule(name: str, *, timeout: float | None = None) -> Callable[[RuleFn], RuleF
             setattr(wrapped, "_skip_reason", getattr(func, "_skip_reason", None))
         if getattr(func, "_since_date", None) is not None:
             setattr(wrapped, "_since_date", getattr(func, "_since_date"))
-        registry.register(wrapped)
+        active_registry().register(wrapped)
         return wrapped
 
     return decorator
@@ -349,7 +424,7 @@ def use(*sources: object) -> None:
     for source in sources:
         for candidate in _rule_candidates(source):
             if callable(candidate) and hasattr(candidate, "_rule_name"):
-                registry.register(candidate)
+                active_registry().register(candidate)
 
 
 def warn(func: RuleFn) -> RuleFn:
@@ -363,7 +438,7 @@ def warn(func: RuleFn) -> RuleFn:
             getattr(func, "_rule_name", func.__name__),
         )
         try:
-            func()
+            _invoke(func)
             return RuleResult(name=rule_name, passed=True, is_warning=True)
         except AssertionError as exc:
             violations = getattr(exc, "violations", [])
@@ -460,7 +535,7 @@ def escalate(warn_until: str) -> Callable[[RuleFn], RuleFn]:
             in_grace_period = _today() <= deadline
 
             try:
-                outcome = func()
+                outcome = _invoke(func)
             except AssertionError as exc:
                 if not in_grace_period:
                     raise
@@ -504,16 +579,17 @@ def since(date_str: str) -> Callable[[RuleFn], RuleFn]:
                 getattr(func, "_rule_name", func.__name__),
             )
             try:
-                outcome = func()
+                outcome = _invoke(func)
             except AssertionError as exc:
                 violations = getattr(exc, "violations", [])
-                project_root = query_module._current_root
+                project = get_current_project()
+                project_root = project.root if project is not None else None
 
                 recent_files = (
                     get_files_modified_after(
                         date_str,
                         project_root,
-                        exclude_patterns=query_module._exclude_patterns,
+                        exclude_patterns=project.exclude_patterns,
                     )
                     if project_root is not None
                     else None
@@ -541,7 +617,7 @@ def since(date_str: str) -> Callable[[RuleFn], RuleFn]:
                         filtered_violations=filtered_violations,
                     )
 
-                filtered_exc = AssertionError(str(exc))
+                filtered_exc = ArchitectureViolation(str(exc))
                 setattr(filtered_exc, "violations", scoped_violations)
                 setattr(filtered_exc, "since_date", date_str)
                 setattr(filtered_exc, "filtered_violations", filtered_violations)

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+- Public Python API: `archetype.run(path)` checks a project and returns a
+  `Report` (results, failures, warnings, violations, `to_dict()`), honoring
+  the same configuration as `archetype check`. (#126)
+- `Project` objects (`Project.load()`, `using_project()`) replace the hidden
+  module-level graph state, so several projects can be checked in one
+  program, including from different threads. (#126)
+- Documented custom-check contract: read the graph with `current_project()`,
+  then return a list of `Violation` objects or call `fail()`. Built-in rules
+  now raise `ArchitectureViolation`, a subclass of `AssertionError`. (#126)
+
+### Fixed
+- The pytest plugin now checks each `architecture.py` against its own
+  project. Previously, with several `architecture.py` files in one run,
+  every rule ran against the project collected last. (#126)
+
 ### Documentation
 - Added `docs/recipes.md` with copy-paste rules for forbidden layer imports,
   import cycles, and protected internal modules, linked from the README. (#75)

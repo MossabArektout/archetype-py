@@ -46,6 +46,35 @@ def _dependency_path(violation: Violation) -> str | None:
     return None
 
 
+def _known_modules() -> set[str] | None:
+    try:
+        from archetype.project import get_current_project
+
+        project = get_current_project()
+    except Exception:  # noqa: BLE001
+        return None
+    if project is None or project.graph is None:
+        return None
+    return set(project.graph.nodes)
+
+
+def _violation_detail(violation: Violation) -> str:
+    """The line shown under a violation's location in text output.
+
+    Import violations read "imports <target>". Violations that are not about
+    one import (naming rules, custom checks) have no target module to show,
+    so their own message is shown instead of a guessed target.
+    """
+    dependency_path = _dependency_path(violation)
+    if dependency_path is not None:
+        return dependency_path
+    target = _extract_target(violation)
+    known = _known_modules()
+    if target in {"<unknown>", violation.module} or (known is not None and target not in known):
+        return violation.message
+    return f"imports {target}"
+
+
 def format_violation(violation: Violation) -> str:
     """Format a violation into a concise, actionable message."""
     location = _violation_location(violation)
@@ -74,11 +103,11 @@ def _relative_violation_path(
     resolved_root = project_root
     if resolved_root is None:
         try:
-            import archetype.dsl.query as query_module
+            from archetype.project import get_current_project
 
+            current = get_current_project()
             resolved_root = (
-                getattr(query_module, "_project_root", None)
-                or getattr(query_module, "_current_root", None)
+                (current.project_root or current.root) if current is not None else None
             )
         except Exception:  # noqa: BLE001
             resolved_root = None
@@ -173,7 +202,7 @@ def _violation_lines(
         location = _violation_location(violation)
         if location is not None:
             lines.append(f"    - {location}")
-            detail = _dependency_path(violation) or f"imports {_extract_target(violation)}"
+            detail = _violation_detail(violation)
             lines.append(f"        {detail}")
         else:
             lines.append(f"    - {format_violation(violation)}")
@@ -629,7 +658,7 @@ def print_results(
                         location = _violation_location(violation)
                         if location is not None:
                             console.print(f"[yellow]    - {location}[/yellow]")
-                            detail = _dependency_path(violation) or f"imports {_extract_target(violation)}"
+                            detail = _violation_detail(violation)
                             console.print(f"[yellow]        {detail}[/yellow]")
                         else:
                             console.print(f"[yellow]    - {format_violation(violation)}[/yellow]")
@@ -651,7 +680,7 @@ def print_results(
                 location = _violation_location(violation)
                 if location is not None:
                     console.print(f"[red]    - {location}[/red]")
-                    detail = _dependency_path(violation) or f"imports {_extract_target(violation)}"
+                    detail = _violation_detail(violation)
                     console.print(f"[red]        {detail}[/red]")
                 else:
                     console.print(f"[red]    - {format_violation(violation)}[/red]")

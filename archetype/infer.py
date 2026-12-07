@@ -30,13 +30,13 @@ from pathlib import Path
 
 import networkx as nx
 
-import archetype.dsl.query as query_module
 from archetype.analysis.imports import build_import_graph
 from archetype.analysis.models import RuleResult, Violation
 from archetype.analysis.path_filters import normalize_exclude_patterns
 from archetype.config import load_check_config
 from archetype.init import detect_project_structure
-from archetype.rule import registry
+from archetype.project import Project, using_project
+from archetype.rule import RuleRegistry, using_registry
 
 # Module path segments that never describe production architecture. Any module
 # with one of these segments is left out of inference.
@@ -828,40 +828,15 @@ def run_architecture_source(
 ) -> list[RuleResult]:
     """Execute architecture.py source against a graph and return rule results.
 
-    Runs in isolation: the global rule registry and loaded-project state are
-    restored afterwards, so this is safe to call from a CLI command or a test.
+    Runs in isolation, with its own rule registry and project, so it never
+    touches process-wide state and is safe to call from a CLI command or a test.
     """
-    saved_registry = (
-        list(registry._rules),
-        list(registry._entries),
-        dict(registry._by_name),
-    )
-    saved_state = (
-        query_module._current_graph,
-        query_module._current_root,
-        query_module._project_root,
-        query_module._exclude_patterns,
-    )
-    try:
-        registry.clear()
-        query_module._current_graph = graph
-        query_module._current_root = analysis_root
-        query_module._project_root = project_root
-        query_module._exclude_patterns = ()
+    project = Project(graph=graph, root=analysis_root, project_root=project_root)
+    rule_registry = RuleRegistry()
+    with using_registry(rule_registry), using_project(project):
         namespace: dict[str, object] = {"__name__": "_archetype_inferred_architecture"}
         exec(compile(source, "architecture.py", "exec"), namespace)  # noqa: S102
-        return registry.run_all()
-    finally:
-        registry._rules[:] = saved_registry[0]
-        registry._entries[:] = saved_registry[1]
-        registry._by_name.clear()
-        registry._by_name.update(saved_registry[2])
-        (
-            query_module._current_graph,
-            query_module._current_root,
-            query_module._project_root,
-            query_module._exclude_patterns,
-        ) = saved_state
+        return rule_registry.run_all()
 
 
 def _violation_location(violation: Violation, project_root: Path) -> str:

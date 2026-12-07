@@ -10,9 +10,9 @@ import pytest
 
 from archetype.analysis.models import RuleResult
 from archetype.config import load_check_config
-from archetype.dsl.query import load_project
+from archetype.project import Project, using_project
 from archetype.reporter import format_violation
-from archetype.rule import registry
+from archetype.rule import RuleRegistry, using_registry
 
 
 def pytest_collect_file(file_path: Path, parent: pytest.Collector):  # type: ignore[override]
@@ -26,11 +26,14 @@ class ArchetypeFile(pytest.File):
     """Custom collector for architecture.py files."""
 
     def collect(self):
-        registry.clear()
+        # Each architecture.py gets its own registry and project, so in a
+        # monorepo every file's rules run against the project they belong to,
+        # not whichever project was collected last.
         project_root = self.path.parent
         config = load_check_config(project_root)
         rule_policies = config.rule_policies or {}
-        load_project(project_root)
+        project = Project.load(project_root)
+        rule_registry = RuleRegistry()
 
         module_name = f"_archetype_pytest_architecture_{uuid.uuid4().hex}"
         spec = importlib.util.spec_from_file_location(module_name, self.path)
@@ -38,9 +41,10 @@ class ArchetypeFile(pytest.File):
             raise RuntimeError(f"Could not load architecture module at {self.path}")
 
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        with using_registry(rule_registry), using_project(project):
+            spec.loader.exec_module(module)
 
-        for rule_func in registry._rules:
+        for rule_func in rule_registry.rules:
             rule_name = getattr(rule_func, "_rule_name", rule_func.__name__)
             group_name = getattr(rule_func, "_group", None)
             item_name = (
@@ -52,6 +56,7 @@ class ArchetypeFile(pytest.File):
                 rule_func=rule_func,
                 file_path=self.path,
                 policy=rule_policies.get(rule_name, "error"),
+                project=project,
             )
 
 
@@ -66,11 +71,13 @@ class ArchetypeItem(pytest.Item):
         rule_func,
         file_path: Path,
         policy: str,
+        project: Project | None = None,
     ) -> None:
         super().__init__(name=name, parent=parent)
         self.rule_func = rule_func
         self.file_path = file_path
         self.policy = policy
+        self.project = project
 
     def runtest(self) -> None:
         if self.policy == "off":
@@ -81,7 +88,11 @@ class ArchetypeItem(pytest.Item):
             pytest.skip(reason)
 
         try:
-            outcome = self.rule_func()
+            if self.project is not None:
+                with using_project(self.project):
+                    outcome = self.rule_func()
+            else:
+                outcome = self.rule_func()
         except AssertionError as exc:
             if self.policy == "warning":
                 violations = getattr(exc, "violations", [])

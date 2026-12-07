@@ -1,0 +1,180 @@
+"""Run architecture checks from Python code and get the results back.
+
+    import archetype
+
+    report = archetype.run(".")
+    if not report.passed:
+        for result in report.failures:
+            print(result.name, len(result.violations))
+
+``run()`` builds its own :class:`~archetype.project.Project` and its own rule
+registry for every call, so it never touches process-wide state: two
+projects can be checked in the same program, one after the other or from
+different threads.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import threading
+import uuid
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from archetype.analysis.models import RuleResult, Violation
+from archetype.config import load_check_config
+from archetype.init import detect_project_structure
+from archetype.project import Project, using_project
+from archetype.reporter import format_results_json
+from archetype.rule import RuleRegistry, use, using_registry
+
+
+def is_blocking(result: RuleResult) -> bool:
+    """Return whether a rule result fails a run (the CLI exits 1 on these)."""
+    return (not result.passed and not result.warned) or result.timed_out
+
+
+@dataclass
+class Report:
+    """The outcome of :func:`run`: one :class:`RuleResult` per rule."""
+
+    project: Project
+    results: list[RuleResult]
+
+    @property
+    def passed(self) -> bool:
+        """True when no rule failed. Warnings and skipped rules do not fail a run."""
+        return not self.failures
+
+    @property
+    def failures(self) -> list[RuleResult]:
+        """Rules that failed: violations, errors or timeouts that are not warnings."""
+        return [result for result in self.results if is_blocking(result)]
+
+    @property
+    def warnings(self) -> list[RuleResult]:
+        """Rules that found violations but are configured as warnings."""
+        return [result for result in self.results if result.warned]
+
+    @property
+    def violations(self) -> list[Violation]:
+        """Every violation reported by a failing or warning rule."""
+        return [
+            violation
+            for result in self.results
+            if not result.skipped
+            for violation in result.violations
+        ]
+
+    def __iter__(self) -> Iterator[RuleResult]:
+        return iter(self.results)
+
+    def __len__(self) -> int:
+        return len(self.results)
+
+    def to_dict(self) -> Mapping[str, object]:
+        """Return the same JSON-serializable payload as ``archetype check --format json``."""
+        return format_results_json(self.results)
+
+
+# sys.path is process-wide: serialize the temporary insertion so concurrent
+# run() calls cannot remove each other's entry while a rules file imports.
+_SYS_PATH_LOCK = threading.Lock()
+
+
+def _load_rules_file(rules_file: Path, project_root: Path) -> None:
+    """Execute a rules file so its ``@rule`` functions register into the active registry."""
+    module_name = f"_archetype_api_architecture_{uuid.uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(module_name, rules_file)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load architecture module from: {rules_file}")
+    module = importlib.util.module_from_spec(spec)
+    with _SYS_PATH_LOCK:
+        original_sys_path = list(sys.path)
+        try:
+            sys.path.insert(0, str(project_root))
+            spec.loader.exec_module(module)
+        finally:
+            sys.path[:] = original_sys_path
+
+
+def run(
+    path: str | Path = ".",
+    *,
+    rules: object | None = None,
+    group: str | None = None,
+    exclude: list[str] | tuple[str, ...] | None = None,
+    use_cache: bool | None = None,
+    workers: int | None = None,
+    policies: Mapping[str, str] | None = None,
+    config: bool = True,
+) -> Report:
+    """Check the project at ``path`` and return a :class:`Report`.
+
+    Args:
+        path: The project's root directory.
+        rules: Which rules to run. By default, the ``architecture.py`` file in
+            ``path``. Can also be the path to another rules file, a module of
+            ``@rule`` functions, a single rule function, or a list of them.
+        group: Only run rules defined inside ``with group(name):``.
+        exclude: Path patterns to leave out of the import graph.
+        use_cache: Reuse the cached import graph when files have not changed.
+        workers: Number of threads to run rules on.
+        policies: Per-rule policy overrides, ``{"rule name": "error" | "warning" | "off"}``.
+        config: Read defaults from ``archetype.toml`` or ``[tool.archetype]`` in
+            ``pyproject.toml``, the same way ``archetype check`` does. Arguments
+            passed here take precedence over the file.
+
+    Raises:
+        FileNotFoundError: No ``architecture.py`` (or given rules file) exists.
+        ValueError: The project's Archetype configuration is invalid.
+
+    Errors raised *inside* a rule do not propagate: they are recorded on that
+    rule's result (``result.error``) and count as a failure, as in the CLI.
+    """
+    project_root = Path(path).resolve()
+    settings = load_check_config(project_root) if config else None
+
+    def setting(value, name):  # type: ignore[no-untyped-def]
+        if value is not None or settings is None:
+            return value
+        return getattr(settings, name)
+
+    effective_exclude = setting(exclude, "exclude_patterns")
+    effective_cache = setting(use_cache, "cache")
+    effective_workers = setting(workers, "workers")
+    effective_group = setting(group, "group_filter")
+    effective_policies = dict((settings.rule_policies or {}) if settings is not None else {})
+    effective_policies.update(policies or {})
+
+    rules_file: Path | None = None
+    if rules is None:
+        rules_file = project_root / "architecture.py"
+    elif isinstance(rules, (str, Path)):
+        rules_file = Path(rules).resolve()
+    if rules_file is not None and not rules_file.is_file():
+        raise FileNotFoundError(f"architecture.py not found. Looked for: {rules_file}")
+
+    structure = detect_project_structure(project_root)
+    src_root = project_root / "src" if structure.get("layout") == "src" else None
+    project = Project.load(
+        project_root,
+        src_root=src_root,
+        use_cache=True if effective_cache is None else effective_cache,
+        exclude=list(effective_exclude or []),
+    )
+
+    rule_registry = RuleRegistry()
+    with using_registry(rule_registry), using_project(project):
+        if rules_file is not None:
+            _load_rules_file(rules_file, project_root)
+        else:
+            use(rules)
+        results = rule_registry.run_all(
+            group_filter=effective_group,
+            workers=effective_workers or 1,
+            rule_policies=effective_policies,
+        )
+    return Report(project=project, results=results)

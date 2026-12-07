@@ -2,27 +2,21 @@
 
 from __future__ import annotations
 
+import sys
 import threading
+import types
 from pathlib import Path
 
 import networkx as nx
 
-from archetype.analysis.cache import (
-    compute_file_signatures,
-    ensure_gitignore_entry,
-    is_cache_valid,
-    load_cached_graph,
-    save_cached_graph,
-)
-from archetype.analysis.imports import build_import_graph, resolve_module_file
-from archetype.analysis.models import Violation
-from archetype.analysis.path_filters import normalize_exclude_patterns
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, suggest_patterns, validate_pattern
+from archetype.project import (
+    Project,
+    get_current_project,
+    set_default_project,
+)
 
-_current_graph: nx.DiGraph | None = None
-_current_root: Path | None = None
-_project_root: Path | None = None
-_exclude_patterns: tuple[str, ...] = ()
 _pattern_state = threading.local()
 
 
@@ -36,11 +30,22 @@ def _not_loaded_project_message() -> str:
         "To fix this, run your rules using one of these commands:\n"
         "  archetype check .\n"
         "  pytest\n\n"
-        "If you need to load a project programmatically use:\n"
-        "  from archetype import load_project\n"
-        "  from pathlib import Path\n"
-        "  load_project(Path(\".\"))"
+        "To run the checks from Python code, use:\n"
+        "  import archetype\n"
+        "  report = archetype.run(\".\")"
     )
+
+
+def current_project() -> Project:
+    """Return the project the running rule is checking.
+
+    Custom checks use this to read the import graph. Raises RuntimeError
+    when called outside a check (no project is loaded).
+    """
+    project = get_current_project()
+    if project is None or project.graph is None:
+        raise RuntimeError(_not_loaded_project_message())
+    return project
 
 
 def clear_pattern_diagnostics() -> None:
@@ -74,32 +79,21 @@ def load_project(
     src_root: Path | None = None,
     no_cache: bool = False,
     exclude_patterns: tuple[str, ...] | list[str] | None = None,
-) -> None:
-    """Load a project's import graph into DSL runtime state."""
-    global _current_graph, _current_root, _project_root, _exclude_patterns
-    resolved_project_root = project_root.resolve()
-    analysis_root = src_root.resolve() if src_root is not None else resolved_project_root
-    normalized_excludes = normalize_exclude_patterns(exclude_patterns)
+) -> Project:
+    """Load a project and make it the process-wide default for rules.
 
-    if no_cache:
-        graph = build_import_graph(analysis_root, exclude_patterns=normalized_excludes)
-    else:
-        current_signatures = compute_file_signatures(
-            resolved_project_root,
-            exclude_patterns=normalized_excludes,
-        )
-        cached_graph, cached_signatures = load_cached_graph(resolved_project_root)
-        if is_cache_valid(cached_signatures, current_signatures):
-            graph = cached_graph
-        else:
-            graph = build_import_graph(analysis_root, exclude_patterns=normalized_excludes)
-            save_cached_graph(resolved_project_root, graph, current_signatures)
-            ensure_gitignore_entry(resolved_project_root)
-
-    _current_graph = graph
-    _current_root = analysis_root
-    _project_root = resolved_project_root
-    _exclude_patterns = normalized_excludes
+    Kept for scripts written before the instance-based API. New code should
+    prefer ``archetype.run()`` or ``Project.load()`` with ``using_project()``,
+    which do not change process-wide state.
+    """
+    project = Project.load(
+        project_root,
+        src_root=src_root,
+        use_cache=not no_cache,
+        exclude=exclude_patterns,
+    )
+    set_default_project(project)
+    return project
 
 
 def _edge_violation_location(
@@ -131,8 +125,9 @@ def _module_violation_location(module_name: str) -> tuple[Path, int]:
     whole-file violation, the same convention _edge_violation_location()
     falls back to when an edge has no recorded line.
     """
-    if _current_root is not None:
-        file_path = resolve_module_file(module_name, _current_root, exclude_patterns=_exclude_patterns)
+    project = get_current_project()
+    if project is not None and project.root is not None:
+        file_path = project.module_file(module_name)
         if file_path is not None:
             return file_path, 0
     return Path("<unknown>"), 0
@@ -152,9 +147,7 @@ class ImportQuery:
 
     def __init__(self, pattern: str) -> None:
         self.pattern = pattern
-        if _current_graph is None:
-            raise RuntimeError(_not_loaded_project_message())
-        self.graph = _current_graph
+        self.graph = current_project().graph
         graph_nodes = list(self.graph.nodes)
         self.matched_nodes = find_matching_nodes(pattern, graph_nodes)
         if not self.matched_nodes:
@@ -187,7 +180,7 @@ class ImportQuery:
                     )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Forbidden imports found: {len(violations)} edge(s) from "
                 f"'{self.pattern}' to '{target_pattern}'."
             )
@@ -204,9 +197,6 @@ class ImportQuery:
             # Fails when target is reachable through any dependency chain.
             imports("myapp.api").must_not_depend_on("myapp.db")
         """
-        if _current_graph is None or self.graph is None:
-            raise RuntimeError(_not_loaded_project_message())
-
         violations: list[Violation] = []
         graph_nodes = list(self.graph.nodes)
         target_nodes = find_matching_nodes(target_pattern, graph_nodes)
@@ -234,7 +224,7 @@ class ImportQuery:
                 )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Forbidden transitive dependencies found: {len(violations)} path(s) from "
                 f"'{self.pattern}' to '{target_pattern}'."
             )
@@ -257,7 +247,7 @@ class ImportQuery:
             cycle_edges[0][0],
             cycle_edges[0][1],
         )
-        exc = AssertionError(f"Import cycle detected: {chain}")
+        exc = ArchitectureViolation(f"Import cycle detected: {chain}")
         setattr(
             exc,
             "violations",
@@ -299,7 +289,7 @@ class ImportQuery:
                     )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Disallowed imports found for '{self.pattern}': {len(violations)} edge(s)."
             )
             allowed_summary = ", ".join(allowed_patterns) if allowed_patterns else "<none>"
@@ -350,7 +340,7 @@ class ImportQuery:
                 )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Import depth exceeded by {len(violations)} import(s) from '{self.pattern}'."
             )
             setattr(exc, "violations", violations)
@@ -388,7 +378,7 @@ class ImportQuery:
             )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Fan-in exceeded for {len(violations)} module(s) matching '{self.pattern}'."
             )
             setattr(exc, "violations", violations)
@@ -425,7 +415,7 @@ class ImportQuery:
             )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Fan-out exceeded for {len(violations)} module(s) matching '{self.pattern}'."
             )
             setattr(exc, "violations", violations)
@@ -436,3 +426,62 @@ def imports(pattern: str) -> ImportQuery:
     """Create an import query rooted at the provided module/package pattern."""
     validate_pattern(pattern)
     return ImportQuery(pattern)
+
+
+def _set_legacy_field(name: str, value: object) -> None:
+    project = get_current_project()
+    if project is None:
+        if value is None:
+            return
+        project = Project(graph=None, root=None, project_root=None)  # type: ignore[arg-type]
+        set_default_project(project)
+    setattr(project, name, value)
+
+
+class _QueryModule(types.ModuleType):
+    """Keeps the pre-``Project`` private globals readable and writable.
+
+    ``_current_graph``, ``_current_root``, ``_project_root`` and
+    ``_exclude_patterns`` used to be module globals. They now read from (and
+    write to) the active project, so older code that touched them directly
+    keeps working.
+    """
+
+    @property
+    def _current_graph(self) -> nx.DiGraph | None:
+        project = get_current_project()
+        return project.graph if project is not None else None
+
+    @_current_graph.setter
+    def _current_graph(self, value: nx.DiGraph | None) -> None:
+        _set_legacy_field("graph", value)
+
+    @property
+    def _current_root(self) -> Path | None:
+        project = get_current_project()
+        return project.root if project is not None else None
+
+    @_current_root.setter
+    def _current_root(self, value: Path | None) -> None:
+        _set_legacy_field("root", value)
+
+    @property
+    def _project_root(self) -> Path | None:
+        project = get_current_project()
+        return project.project_root if project is not None else None
+
+    @_project_root.setter
+    def _project_root(self, value: Path | None) -> None:
+        _set_legacy_field("project_root", value)
+
+    @property
+    def _exclude_patterns(self) -> tuple[str, ...]:
+        project = get_current_project()
+        return project.exclude_patterns if project is not None else ()
+
+    @_exclude_patterns.setter
+    def _exclude_patterns(self, value: tuple[str, ...]) -> None:
+        _set_legacy_field("exclude_patterns", tuple(value or ()))
+
+
+sys.modules[__name__].__class__ = _QueryModule

@@ -544,3 +544,49 @@ def test_dependency_path_keeps_structured_report_contracts() -> None:
     assert sarif_result["properties"] == {"module": "myapp.a", "target": "<unknown>"}
     assert sarif_result["message"] == {"text": f"no-transitive-dependency: {path}"}
     assert format_github_annotations(results, project_root=Path.cwd())[0].endswith(path)
+
+
+@pytest.mark.parametrize("renderer", ["format", "print"])
+@pytest.mark.parametrize("warned", [False, True])
+@pytest.mark.parametrize(
+    "message",
+    [
+        # A custom check about a whole module: the only quoted name is the module itself.
+        "'myapp.services.big' imports 6 modules (limit 5).",
+        # A naming rule: the quoted names are a class and a pattern, not modules.
+        "Class 'helper' does not match pattern '[A-Z]+'.",
+    ],
+)
+def test_reporter_shows_the_message_for_located_violations_without_an_import_target(
+    renderer: str,
+    warned: bool,
+    message: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import networkx as nx
+
+    from archetype.project import Project, using_project
+
+    graph = nx.DiGraph()
+    graph.add_edge("myapp.services.big", "myapp.db")
+    project = Project(graph=graph, root=Path("."), project_root=Path("."))
+    violation = Violation(
+        module="myapp.services.big",
+        file=Path("myapp/services/big.py"),
+        line=1,
+        message=message,
+    )
+    result = RuleResult(
+        name="custom-check",
+        passed=False,
+        violations=[violation],
+        warned=warned,
+        is_warning=warned,
+    )
+
+    with using_project(project):
+        output = _render_output(renderer, [result], quiet=True, capsys=capsys)
+
+    assert message in output
+    assert "imports myapp.services.big" not in output
+    assert "imports [A-Z]" not in output
