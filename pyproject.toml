@@ -25,9 +25,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "networkx",
-  "click",
-  "rich",
+  "networkx>=3.0",
+  "click>=8.1",
+  "rich>=13.0",
 ]
 
 [project.urls]

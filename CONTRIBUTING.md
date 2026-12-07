@@ -38,6 +38,8 @@ pytest
 - `tests/` contains the full automated test suite and test fixtures.
 - `architecture.py` defines Archetype’s own architecture rules and is used for self-enforcement.
 - `pyproject.toml` contains package metadata, dependencies, entry points, and build configuration.
+- `constraints-minimum.txt` pins the oldest supported runtime dependency versions; CI installs them to prove the floors in `pyproject.toml` are real.
+- `scripts/generate_pypi_md.py` regenerates `PYPI.md` (the PyPI long description) from `README.md`; run it after changing `README.md`, or the CI sync check fails.
 - `.github/workflows/` contains CI and release automation workflows.
 - `README.md` is the user-facing overview and quickstart; `docs/` holds the full reference (rules, CLI, integrations, report formats).
 - `CHANGELOG.md` tracks release history and major changes.
