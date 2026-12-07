@@ -85,6 +85,7 @@ def no_cycles(module_pattern: str | None = None) -> None:
                 file=violation_file,
                 line=violation_line,
                 message=chain,
+                edge_files=query_module._path_edge_files(graph, chain_nodes),
             )
         )
 

@@ -14,6 +14,10 @@ class Violation:
     file: Path
     line: int
     message: str
+    # Files of every import edge involved in the violation (e.g. each hop of a
+    # transitive path or cycle). Used by --changed-from scoping so a violation
+    # is kept when any hop's file changed, not only the anchor file.
+    edge_files: tuple[Path, ...] = ()
 
 
 @dataclass
