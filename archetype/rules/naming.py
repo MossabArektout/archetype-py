@@ -13,7 +13,7 @@ from archetype.analysis.ast_utils import (
     read_source,
 )
 from archetype.analysis.imports import path_to_module
-from archetype.analysis.models import Violation
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
 
 
@@ -77,7 +77,7 @@ class ClassesInQuery:
                     )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Naming rule failed: {len(violations)} class name violation(s)."
             )
             setattr(exc, "violations", violations)
@@ -112,7 +112,7 @@ class FunctionsInQuery:
                 )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Naming rule failed: required function '{function_name}' missing in "
                 f"{len(violations)} file(s)."
             )

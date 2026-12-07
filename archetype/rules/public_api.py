@@ -8,7 +8,7 @@ from pathlib import Path
 import archetype.dsl.query as query_module
 from archetype.analysis.ast_utils import read_source
 from archetype.analysis.imports import discover_package_roots
-from archetype.analysis.models import Violation
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
 _INIT_FILENAMES = ("__init__.py", "init.py")
@@ -124,7 +124,7 @@ class PublicApiRule:
             violations.extend(self._check_package(package))
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Public API violated by {len(violations)} import(s) reaching past "
                 f"the declared interface of '{self.package_pattern}'."
             )

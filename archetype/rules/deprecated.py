@@ -6,7 +6,7 @@ from datetime import date
 
 import archetype.dsl.query as query_module
 from archetype.analysis.git_utils import parse_date_string
-from archetype.analysis.models import Violation
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
 
@@ -97,7 +97,7 @@ def deprecated(
         )
 
     if violations:
-        exc = AssertionError(
+        exc = ArchitectureViolation(
             f"Deprecated module '{pattern}' imported by {len(violations)} module(s)."
         )
         setattr(exc, "violations", violations)

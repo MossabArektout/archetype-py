@@ -208,3 +208,37 @@ def test_plugin_nodeid_includes_group_name_when_present(pytester) -> None:
     result = pytester.runpytest_inprocess("--collect-only", "-q")
 
     result.stdout.fnmatch_lines(["*architecture.py::Layer boundaries::api-not-db*"])
+
+
+def test_plugin_checks_each_architecture_file_against_its_own_project(pytester) -> None:
+    # Two projects in one pytest run. All items are collected before any
+    # runs, so a rule must still see the graph of the project its
+    # architecture.py belongs to, not the one collected last.
+    rule_source = "\n".join(
+        [
+            "from archetype import imports, rule",
+            "",
+            "@rule('main-must-not-import-db')",
+            "def _main_not_db() -> None:",
+            "    imports('simple_project.main').must_not_import('simple_project.db')",
+            "",
+        ]
+    )
+    for name, main_source in (
+        ("a_broken", "from simple_project import db\n"),
+        ("b_clean", "from simple_project import api\n"),
+    ):
+        project_dir = pytester.path / name
+        _write_simple_project(project_dir)
+        (project_dir / "simple_project" / "main.py").write_text(main_source, encoding="utf-8")
+        (project_dir / "architecture.py").write_text(rule_source, encoding="utf-8")
+
+    result = pytester.runpytest_inprocess("-v")
+
+    result.assert_outcomes(passed=1, failed=1)
+    result.stdout.fnmatch_lines(
+        [
+            "*a_broken/architecture.py::main-must-not-import-db FAILED*",
+            "*b_clean/architecture.py::main-must-not-import-db PASSED*",
+        ]
+    )

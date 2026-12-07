@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import archetype.dsl.query as query_module
-from archetype.analysis.models import Violation
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
 
@@ -57,7 +57,7 @@ def independent(module_patterns: list[str]) -> None:
         )
 
     if violations:
-        exc = AssertionError(
+        exc = ArchitectureViolation(
             f"Independent modules import each other in {len(violations)} place(s)."
         )
         setattr(exc, "violations", violations)

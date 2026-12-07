@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import archetype.dsl.query as query_module
-from archetype.analysis.models import Violation
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
 
@@ -72,7 +72,7 @@ class ModuleBoundaryRule:
                 )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Module boundary violated by {len(violations)} import(s) into '{self.protected_pattern}'."
             )
             setattr(exc, "violations", violations)

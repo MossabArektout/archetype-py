@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import archetype.dsl.query as query_module
-from archetype.analysis.models import Violation
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
 
 
@@ -66,7 +66,7 @@ class LayerOrderRule:
                             )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Layer ordering violated by {len(violations)} upward import(s)."
             )
             setattr(exc, "violations", violations)
@@ -134,7 +134,7 @@ class LayerOrderRule:
             )
 
         if violations:
-            exc = AssertionError(
+            exc = ArchitectureViolation(
                 f"Layer adjacency violated by {len(violations)} import(s)."
             )
             setattr(exc, "violations", violations)

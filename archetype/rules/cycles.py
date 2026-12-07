@@ -7,7 +7,7 @@ from itertools import islice
 import networkx as nx
 
 import archetype.dsl.query as query_module
-from archetype.analysis.models import Violation
+from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
 
 # The number of distinct cycles grows exponentially in a tangled graph (a
@@ -89,7 +89,7 @@ def no_cycles(module_pattern: str | None = None) -> None:
         )
 
     if truncated:
-        exc = AssertionError(
+        exc = ArchitectureViolation(
             f"Detected more than {MAX_REPORTED_CYCLES} circular import cycles; "
             f"showing the first {len(violations)}."
         )
@@ -103,6 +103,6 @@ def no_cycles(module_pattern: str | None = None) -> None:
             ],
         )
     else:
-        exc = AssertionError(f"Detected {len(violations)} circular import cycle(s).")
+        exc = ArchitectureViolation(f"Detected {len(violations)} circular import cycle(s).")
     setattr(exc, "violations", violations)
     raise exc

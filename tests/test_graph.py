@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import archetype.dsl.query as query_module
+import archetype.project as project_module
 from archetype.analysis.cache import ensure_gitignore_entry, get_cache_path
 from archetype.analysis.imports import build_import_graph, discover_package_roots
 
@@ -152,14 +153,14 @@ def test_load_project_uses_cached_graph_when_files_unchanged(
 ) -> None:
     project_root = _make_tmp_project(tmp_path)
     build_calls = 0
-    original = query_module.build_import_graph
+    original = project_module.build_import_graph
 
     def counting_build(root: Path, *, exclude_patterns=None):
         nonlocal build_calls
         build_calls += 1
         return original(root, exclude_patterns=exclude_patterns)
 
-    monkeypatch.setattr(query_module, "build_import_graph", counting_build)
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
     query_module.load_project(project_root)
     query_module.load_project(project_root)
@@ -173,14 +174,14 @@ def test_load_project_rebuilds_when_file_timestamp_changes(
     project_root = _make_tmp_project(tmp_path)
     target_file = project_root / "app" / "services.py"
     build_calls = 0
-    original = query_module.build_import_graph
+    original = project_module.build_import_graph
 
     def counting_build(root: Path, *, exclude_patterns=None):
         nonlocal build_calls
         build_calls += 1
         return original(root, exclude_patterns=exclude_patterns)
 
-    monkeypatch.setattr(query_module, "build_import_graph", counting_build)
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
     query_module.load_project(project_root)
 
@@ -196,14 +197,14 @@ def test_load_project_rebuilds_when_new_python_file_is_added(
 ) -> None:
     project_root = _make_tmp_project(tmp_path)
     build_calls = 0
-    original = query_module.build_import_graph
+    original = project_module.build_import_graph
 
     def counting_build(root: Path, *, exclude_patterns=None):
         nonlocal build_calls
         build_calls += 1
         return original(root, exclude_patterns=exclude_patterns)
 
-    monkeypatch.setattr(query_module, "build_import_graph", counting_build)
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
     query_module.load_project(project_root)
     (project_root / "app" / "new_module.py").write_text("VALUE = 1\n", encoding="utf-8")
@@ -219,14 +220,14 @@ def test_load_project_ignores_corrupted_cache_and_rebuilds(
     get_cache_path(project_root).write_bytes(b"corrupted")
 
     build_calls = 0
-    original = query_module.build_import_graph
+    original = project_module.build_import_graph
 
     def counting_build(root: Path, *, exclude_patterns=None):
         nonlocal build_calls
         build_calls += 1
         return original(root, exclude_patterns=exclude_patterns)
 
-    monkeypatch.setattr(query_module, "build_import_graph", counting_build)
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
     query_module.load_project(project_root)
 
@@ -236,14 +237,14 @@ def test_load_project_ignores_corrupted_cache_and_rebuilds(
 def test_load_project_no_cache_always_rebuilds(tmp_path: Path, monkeypatch) -> None:
     project_root = _make_tmp_project(tmp_path)
     build_calls = 0
-    original = query_module.build_import_graph
+    original = project_module.build_import_graph
 
     def counting_build(root: Path, *, exclude_patterns=None):
         nonlocal build_calls
         build_calls += 1
         return original(root, exclude_patterns=exclude_patterns)
 
-    monkeypatch.setattr(query_module, "build_import_graph", counting_build)
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
     query_module.load_project(project_root)
     query_module.load_project(project_root, no_cache=True)
@@ -256,14 +257,14 @@ def test_load_project_rebuilds_when_exclusion_patterns_change(
 ) -> None:
     project_root = _make_tmp_project(tmp_path)
     build_calls = 0
-    original = query_module.build_import_graph
+    original = project_module.build_import_graph
 
     def counting_build(root: Path, *, exclude_patterns=None):
         nonlocal build_calls
         build_calls += 1
         return original(root, exclude_patterns=exclude_patterns)
 
-    monkeypatch.setattr(query_module, "build_import_graph", counting_build)
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
     query_module.load_project(project_root, exclude_patterns=("/vendor/",))
     query_module.load_project(project_root, exclude_patterns=("/migrations/",))
