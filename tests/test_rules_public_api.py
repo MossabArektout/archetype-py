@@ -93,6 +93,17 @@ def test_public_api_raises_when_package_has_no_init_file(tmp_path: Path) -> None
         public_api("pkg").enforce()
 
 
+def test_public_api_does_not_read_package_exports_from_init_module(tmp_path: Path) -> None:
+    project_path = tmp_path / "project"
+    _write(project_path / "pkg" / "init.py", '__all__ = ["widget"]\n')
+    _write(project_path / "pkg" / "widget.py", "class Widget:\n    pass\n")
+    _write(project_path / "consumer.py", "from pkg import widget\n")
+    load_project(project_path)
+
+    with pytest.raises(RuntimeError, match="could not find an __init__.py"):
+        public_api("pkg").enforce()
+
+
 def test_public_api_is_a_no_op_when_pattern_matches_nothing(tmp_path: Path) -> None:
     project_path = _build_project(tmp_path, package_all='["Widget"]')
     load_project(project_path)

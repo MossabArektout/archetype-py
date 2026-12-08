@@ -11,18 +11,14 @@ from archetype.analysis.imports import discover_package_roots
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
-_INIT_FILENAMES = ("__init__.py", "init.py")
-
 
 def _implied_module_names(all_nodes: list[str]) -> set[str]:
     """Return every graph node plus its ancestor package names.
 
-    A package without an __init__.py/init.py never gets a graph node for
-    itself -- only its submodules do (e.g. "pkg.widget" exists but "pkg"
-    does not). Deriving package roots from ancestor prefixes, not just
-    literal nodes, lets that package still be identified as "pkg" so
-    _check_package() can report the missing __init__.py clearly, instead of
-    silently matching one of its submodules instead.
+    A package without an __init__.py can appear in the graph only through
+    its submodules (e.g. "pkg.widget" exists but "pkg" does not). Including
+    ancestor prefixes lets _check_package() identify "pkg" and report its
+    missing __init__.py.
     """
     known: set[str] = set(all_nodes)
     for node in all_nodes:
@@ -56,11 +52,9 @@ def _find_init_file(package: str) -> Path | None:
         query_module._current_root,
         exclude_patterns=query_module._exclude_patterns,
     ):
-        package_dir = package_root.joinpath(*package.split("."))
-        for filename in _INIT_FILENAMES:
-            candidate = package_dir / filename
-            if candidate.is_file():
-                return candidate
+        initializer = package_root.joinpath(*package.split(".")) / "__init__.py"
+        if initializer.is_file():
+            return initializer
     return None
 
 
