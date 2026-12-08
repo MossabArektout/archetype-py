@@ -1969,3 +1969,41 @@ def test_cli_completion_errors_when_detected_shell_is_unsupported(monkeypatch) -
 
     assert result.exit_code == 1
     assert "unsupported shell 'dash'" in result.output
+
+
+def test_cli_changed_from_keeps_transitive_violation_when_middle_module_changed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    project_path = tmp_path / "project"
+    package = project_path / "chain"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "api.py").write_text("from chain import services\n", encoding="utf-8")
+    (package / "services.py").write_text("from chain import db\n", encoding="utf-8")
+    (package / "db.py").write_text("", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('api-must-not-depend-on-db')",
+                "def _rule_api_not_depend_db() -> None:",
+                "    imports('chain.api').must_not_depend_on('chain.db')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    # Only the middle module changed; the violating path api -> services -> db
+    # passes through it, so the violation must still be reported.
+    changed_file = (package / "services.py").resolve()
+    monkeypatch.setattr(
+        "archetype.check.get_files_changed_from",
+        lambda *_args, **_kwargs: {changed_file},
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path), "--changed-from", "origin/main"])
+
+    assert result.exit_code == 1
+    assert "✗ api-must-not-depend-on-db" in result.output

@@ -139,6 +139,16 @@ def _edge_violation_locations(
     return locations or [_edge_violation_location(graph, source, target)]
 
 
+def _path_edge_files(graph: nx.DiGraph, nodes: list[str]) -> tuple[Path, ...]:
+    """Return the file of every consecutive import edge along ``nodes``."""
+    files: list[Path] = []
+    for source, target in zip(nodes, nodes[1:]):
+        file_path, _ = _edge_violation_location(graph, source, target)
+        if file_path not in files:
+            files.append(file_path)
+    return tuple(files)
+
+
 def _module_violation_location(module_name: str) -> tuple[Path, int]:
     """Resolve a module-level (not edge-level) violation to its defining file.
 
@@ -243,6 +253,7 @@ class ImportQuery:
                         file=violation_file,
                         line=violation_line,
                         message=" → ".join(path),
+                        edge_files=_path_edge_files(self.graph, path),
                     )
                 )
 
@@ -280,6 +291,7 @@ class ImportQuery:
                     file=violation_file,
                     line=violation_line,
                     message=chain,
+                    edge_files=_path_edge_files(self.graph, cycle_nodes),
                 )
             ],
         )
