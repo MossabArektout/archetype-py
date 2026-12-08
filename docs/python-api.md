@@ -131,7 +131,13 @@ def api_only_talks_to_services() -> None:
 
 `ArchitectureViolation` subclasses `AssertionError`, so a plain `assert` inside a rule still fails it, as before.
 
-Point violations at a real location whenever you can: use `project.import_location(source, target)` for a violation about one import, and `project.module_file(module)` with `line=0` for a violation about a whole module. Reports, baselines, SARIF and GitHub annotations all use these locations.
+Point violations at a real location whenever you can: use `project.import_location(source, target)` for a violation about one import, and `project.module_file(module)` with `line=0` for a violation about a whole module. Reports, baselines, SARIF and GitHub annotations all use these locations. A violation with `line=0` is shown with its file and no line number.
+
+For a violation about one import, also set `target` to the imported module. Text reports then read `imports <target>` under the location, and JSON and SARIF reports include it. Without a `target`, reports show your `message`:
+
+```python
+Violation(module=source, file=file, line=line, message="...", target=imported_module)
+```
 
 ## Checking several projects
 

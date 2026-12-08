@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 import threading
 import types
+from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 import networkx as nx
@@ -139,6 +141,56 @@ def _edge_violation_locations(
     return locations or [_edge_violation_location(graph, source, target)]
 
 
+def _indirect_paths(
+    graph: nx.DiGraph,
+    source: str,
+    *,
+    declared: set[str],
+    is_target: Callable[[str], bool],
+) -> list[list[str]]:
+    """Shortest import chains from source to target modules through undeclared ones.
+
+    Used by the ``indirect=True`` mode of layer and independence rules. A
+    chain may only pass through modules outside ``declared`` (the modules
+    the rule names): a chain through a declared module is already reported
+    as that module's own direct import. Direct imports from ``source`` are
+    left out for the same reason. Returns one path per reachable target.
+    """
+    parents: dict[str, str] = {source: source}
+    queue: deque[str] = deque([source])
+    paths: list[list[str]] = []
+    while queue:
+        node = queue.popleft()
+        for successor in graph.successors(node):
+            if successor in parents:
+                continue
+            parents[successor] = node
+            if is_target(successor):
+                if node != source:
+                    path = [successor]
+                    while path[-1] != source:
+                        path.append(parents[path[-1]])
+                    paths.append(path[::-1])
+                continue
+            if successor in declared:
+                continue
+            queue.append(successor)
+    return sorted(paths, key=lambda path: path[-1])
+
+
+def _indirect_violation(graph: nx.DiGraph, path: list[str]) -> Violation:
+    """A violation for an import chain, located at its first import."""
+    violation_file, violation_line = _edge_violation_location(graph, path[0], path[1])
+    return Violation(
+        module=path[0],
+        file=violation_file,
+        line=violation_line,
+        message=" → ".join(path),
+        edge_files=_path_edge_files(graph, path),
+        target=path[-1],
+    )
+
+
 def _path_edge_files(graph: nx.DiGraph, nodes: list[str]) -> tuple[Path, ...]:
     """Return the file of every consecutive import edge along ``nodes``."""
     files: list[Path] = []
@@ -209,6 +261,7 @@ class ImportQuery:
                                     f"Module '{source}' must not import '{target_pattern}' "
                                     f"(found import to '{target}')."
                                 ),
+                                target=target,
                             )
                         )
 
@@ -254,6 +307,7 @@ class ImportQuery:
                         line=violation_line,
                         message=" → ".join(path),
                         edge_files=_path_edge_files(self.graph, path),
+                        target=target,
                     )
                 )
 
@@ -292,6 +346,7 @@ class ImportQuery:
                     line=violation_line,
                     message=chain,
                     edge_files=_path_edge_files(self.graph, cycle_nodes),
+                    target=cycle_edges[0][1],
                 )
             ],
         )
@@ -320,6 +375,7 @@ class ImportQuery:
                                 file=violation_file,
                                 line=violation_line,
                                 message=f"Module '{source}' imports disallowed module '{target}'.",
+                                target=target,
                             )
                         )
 
@@ -371,6 +427,7 @@ class ImportQuery:
                                 f"({depth} segments deep), exceeding the maximum of "
                                 f"{max_segments}."
                             ),
+                            target=target,
                         )
                     )
 
