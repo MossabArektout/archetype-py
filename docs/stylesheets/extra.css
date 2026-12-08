@@ -514,3 +514,22 @@ html {
   --md-mermaid-label-bg-color: var(--md-default-bg-color);
   --md-mermaid-label-fg-color: var(--md-default-fg-color);
 }
+
+/* Demo video on the home page. */
+.ax-video {
+  margin: 2.5rem 0 0;
+}
+.ax-video video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.5rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  background: #0b0d12;
+}
+.ax-video figcaption {
+  margin-top: 0.6rem;
+  max-width: none;
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+}

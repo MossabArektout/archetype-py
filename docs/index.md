@@ -61,6 +61,13 @@ General
 
 </div>
 
+<figure class="ax-video">
+  <video controls muted playsinline preload="metadata" poster="assets/demo-real-bugs-poster.png">
+    <source src="assets/demo-real-bugs.mp4" type="video/mp4">
+  </video>
+  <figcaption>Two real import-cycle bugs, from <a href="https://github.com/httpie/cli/issues/925">HTTPie issue #925</a> and <a href="https://github.com/psf/requests/commit/2af059797a33a1ee2132ed13e456413c18bc7aa2">Requests commit 2af05979</a>, and the exact files and lines where archetype reports them.</figcaption>
+</figure>
+
 <p class="ax-why">
 Linters check style, type checkers check types, and tests check behavior.
 Nothing checks the <strong>structure</strong> of your code, so it erodes one
