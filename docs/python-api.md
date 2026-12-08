@@ -69,11 +69,12 @@ A `Project` is one analyzed codebase. `run()` creates one for you, and you can a
 ```python
 from archetype import Project
 
-project = Project.load(".")             # same options as run(): src_root, use_cache, exclude
+project = Project.load(".")             # same options as run(): src_root, use_cache, exclude, include_type_checking
 project.modules("myapp.api")            # module names matching a pattern
 project.imports_of("myapp.api.routes")  # modules it imports directly
 project.importers_of("myapp.db")        # modules that import it directly
 project.import_location("myapp.api.routes", "myapp.db.session")  # (file, line)
+project.import_sites("myapp.api.routes", "myapp.db.session")     # every import statement, with its kind
 project.module_file("myapp.db")         # file defining the module, or None
 project.graph                           # the underlying networkx.DiGraph
 ```

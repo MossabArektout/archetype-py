@@ -182,6 +182,7 @@ Supported defaults:
 - `exclude`: string or list of strings
 - `workers`: integer greater than or equal to `1`
 - `cache`: `true` or `false`
+- `include_type_checking_imports`: `true` or `false` (default `false`; see [Import Kinds](#import-kinds))
 
 Per-rule policy:
 
@@ -212,6 +213,24 @@ Or define the defaults in `archetype.toml`:
 ```toml
 exclude = ["/vendor/", "/migrations/"]
 ```
+
+## Import Kinds
+
+Archetype records how each import runs:
+
+- **runtime**: a module-level import, which runs when the module is imported
+- **lazy**: an import inside a function, which runs only when the function is called
+- **type checking**: an import under `if TYPE_CHECKING:`, which never runs
+
+Type-checking imports are left out of the graph that rules check, so type hints don't cause layer violations or import cycles. To check them like any other import, set:
+
+```toml
+include_type_checking_imports = true
+```
+
+Lazy imports are still real dependencies, so rules check them. When one import target appears on several lines, rules that flag direct imports report each line, so one run shows every place to fix.
+
+`archetype graph` always includes type-checking imports. The JSON format gives each edge a `kind` and a `sites` list with every import statement, and the Mermaid format draws type-checking-only edges dashed.
 
 ## Baseline Mode
 

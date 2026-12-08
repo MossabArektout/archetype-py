@@ -10,6 +10,11 @@ import networkx as nx
 
 from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
 
+# Bump when the shape of the cached graph changes, so caches written by an
+# older version are rebuilt instead of reused.
+GRAPH_FORMAT_VERSION = 2
+_GRAPH_FORMAT_KEY = "__archetype_graph_format__"
+
 
 def get_cache_path(project_root: Path) -> Path:
     """Return the cache file path for a project."""
@@ -37,6 +42,7 @@ def compute_file_signatures(
         signatures[str(file_path.resolve())] = file_path.stat().st_mtime
     for excluded in normalized_excludes:
         signatures[f"__archetype_exclude__:{excluded}"] = -1.0
+    signatures[_GRAPH_FORMAT_KEY] = float(GRAPH_FORMAT_VERSION)
 
     return signatures
 

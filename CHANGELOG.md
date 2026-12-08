@@ -13,6 +13,25 @@
   then return a list of `Violation` objects or call `fail()`. Built-in rules
   now raise `ArchitectureViolation`, a subclass of `AssertionError`. (#126)
 
+- Imports are now recorded with a kind: `runtime`, `lazy` (inside a
+  function) or `type_checking` (under `if TYPE_CHECKING:`), and every import
+  statement of an edge is kept, not only the first. `Project.import_sites()`
+  returns them, and `archetype graph` exports them. (#125)
+- `include_type_checking_imports` setting, and `include_type_checking`
+  argument on `archetype.run()` and `Project.load()`, to check type-checking
+  imports like any other import. (#125)
+
+### Changed
+- Imports under `if TYPE_CHECKING:` are no longer checked by rules, since they
+  never run. This removes false layer violations and import cycles in typed
+  codebases. (#125)
+- Rules that flag a direct import (`must_not_import`, `must_only_import_from`,
+  `max_depth`, `layers`, `module(...).only_imported_within`, `independent`,
+  `deprecated`, `public_api`) report one violation per import statement
+  instead of one per imported module, so a run shows every place to fix.
+  Existing baselines keep suppressing the violations they recorded; newly
+  reported sites appear as new violations. (#125)
+
 ### Fixed
 - The pytest plugin now checks each `architecture.py` against its own
   project. Previously, with several `architecture.py` files in one run,

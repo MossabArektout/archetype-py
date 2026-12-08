@@ -9,6 +9,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archetype.analysis.imports import edge_import_sites
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, suggest_patterns, validate_pattern
 from archetype.project import (
@@ -79,6 +80,7 @@ def load_project(
     src_root: Path | None = None,
     no_cache: bool = False,
     exclude_patterns: tuple[str, ...] | list[str] | None = None,
+    include_type_checking: bool = False,
 ) -> Project:
     """Load a project and make it the process-wide default for rules.
 
@@ -91,6 +93,7 @@ def load_project(
         src_root=src_root,
         use_cache=not no_cache,
         exclude=exclude_patterns,
+        include_type_checking=include_type_checking,
     )
     set_default_project(project)
     return project
@@ -114,6 +117,26 @@ def _edge_violation_location(
         line = 0
 
     return file_path, line
+
+
+def _edge_violation_locations(
+    graph: nx.DiGraph, source: str, target: str
+) -> list[tuple[Path, int]]:
+    """Return the ``(file, line)`` of every import site of ``source -> target``.
+
+    Rules that flag a direct import report one violation per site, so a
+    module that imports a forbidden target in three places gets three
+    violations instead of one.
+    """
+    locations: list[tuple[Path, int]] = []
+    for site in edge_import_sites(graph, source, target):
+        file_attr = site.get("file")
+        try:
+            line = int(site.get("line") or 0)
+        except (TypeError, ValueError):
+            line = 0
+        locations.append((Path(str(file_attr)) if file_attr else Path("<unknown>"), line))
+    return locations or [_edge_violation_location(graph, source, target)]
 
 
 def _module_violation_location(module_name: str) -> tuple[Path, int]:
@@ -164,24 +187,24 @@ class ImportQuery:
         for source in self.matched_nodes:
             for target in self.graph.successors(source):
                 if target in target_nodes:
-                    violation_file, violation_line = _edge_violation_location(
+                    for violation_file, violation_line in _edge_violation_locations(
                         self.graph, source, target
-                    )
-                    violations.append(
-                        Violation(
-                            module=source,
-                            file=violation_file,
-                            line=violation_line,
-                            message=(
-                                f"Module '{source}' must not import '{target_pattern}' "
-                                f"(found import to '{target}')."
-                            ),
+                    ):
+                        violations.append(
+                            Violation(
+                                module=source,
+                                file=violation_file,
+                                line=violation_line,
+                                message=(
+                                    f"Module '{source}' must not import '{target_pattern}' "
+                                    f"(found import to '{target}')."
+                                ),
+                            )
                         )
-                    )
 
         if violations:
             exc = ArchitectureViolation(
-                f"Forbidden imports found: {len(violations)} edge(s) from "
+                f"Forbidden imports found: {len(violations)} import(s) from "
                 f"'{self.pattern}' to '{target_pattern}'."
             )
             setattr(exc, "violations", violations)
@@ -276,21 +299,21 @@ class ImportQuery:
         for source in self.matched_nodes:
             for target in self.graph.successors(source):
                 if target not in allowed_nodes:
-                    violation_file, violation_line = _edge_violation_location(
+                    for violation_file, violation_line in _edge_violation_locations(
                         self.graph, source, target
-                    )
-                    violations.append(
-                        Violation(
-                            module=source,
-                            file=violation_file,
-                            line=violation_line,
-                            message=f"Module '{source}' imports disallowed module '{target}'.",
+                    ):
+                        violations.append(
+                            Violation(
+                                module=source,
+                                file=violation_file,
+                                line=violation_line,
+                                message=f"Module '{source}' imports disallowed module '{target}'.",
+                            )
                         )
-                    )
 
         if violations:
             exc = ArchitectureViolation(
-                f"Disallowed imports found for '{self.pattern}': {len(violations)} edge(s)."
+                f"Disallowed imports found for '{self.pattern}': {len(violations)} import(s)."
             )
             allowed_summary = ", ".join(allowed_patterns) if allowed_patterns else "<none>"
             setattr(
@@ -323,21 +346,21 @@ class ImportQuery:
                 depth = target.count(".") + 1
                 if depth <= max_segments:
                     continue
-                violation_file, violation_line = _edge_violation_location(
+                for violation_file, violation_line in _edge_violation_locations(
                     self.graph, source, target
-                )
-                violations.append(
-                    Violation(
-                        module=source,
-                        file=violation_file,
-                        line=violation_line,
-                        message=(
-                            f"Import depth violation: '{source}' imports '{target}' "
-                            f"({depth} segments deep), exceeding the maximum of "
-                            f"{max_segments}."
-                        ),
+                ):
+                    violations.append(
+                        Violation(
+                            module=source,
+                            file=violation_file,
+                            line=violation_line,
+                            message=(
+                                f"Import depth violation: '{source}' imports '{target}' "
+                                f"({depth} segments deep), exceeding the maximum of "
+                                f"{max_segments}."
+                            ),
+                        )
                     )
-                )
 
         if violations:
             exc = ArchitectureViolation(

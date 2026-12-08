@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import ast
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 import networkx as nx
 
@@ -24,6 +25,139 @@ _IGNORED_DIRS = {
     ".tox",
     "node_modules",
 }
+
+
+IMPORT_KIND_RUNTIME = "runtime"
+"""An import that runs when its module is imported."""
+
+IMPORT_KIND_LAZY = "lazy"
+"""An import inside a function body: it runs only when the function is called."""
+
+IMPORT_KIND_TYPE_CHECKING = "type_checking"
+"""An import under ``if TYPE_CHECKING:``: it never runs, type checkers read it."""
+
+IMPORT_KINDS = (IMPORT_KIND_RUNTIME, IMPORT_KIND_LAZY, IMPORT_KIND_TYPE_CHECKING)
+
+# How strongly each kind ties two modules together. An edge's kind is the
+# strongest kind among its import sites.
+_KIND_STRENGTH = {
+    IMPORT_KIND_TYPE_CHECKING: 0,
+    IMPORT_KIND_LAZY: 1,
+    IMPORT_KIND_RUNTIME: 2,
+}
+
+_FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def _is_type_checking_test(test: ast.expr) -> bool:
+    """Return whether an ``if`` test is ``TYPE_CHECKING`` or ``<module>.TYPE_CHECKING``."""
+    if isinstance(test, ast.Name):
+        return test.id == "TYPE_CHECKING"
+    if isinstance(test, ast.Attribute):
+        return test.attr == "TYPE_CHECKING"
+    return False
+
+
+def _iter_import_nodes(
+    tree: ast.AST,
+) -> Iterator[tuple[ast.Import | ast.ImportFrom, str]]:
+    """Yield every import statement in ``tree`` with its kind, in source order.
+
+    An import in the body of ``if TYPE_CHECKING:`` is ``type_checking``
+    (its ``else`` branch runs normally). Otherwise an import anywhere inside
+    a function is ``lazy``, and any other import is ``runtime``.
+    """
+    found: list[tuple[ast.Import | ast.ImportFrom, str]] = []
+    stack: list[tuple[ast.AST, bool, bool]] = [(tree, False, False)]
+    while stack:
+        node, in_function, in_type_checking = stack.pop()
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if in_type_checking:
+                kind = IMPORT_KIND_TYPE_CHECKING
+            elif in_function:
+                kind = IMPORT_KIND_LAZY
+            else:
+                kind = IMPORT_KIND_RUNTIME
+            found.append((node, kind))
+            continue
+        if isinstance(node, ast.If) and _is_type_checking_test(node.test):
+            stack.extend((child, in_function, True) for child in node.body)
+            stack.extend((child, in_function, in_type_checking) for child in node.orelse)
+            continue
+        child_in_function = in_function or isinstance(node, _FUNCTION_NODES)
+        stack.extend(
+            (child, child_in_function, in_type_checking)
+            for child in ast.iter_child_nodes(node)
+        )
+    found.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
+    yield from found
+
+
+def _strongest_kind(sites: list[dict[str, Any]]) -> str:
+    return max(
+        (str(site.get("kind", IMPORT_KIND_RUNTIME)) for site in sites),
+        key=lambda kind: _KIND_STRENGTH.get(kind, _KIND_STRENGTH[IMPORT_KIND_RUNTIME]),
+    )
+
+
+def _summarize_edge(sites: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return edge attributes for an edge with the given import sites.
+
+    ``file`` and ``line`` point at the first site of the edge's strongest
+    kind, so a rule that reports one location per edge points at the import
+    that matters most.
+    """
+    kind = _strongest_kind(sites)
+    primary = next(site for site in sites if site.get("kind", IMPORT_KIND_RUNTIME) == kind)
+    return {
+        "file": primary["file"],
+        "line": primary["line"],
+        "kind": kind,
+        "sites": sites,
+    }
+
+
+def edge_import_sites(graph: nx.DiGraph, source: str, target: str) -> list[dict[str, Any]]:
+    """Return every recorded import site of the edge ``source -> target``.
+
+    Each site is a dict with ``file``, ``line`` and ``kind``. Graphs built
+    before sites were recorded only carry one location; it is returned as a
+    single runtime site.
+    """
+    edge_data = graph.get_edge_data(source, target, default=None)
+    if edge_data is None:
+        return []
+    sites = edge_data.get("sites")
+    if sites:
+        return [dict(site) for site in sites]
+    return [
+        {
+            "file": edge_data.get("file"),
+            "line": edge_data.get("line") or 0,
+            "kind": edge_data.get("kind", IMPORT_KIND_RUNTIME),
+        }
+    ]
+
+
+def without_type_checking_imports(graph: nx.DiGraph) -> nx.DiGraph:
+    """Return a copy of ``graph`` without imports that only run under type checking.
+
+    Edges whose only sites are ``type_checking`` are removed. On the
+    remaining edges, ``type_checking`` sites are dropped and the ``file``,
+    ``line`` and ``kind`` attributes are recomputed from what is left.
+    Every module stays a node.
+    """
+    runtime_graph = nx.DiGraph()
+    runtime_graph.add_nodes_from(graph.nodes(data=True))
+    for source, target in graph.edges:
+        sites = [
+            site
+            for site in edge_import_sites(graph, source, target)
+            if site.get("kind") != IMPORT_KIND_TYPE_CHECKING
+        ]
+        if sites:
+            runtime_graph.add_edge(source, target, **_summarize_edge(sites))
+    return runtime_graph
 
 
 def path_to_module(file_path: Path, project_root: Path) -> str:
@@ -198,25 +332,28 @@ def build_import_graph(
     def is_local_module(module_name: str) -> bool:
         return module_name in local_modules or module_name in local_prefixes
 
+    # Every import site of each edge, in source order.
+    edge_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
     def add_import_edge(
         current_module: str,
         imported_module: str,
         *,
         line: int | None,
         file_path: Path,
+        kind: str,
     ) -> None:
         if imported_module and is_local_module(imported_module):
             graph.add_node(imported_module)
-            if graph.has_edge(current_module, imported_module):
-                # Keep first-seen import location if multiple statements import
-                # the same source->target pair.
-                return
-            graph.add_edge(
-                current_module,
-                imported_module,
-                line=line or 0,
-                file=str(file_path.resolve()),
-            )
+            site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
+            sites = edge_sites.setdefault((current_module, imported_module), [])
+            # One statement can name the same target twice (``import a, a``);
+            # record each statement once.
+            if not any(
+                existing["file"] == site["file"] and existing["line"] == site["line"]
+                for existing in sites
+            ):
+                sites.append(site)
 
     for package_root, file_path in python_files:
         current_module = path_to_module(file_path, package_root)
@@ -227,7 +364,7 @@ def build_import_graph(
 
         tree = ast.parse(read_source(file_path), filename=str(file_path))
 
-        for node in ast.walk(tree):
+        for node, kind in _iter_import_nodes(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     add_import_edge(
@@ -235,6 +372,7 @@ def build_import_graph(
                         alias.name,
                         line=getattr(node, "lineno", 0),
                         file_path=file_path,
+                        kind=kind,
                     )
 
             if isinstance(node, ast.ImportFrom):
@@ -268,6 +406,7 @@ def build_import_graph(
                             candidate,
                             line=getattr(node, "lineno", 0),
                             file_path=file_path,
+                            kind=kind,
                         )
                     else:
                         needs_base_module = True
@@ -280,6 +419,10 @@ def build_import_graph(
                         base_module,
                         line=getattr(node, "lineno", 0),
                         file_path=file_path,
+                        kind=kind,
                     )
+
+    for (source, target), sites in edge_sites.items():
+        graph.add_edge(source, target, **_summarize_edge(sites))
 
     return graph
