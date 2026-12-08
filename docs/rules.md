@@ -1,7 +1,5 @@
 # Writing Rules
 
-[← Back to README](../README.md)
-
 Rules live in `architecture.py` at your project root. A rule is a plain Python function registered with `@rule("name")`; inside it, you call one or more checks. A rule passes when its checks find nothing, and fails with every violation they found.
 
 ```python
@@ -14,7 +12,7 @@ def api_must_not_import_db() -> None:
 
 ## Module Patterns
 
-Every check selects modules with a dotted pattern:
+Every check selects modules with a dotted pattern. [How archetype works](concepts.md) explains how module names and the import graph are built.
 
 | Pattern | Matches |
 |---|---|
@@ -84,11 +82,13 @@ Rules are plain Python functions registered with decorators.
 | Helper | Purpose | Example |
 |---|---|---|
 | `@rule("name")` | Register a rule with a display name. | `@rule("api-not-db")` |
+| `@rule("name", timeout=seconds)` | Fail the rule if it runs longer than `timeout` seconds. Useful for slow custom checks. | `@rule("fan-out", timeout=10)` |
 | `@warn` | Report violations without failing the exit code. | `@warn` |
 | `@skip` / `@skip(reason="...")` | Temporarily skip a rule. | `@skip(reason="Refactor in progress")` |
 | `@since("YYYY-MM-DD")` | Only report violations in files modified after a date. | `@since("2026-01-01")` |
 | `@escalate(warn_until="YYYY-MM-DD")` | Warning-only through the date, then a hard failure automatically. | `@escalate(warn_until="2027-06-30")` |
 | `group("name")` | Assign enclosed rules to a group. | `with group("Layer boundaries"):` |
+| `use(module)` | Register the rules defined in another module or package. | `use(acme_archetype_rules)` |
 
 Decorator order tip: write `@rule(...)` as the top decorator, above wrappers such as `@warn`, `@skip`, `@since`, or `@escalate`.
 
@@ -335,7 +335,7 @@ with group("Org baseline"):
 ```python
 # In each consuming project's architecture.py
 import acme_archetype_rules
-from archetype.rule import use
+from archetype import use
 
 use(acme_archetype_rules)
 ```
@@ -357,5 +357,5 @@ touching the shared package, using the normal per-rule `policy` setting in
 policy = "warning"
 ```
 
-See [`examples/shared-rules/`](../examples/shared-rules) for a complete,
+See [`examples/shared-rules/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/shared-rules) for a complete,
 runnable example.

@@ -1,0 +1,129 @@
+# Configuration
+
+Archetype works without any configuration. To set defaults for `archetype check`, `archetype.run()` and the pytest plugin, add an `archetype.toml` file at the project root, or a `[tool.archetype]` table in `pyproject.toml`.
+
+=== "archetype.toml"
+
+    ```toml
+    exclude = ["/vendor/", "migrations"]
+    workers = 4
+
+    [rules]
+    "legacy-boundary" = "warning"
+    "experimental-rule" = "off"
+    ```
+
+=== "pyproject.toml"
+
+    ```toml
+    [tool.archetype]
+    exclude = ["/vendor/", "migrations"]
+    workers = 4
+
+    [tool.archetype.rules]
+    "legacy-boundary" = "warning"
+    "experimental-rule" = "off"
+    ```
+
+## Where settings come from
+
+When `archetype.toml` exists, archetype reads only that file, and ignores `[tool.archetype]` in `pyproject.toml`. Otherwise it reads `[tool.archetype]`, if present.
+
+Settings apply in this order, highest first:
+
+1. Command line flags, or arguments passed to `archetype.run()`
+2. The configuration file
+3. Built-in defaults
+
+The settings can sit at the top of the file, as above, or inside a `[defaults]` table. Both mean the same thing.
+
+## Settings
+
+| Setting | Type | Default | Command line equivalent |
+|---|---|---|---|
+| [`exclude`](#exclude) | string or list of strings | none | `--exclude` |
+| [`format`](#format) | `"text"`, `"json"` or `"sarif"` | `"text"` | `--format` |
+| [`quiet`](#quiet) | boolean | `false` | `--quiet` / `--no-quiet` |
+| [`group`](#group) | string | all groups | `--group` |
+| [`workers`](#workers) | integer, 1 or more | `1` | `--workers` |
+| [`cache`](#cache) | boolean | `true` | `--cache` / `--no-cache` |
+| [`[rules]`](#rules) | table of policies | every rule is `"error"` | none |
+
+An invalid value stops archetype with an error that names the setting.
+
+### `exclude`
+
+Paths to leave out of the import graph and the report, such as generated code, vendored dependencies or migrations. `excludes` is accepted as another name.
+
+```toml
+exclude = ["/vendor/", "migrations", "*/generated/*.py"]
+```
+
+Patterns are matched against paths relative to the project root, with `/` as the separator:
+
+| Pattern | Leaves out |
+|---|---|
+| `migrations` | Any file or folder named `migrations`, at any depth. |
+| `tests/` | Any folder named `tests`, at any depth. |
+| `/vendor/` | The `vendor` folder at the project root only. A leading `/` anchors the pattern to the root. |
+| `/src/myapp/legacy` | That exact path and everything under it. |
+| `*/generated/*.py` | Paths matching the wildcard. `*`, `?` and `[...]` work as in shell globs. |
+
+Folders like `.venv`, `venv`, `.tox`, `__pycache__` and `node_modules` are always skipped, so you don't need to list them.
+
+### `format`
+
+The report format of `archetype check`: `"text"` for people, `"json"` for scripts, `"sarif"` for code scanning tools. See [Report formats](reports.md).
+
+### `quiet`
+
+When `true`, text output shows only failing and warning rules.
+
+### `group`
+
+Run only the rules defined inside `with group("..."):` with this name.
+
+### `workers`
+
+How many rules run at the same time, in threads. Rules only read the import graph, so they're safe to run in parallel. More workers help when you have many rules or slow custom checks.
+
+### `cache`
+
+When `true`, the import graph is saved in `.archetype_cache` and reused while no Python file changes. Set it to `false` to rebuild every time.
+
+### `[rules]`
+
+Override the severity of individual rules by name, without editing `architecture.py`. Use this for rules that come from a [shared rule package](rules.md#shared-inheritable-rule-packs), or to soften a rule while a fix is in progress.
+
+```toml
+[rules]
+"legacy-boundary" = "warning"
+
+[rules."experimental-rule"]
+policy = "off"
+```
+
+| Policy | Effect |
+|---|---|
+| `"error"` | Violations fail the run. This is the default. |
+| `"warning"` | Violations are reported, but don't fail the run or pytest. |
+| `"off"` | The rule is skipped without running. |
+
+Names must match the name passed to `@rule("...")` exactly. Both forms above are equivalent; the table form leaves room for more options later.
+
+`archetype.run()` accepts the same overrides as its `policies` argument, and they take precedence over the file.
+
+## Settings in Python code
+
+Some settings are set on the rule itself rather than in the configuration file:
+
+| Setting | Where | Example |
+|---|---|---|
+| Warning-only | decorator | `@warn` |
+| Skip | decorator | `@skip(reason="Refactor in progress")` |
+| Only check recently changed files | decorator | `@since("2026-01-01")` |
+| Warn until a date, then fail | decorator | `@escalate(warn_until="2027-06-30")` |
+| Time limit | `@rule` argument | `@rule("slow-check", timeout=10)` |
+| Group | context manager | `with group("Layer boundaries"):` |
+
+See [Rule helpers](rules.md#rule-helpers).

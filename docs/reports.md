@@ -1,7 +1,5 @@
 # Report Formats
 
-[← Back to README](../README.md)
-
 Machine-readable output for CI systems, code scanning, and dashboards.
 
 ## JSON Report Contract

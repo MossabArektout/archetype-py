@@ -201,11 +201,13 @@ class ImportQuery:
         """Assert that matched source modules do not transitively depend on target.
 
         Example:
+            ```python
             # Fails only on direct edge source -> target.
             imports("myapp.api").must_not_import("myapp.db")
 
             # Fails when target is reachable through any dependency chain.
             imports("myapp.api").must_not_depend_on("myapp.db")
+            ```
         """
         violations: list[Violation] = []
         graph_nodes = list(self.graph.nodes)
@@ -318,8 +320,10 @@ class ImportQuery:
         than max_segments dotted segments.
 
         Example:
+            ```python
             # Forbid reaching more than 3 packages deep from anywhere.
             imports("**").max_depth(3)
+            ```
 
         A target's depth is its dotted-name segment count, so
         "myapp.billing" is depth 2 and "myapp.billing.internal.db" is

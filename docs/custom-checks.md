@@ -1,0 +1,241 @@
+# Writing custom checks
+
+When no built-in check fits, write your own. A custom check is a normal `@rule` function that reads the project through `current_project()` and returns what it finds. It works everywhere built-in rules work: `archetype check`, pytest, `archetype.run()`, baselines, `@warn`, `@since`, `@escalate`, groups and `archetype.toml` policies.
+
+## The contract
+
+A check returns a list of `Violation` objects. An empty list means it passed:
+
+```python title="architecture.py"
+from archetype import Violation, current_project, rule
+
+
+@rule("services-import-at-most-five-modules")
+def services_have_small_fan_out() -> list[Violation]:
+    project = current_project()
+    violations = []
+    for module in project.modules("myapp.services"):
+        imported = project.imports_of(module)
+        if len(imported) > 5:
+            file, line = project.import_location(module, imported[0])
+            violations.append(
+                Violation(
+                    module=module,
+                    file=file,
+                    line=line,
+                    message=f"imports {len(imported)} modules (limit 5).",
+                )
+            )
+    return violations
+```
+
+To stop early, or to add context lines above the violations, call `fail(violations, message, context=[...])` instead of returning. See [Python API](python-api.md#writing-a-custom-check).
+
+What `current_project()` gives you:
+
+| Call | Returns |
+|---|---|
+| `project.modules("myapp.api")` | Module names matching a [pattern](concepts.md#module-patterns) |
+| `project.imports_of(module)` | Modules it imports directly |
+| `project.importers_of(module)` | Modules that import it directly |
+| `project.import_location(source, target)` | `(file, line)` of the import statement |
+| `project.module_file(module)` | The file defining the module, or `None` |
+| `project.graph` | The full `networkx.DiGraph`; each edge has `file` and `line` |
+
+The graph holds your project's own modules only. Imports of the standard library and third-party packages aren't in it. To check those, read the source files, as in [banning a third-party package](#ban-a-third-party-package-from-a-layer) below.
+
+## Make the report readable
+
+- **Give every violation a real location.** Use `import_location()` for a violation about one import. For a violation about a whole file, point at its first line: `file=project.module_file(module), line=1`. Reports, baselines, SARIF and GitHub annotations all use the location.
+- **Write the message as what's wrong with that location**, such as `imports requests, an I/O library.` In text output, the message appears under the file and line.
+- **Quote only values that aren't other modules.** When a message contains another module's name in quotes, such as `'myapp.db'`, the text report treats it as the import target and shows `imports myapp.db` in place of your message. Write module names unquoted in messages, and quote other values freely.
+
+## Cookbook
+
+Each recipe below was run against a small sample project. The output shown is real.
+
+### Ban a third-party package from a layer
+
+Keep the domain layer free of I/O libraries. Third-party imports aren't in the graph, so this reads each file's import statements with `ast`:
+
+```python
+import ast
+
+from archetype import Violation, current_project, rule
+
+
+def imported_packages(path):
+    """Yield (line, top-level package) for every absolute import in a file."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield node.lineno, alias.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            yield node.lineno, node.module.split(".")[0]
+
+
+@rule("domain-has-no-io-libraries")
+def domain_has_no_io_libraries() -> list[Violation]:
+    banned = {"requests", "httpx", "sqlalchemy", "boto3"}
+    project = current_project()
+    violations = []
+    for module in project.modules("myapp.domain"):
+        path = project.module_file(module)
+        if path is None:
+            continue
+        for line, package in imported_packages(path):
+            if package in banned:
+                violations.append(
+                    Violation(
+                        module=module,
+                        file=path,
+                        line=line,
+                        message=f"imports {package}, an I/O library.",
+                    )
+                )
+    return violations
+```
+
+```text
+  ✗ domain-has-no-io-libraries
+    - myapp/domain/order.py:2
+        imports requests, an I/O library.
+    - myapp/domain/order.py:3
+        imports sqlalchemy, an I/O library.
+```
+
+### Keep modules small
+
+```python
+@rule("modules-stay-under-400-lines")
+def modules_stay_under_400_lines() -> list[Violation]:
+    project = current_project()
+    violations = []
+    for module in project.modules("myapp"):
+        path = project.module_file(module)
+        if path is None:
+            continue
+        lines = len(path.read_text(encoding="utf-8").splitlines())
+        if lines > 400:
+            violations.append(
+                Violation(module=module, file=path, line=1, message=f"{lines} lines (limit 400).")
+            )
+    return violations
+```
+
+```text
+  ✗ modules-stay-under-400-lines
+    - myapp/api/big.py:1
+        420 lines (limit 400).
+```
+
+### No private names across packages
+
+A leading underscore means "internal". Fail when one package imports another package's underscored names:
+
+```python
+@rule("no-private-imports-across-packages")
+def no_private_imports_across_packages() -> list[Violation]:
+    project = current_project()
+    violations = []
+    for module in project.modules("myapp"):
+        path = project.module_file(module)
+        if path is None:
+            continue
+        own_package = module.split(".")[:2]  # e.g. ["myapp", "billing"]
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+                continue
+            if node.module.split(".")[:2] == own_package:
+                continue
+            for alias in node.names:
+                if alias.name.startswith("_"):
+                    violations.append(
+                        Violation(
+                            module=module,
+                            file=path,
+                            line=node.lineno,
+                            message=f"imports private name '{alias.name}' from another package.",
+                        )
+                    )
+    return violations
+```
+
+```text
+  ✗ no-private-imports-across-packages
+    - myapp/api/routes.py:1
+        imports private name '_round_total' from another package.
+```
+
+### No cycles between packages
+
+`no_cycles()` finds cycles between modules. Two packages can still depend on each other without any module-level cycle: `blue.b` imports `green.g`, and `green.g` imports `blue.b2`. This check rolls imports up to the direct children of a package and looks for cycles between them:
+
+```python
+import networkx as nx
+
+
+@rule("no-cycles-between-packages")
+def no_cycles_between_packages() -> list[Violation]:
+    project = current_project()
+    parent = "myapp"
+    depth = parent.count(".") + 2
+
+    def child(name: str) -> str:
+        return ".".join(name.split(".")[:depth])
+
+    packages = nx.DiGraph()
+    for source, target in project.graph.edges:
+        if not (source.startswith(parent + ".") and target.startswith(parent + ".")):
+            continue
+        a, b = child(source), child(target)
+        if a != b and not packages.has_edge(a, b):
+            packages.add_edge(a, b, example=(source, target))
+
+    violations = []
+    for component in nx.strongly_connected_components(packages):
+        if len(component) < 2:
+            continue
+        for a, b in packages.subgraph(component).edges:
+            source, target = packages.edges[a, b]["example"]
+            file, line = project.import_location(source, target)
+            violations.append(
+                Violation(
+                    module=source,
+                    file=file,
+                    line=line,
+                    message=f"{a} and {b} depend on each other ({source} imports {target}).",
+                )
+            )
+    return violations
+```
+
+```text
+  ✗ no-cycles-between-packages
+    - myapp/blue/b.py:1
+        myapp.blue and myapp.green depend on each other (myapp.blue.b imports myapp.green.g).
+    - myapp/green/g.py:1
+        myapp.green and myapp.blue depend on each other (myapp.green.g imports myapp.blue.b2).
+```
+
+`networkx` is installed with archetype, because the import graph is built on it.
+
+## Before writing a check, look for a built-in one
+
+Several common limits are built in:
+
+| Need | Built-in |
+|---|---|
+| Limit how many modules a module imports, or is imported by | `imports(src).fan_out_at_most(n)` / `fan_in_at_most(n)` |
+| Limit how deep imports reach | `imports(src).max_depth(n)` |
+| Class naming conventions | `classes_in(pattern).all_match(regex)` |
+| A required function in every module | `functions_in(pattern).must_include(name)` |
+| Only import through `__all__` | `public_api(package).enforce()` |
+
+See [Writing rules](rules.md#all-checks) for the full list.
+
+## Share checks between projects
+
+A custom check is ordinary Python, so it can live in a package and be reused across repositories with `use()`. See [Shared, inheritable rule packs](rules.md#shared-inheritable-rule-packs).

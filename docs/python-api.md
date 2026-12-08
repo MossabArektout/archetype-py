@@ -2,6 +2,8 @@
 
 Archetype can run from your own Python code, not only from `archetype check` or pytest. You get the results back as Python objects, can check several projects in one program, and can write your own checks against the import graph.
 
+Every class and function mentioned here is documented in full in the [API reference](api-reference.md).
+
 - [Running checks from Python](#running-checks-from-python)
 - [The `Report` object](#the-report-object)
 - [Working with a `Project`](#working-with-a-project)
@@ -82,7 +84,7 @@ project.graph                           # the underlying networkx.DiGraph
 
 ## Writing a custom check
 
-A custom check is a normal `@rule` function that reads the import graph through `current_project()` and reports what it finds. It works everywhere built-in rules work: `archetype check`, pytest, `archetype.run()`, `@warn`, `@since`, `@escalate`, groups, and `archetype.toml` policies.
+A custom check is a normal `@rule` function that reads the import graph through `current_project()` and reports what it finds. This section covers the API; [Writing custom checks](custom-checks.md) has guidance and a cookbook of ready-made checks. It works everywhere built-in rules work: `archetype check`, pytest, `archetype.run()`, `@warn`, `@since`, `@escalate`, groups, and `archetype.toml` policies.
 
 The simplest version returns a list of `Violation` objects. An empty list means the check passed:
 

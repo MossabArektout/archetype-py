@@ -1,0 +1,86 @@
+# FAQ and troubleshooting
+
+## Frequently asked questions
+
+### Does archetype import or run my code?
+
+No. It reads source files and parses their `import` statements with Python's `ast` module. Your modules are never imported, so import-time side effects don't happen and your project's dependencies don't need to be installed.
+
+The exception is `architecture.py`, which is ordinary Python that archetype runs to register your rules. See [Security](security.md).
+
+### Which imports does it check?
+
+Imports between your own modules. The standard library and third-party packages aren't part of the import graph, so rules never need to mention `os` or `requests`. Rules about third-party packages, such as "the domain must not import `sqlalchemy`", are tracked in [#127](https://github.com/MossabArektout/archetype-py/issues/127).
+
+See [How archetype works](concepts.md#the-import-graph) for how each kind of import statement is resolved.
+
+### Which Python versions are supported?
+
+Archetype runs on Python 3.11 and newer, on Linux, macOS and Windows. It parses your code with the Python it runs on, so run it with a Python version at least as new as the syntax your code uses.
+
+### How is it different from a linter?
+
+Linters look at one file at a time: style, likely bugs, unused imports. Archetype looks at how modules depend on each other across the whole project, which no single file can show. The two work well together.
+
+### How is it different from import-linter?
+
+Both check import contracts statically. The main differences:
+
+- **Rules are Python.** Archetype rules are functions in `architecture.py`, so you can write [custom checks](python-api.md#writing-a-custom-check) against the import graph, and share rule sets as [installable packages](rules.md#shared-inheritable-rule-packs).
+- **Adoption tools.** Archetype can [infer rules](rules.md#inferring-rules-from-your-code) from existing code, and has baselines, changed-files mode, `@since`, `@escalate` and trend reporting for [rolling rules out gradually](adopting.md).
+- **Reporting.** Each violation names the file and line. Output is available as JSON and SARIF, as GitHub pull request annotations, and routed to CODEOWNERS.
+
+For a contract-by-contract translation and an honest comparison, see [Coming from import-linter](migrating-from-import-linter.md). An automatic `archetype migrate` command is planned in [#134](https://github.com/MossabArektout/archetype-py/issues/134).
+
+### Does it work in a monorepo?
+
+Yes. Archetype detects several `*/src` folders in one repository. You can also keep one `architecture.py` per project and check each with `archetype check path/to/project`. The pytest plugin checks each `architecture.py` against the project it belongs to. See [Set up a monorepo](monorepo.md).
+
+### How fast is it?
+
+The import graph is cached and reused until a Python file changes, so repeated runs are fast. For numbers on larger projects, see [Performance](performance.md).
+
+### Can I check rules from a test suite instead of the CLI?
+
+Yes, in two ways. With archetype installed, `pytest` collects `architecture.py` and runs each rule as a test ([pytest](integrations.md#pytest)). Or call [`archetype.run()`](python-api.md) from any Python code and inspect the returned report.
+
+### Does archetype send any data anywhere?
+
+No. It makes no network calls and sends no telemetry.
+
+## Troubleshooting
+
+### `Error: architecture.py not found`
+
+Archetype looks for `architecture.py` in the path you pass to `archetype check`. Run `archetype init .` in your project root to create one, or pass the correct path: `archetype check path/to/project`.
+
+### A rule always passes
+
+- Check that the function has the `@rule("...")` decorator, and that `@rule` is the top decorator. Functions without it aren't registered.
+- Check the report for a warning like `Source pattern 'myapp.controllers' matched 0 modules`. A pattern that matches nothing usually has a typo, or uses a name from before a rename.
+
+### A pattern matches no modules
+
+Patterns use dotted module names, not file paths: `myapp.api`, not `src/myapp/api.py`. Run `archetype doctor .` to see the package roots and modules archetype found, or `archetype graph . --format json` for the full list.
+
+### Imports are missing from the graph
+
+- Only imports between your own modules are recorded. Third-party and standard library imports are left out on purpose.
+- The modules must live under a detected package root. `archetype doctor .` shows the roots archetype is using.
+- Check that the file isn't left out by an [`exclude`](configuration.md#exclude) pattern.
+
+### `@since(...)` behaves unexpectedly
+
+Use the `YYYY-MM-DD` format. `@since` reads Git history, so the project must be in a Git repository with its history available. In CI, check out the full history; with `actions/checkout`, set `fetch-depth: 0`.
+
+### Results look outdated
+
+The import graph cache is rebuilt when a Python file changes. If something still looks stale, run with `--no-cache` to rebuild from scratch, or delete `.archetype_cache`.
+
+### The pre-commit hook says the CLI isn't on `PATH`
+
+The built-in hook runs the `archetype` command. If you installed archetype in a virtual environment, activate it before committing, or use the [pre-commit framework](integrations.md#using-the-pre-commit-framework), which manages its own environment.
+
+## Still stuck?
+
+[Open an issue](https://github.com/MossabArektout/archetype-py/issues) with the command you ran, the output, and the output of `archetype doctor .`. Questions are welcome.

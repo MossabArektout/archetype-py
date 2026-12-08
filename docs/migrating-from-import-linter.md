@@ -1,0 +1,158 @@
+# Coming from import-linter
+
+[import-linter](https://github.com/seddonym/import-linter) and archetype solve the same problem: they check imports in a Python codebase against rules you declare. import-linter declares contracts in INI or TOML; archetype declares rules as Python functions. This page translates each contract type, and says where the two tools differ.
+
+It was written against import-linter 2.16.
+
+## Contract by contract
+
+| import-linter contract | archetype rule | Differences |
+|---|---|---|
+| `forbidden` | `imports(src).must_not_depend_on(target)` | Both follow indirect imports. For direct imports only (`allow_indirect_imports = True`), use `must_not_import(target)`. |
+| `layers` | `layers([...]).are_ordered()` | archetype checks direct imports between layers only. import-linter also follows chains through modules outside the layers. |
+| `independence` | `independent([...])` | archetype checks direct imports between the packages only. import-linter also follows indirect chains. |
+| `protected` | `module(protected).only_imported_within(parent)` | Takes one allowed parent instead of a list of allowed importers. See [Protected modules](#protected-modules). |
+| `acyclic_siblings` | No built-in rule | `no_cycles()` finds cycles between modules, not between packages. The [package cycle check](custom-checks.md#no-cycles-between-packages) in the cookbook covers it. |
+| Custom contract types | Custom checks | A plain `@rule` function. See [Writing custom checks](custom-checks.md). |
+
+Module names use the same wildcards in both tools: `*` matches one name, and `**` matches any number of names. In archetype, a pattern like `myapp.api` also matches everything beneath it, like import-linter's default `as_packages = True`.
+
+### Forbidden
+
+=== "import-linter"
+
+    ```toml
+    [[tool.importlinter.contracts]]
+    name = "API does not use the database"
+    type = "forbidden"
+    source_modules = ["myapp.api"]
+    forbidden_modules = ["myapp.db"]
+    ```
+
+=== "archetype"
+
+    ```python
+    from archetype import imports, rule
+
+
+    @rule("api-does-not-use-the-database")
+    def api_does_not_use_the_database() -> None:
+        imports("myapp.api").must_not_depend_on("myapp.db")
+    ```
+
+`must_not_depend_on()` reports each violation with the full chain, such as `myapp.api.users → myapp.services.auth → myapp.db.session`.
+
+### Layers
+
+=== "import-linter"
+
+    ```toml
+    [[tool.importlinter.contracts]]
+    name = "Layers"
+    type = "layers"
+    layers = [
+        "myapp.api",
+        "myapp.services",
+        "myapp.db",
+    ]
+    ```
+
+=== "archetype"
+
+    ```python
+    from archetype import rule
+    from archetype.rules import layers
+
+
+    @rule("layers")
+    def layered() -> None:
+        layers([
+            "myapp.api",
+            "myapp.services",
+            "myapp.db",
+        ]).are_ordered()
+    ```
+
+Both list layers from highest to lowest. For each `containers` entry in import-linter, write the layer list once per container, or loop over them in the rule function. archetype also has `are_adjacent()`, which allows imports only to the layer directly below.
+
+To get import-linter's indirect checking for one pair of layers, add a `must_not_depend_on()` rule for it, for example `imports("myapp.db").must_not_depend_on("myapp.api")`.
+
+### Independence
+
+=== "import-linter"
+
+    ```toml
+    [[tool.importlinter.contracts]]
+    name = "Features are independent"
+    type = "independence"
+    modules = ["myapp.billing", "myapp.orders", "myapp.shipping"]
+    ```
+
+=== "archetype"
+
+    ```python
+    from archetype import rule
+    from archetype.rules import independent
+
+
+    @rule("features-are-independent")
+    def features_are_independent() -> None:
+        independent(["myapp.billing", "myapp.orders", "myapp.shipping"])
+    ```
+
+### Protected modules
+
+import-linter's `protected` contract takes a list of allowed importers. archetype's `only_imported_within()` takes one parent pattern, and every module outside it is reported, including the protected package's own submodules importing each other. Pick a parent that contains both the protected module and its importers:
+
+```python
+from archetype import rule
+from archetype.rules import module
+
+
+@rule("core-internals-are-private")
+def core_internals_are_private() -> None:
+    # Only myapp.core, including myapp.core.internal itself, may import it.
+    module("myapp.core.internal").only_imported_within("myapp.core")
+```
+
+If the allowed importers don't share a parent, write a [custom check](custom-checks.md) with `project.importers_of(module)`.
+
+## Options
+
+| import-linter option | In archetype |
+|---|---|
+| `root_package` / `root_packages` | Not needed. archetype detects flat, `src/` and monorepo layouts. Run `archetype doctor .` to see what it found. |
+| `ignore_imports` | No per-rule ignore list. Freeze known violations with a [baseline](concepts.md#baselines), or narrow the rule's patterns. |
+| `unmatched_ignore_imports_alerting` | A rule whose pattern matches no modules is reported as a warning with suggestions. |
+| `include_external_packages` | Not supported: the import graph holds your project's modules only. To ban a third-party package, see the [cookbook](custom-checks.md#ban-a-third-party-package-from-a-layer). |
+| `exhaustive` (layers) | No equivalent. |
+| `broken_contract_guidance` | No equivalent. Name the rule after what it protects, and keep the reason in a comment or docstring. |
+| `as_packages = False` | No equivalent: a pattern always includes the module's descendants. |
+| Contract `name` | The name passed to `@rule(...)`. |
+
+## Running it
+
+| import-linter | archetype |
+|---|---|
+| `lint-imports` | `archetype check .` |
+| `lint-imports --contract <id>` | `pytest -k <rule-name>`, or put rules in a `group()` and run `archetype check . --group <name>` |
+| Cache in `.import_linter_cache` | Cache in `.archetype_cache` |
+
+## When to choose which
+
+Choose **import-linter** if you need:
+
+- indirect-import checking in layer and independence contracts by default,
+- exhaustive layer contracts, or contracts on third-party packages,
+- an ignore list inside each contract,
+- a tool with a longer track record: it has been developed since 2019.
+
+Choose **archetype** if you want:
+
+- rules and custom checks as Python functions, in the same file,
+- checks beyond imports: [naming](rules.md#all-checks), [public APIs](rules.md#public-api-enforcement) through `__all__`, and [deprecated modules](rules.md#deprecating-a-module) with a sunset date,
+- gradual adoption: [baselines](adopting.md), [changed-files mode](usage.md#changed-files-mode), and `@since` / `@escalate` dates,
+- generated rules from your current code with `archetype init . --infer`,
+- SARIF output and inline pull request annotations.
+
+The two can run side by side while you move contracts over one at a time.

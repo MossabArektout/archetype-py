@@ -18,7 +18,7 @@ myapp/
 ```
 
 For a full rule file built around this layout, see
-[`examples/fastapi/`](../examples/fastapi).
+[`examples/fastapi/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/fastapi).
 
 ## API must not import the database
 
@@ -90,10 +90,10 @@ def layers_are_ordered() -> None:
 ```
 
 Layers are listed top to bottom, and a lower layer may never import an upper
-one. Note that ordering still permits a layer to skip past its neighbour —
-`api` importing `repositories` is downward, so it passes. Pair it with
-explicit `must_not_import` rules when you want each layer to talk only to the
-one directly beneath it.
+one. Note that ordering still permits a layer to skip past its neighbour:
+`api` importing `repositories` is downward, so it passes. When each layer
+should talk only to the one directly beneath it, use `are_adjacent()`
+instead. See [Strict layering](rules.md#strict-layering-no-skipping).
 
 ## No import cycles
 

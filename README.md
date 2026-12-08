@@ -2,6 +2,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/archetype-py/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/MossabArektout/archetype-py/blob/main/LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/MossabArektout/archetype-py/ci.yml?branch=main&label=ci)](https://github.com/MossabArektout/archetype-py/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-archetype-2f6bff)](https://mossabarektout.github.io/archetype-py/)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/MossabArektout/archetype-py/badge)](https://securityscorecards.dev/viewer/?uri=github.com/MossabArektout/archetype-py)
 
 # archetype-py
@@ -9,6 +10,8 @@
 **Architecture tests for Python.** Write rules like "the API layer must not import the database" in plain Python, and fail CI the moment someone breaks one.
 
 Archetype builds a static import graph of your project (your code is never imported or run), checks it against the rules in `architecture.py`, and points at the exact file and line of every violation.
+
+**Documentation: [mossabarektout.github.io/archetype-py](https://mossabarektout.github.io/archetype-py/)**
 
 ## Why
 
@@ -199,6 +202,10 @@ GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion ar
 
 ## Documentation
 
+The full documentation, with a tutorial, guides, architecture patterns and an API reference, is at **[mossabarektout.github.io/archetype-py](https://mossabarektout.github.io/archetype-py/)**. Its pages also live in [`docs/`](docs/):
+
+- **[Tutorial](https://mossabarektout.github.io/archetype-py/tutorial/)**: build a complete rule set on a sample project, from the first rule to CI
+- **[Architecture Patterns](https://mossabarektout.github.io/archetype-py/patterns/)**: ready-made rules for layered, hexagonal, clean, modular monolith and Django projects
 - **[Writing Rules](docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
 - **[Common Rule Recipes](docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
 - **[Using the CLI](docs/usage.md)**: commands, configuration (`archetype.toml`), diagnostics, baselines, changed-files mode, trends, and troubleshooting

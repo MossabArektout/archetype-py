@@ -1,13 +1,12 @@
 # Using the CLI
 
-[← Back to README](../README.md)
-
-Every command, flag, and configuration option, plus the features for adopting Archetype in an existing codebase.
+Every command and flag of the `archetype` command line tool. For settings you can store in a file, see [Configuration](configuration.md).
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
+| `archetype --version` | Print the installed version. |
 | `archetype init [path]` | Generate a starter `architecture.py`. |
 | `archetype init [path] --infer` | Generate rules that already pass from the current import graph. See [Inferring Rules From Your Code](rules.md#inferring-rules-from-your-code). |
 | `archetype init [path] --dry-run` | Print the generated `architecture.py` instead of writing it. |
@@ -15,8 +14,9 @@ Every command, flag, and configuration option, plus the features for adopting Ar
 | `archetype check [path] --group <name>` | Run only rules in one group. |
 | `archetype check [path] --format json` | Emit machine-readable JSON report output. |
 | `archetype check [path] --format sarif` | Emit SARIF 2.1.0 output for code scanning integrations. |
-| `archetype check [path] --quiet` | Show only failures and warnings. |
-| `archetype check [path] --no-cache` | Force a fresh import graph rebuild. |
+| `archetype check [path] --quiet` | Show only failures and warnings (`--no-quiet` overrides `quiet = true` in the config file). |
+| `archetype check [path] --no-cache` | Force a fresh import graph rebuild (`--cache` turns the cache back on when the config file disables it). |
+| `archetype check [path] --workers <n>` | Run rules on `n` threads at once. |
 | `archetype check [path] --exclude <pattern>` | Exclude paths from analysis and reporting. |
 | `archetype check [path] --changed-from <ref>` | Report only violations in Python files changed from a Git ref. |
 | `archetype check [path] --write-baseline <file>` | Write the current violations to a baseline file. |
@@ -156,6 +156,8 @@ archetype graph . --format json
 When a source, target, allowed, layer, boundary, cycle, or naming pattern matches no modules, Archetype reports a diagnostic warning with likely suggestions. This helps catch typos and stale rules instead of silently passing them.
 
 ## Configuration
+
+Every setting is described in the [Configuration reference](configuration.md). In short:
 
 Archetype auto-discovers `archetype.toml` from the project root passed to `archetype check [path]`.
 
@@ -298,22 +300,4 @@ Warning-only rules do not fail the process. When `--baseline` is used, exit code
 
 ## Troubleshooting
 
-`Error: architecture.py not found`
-
-Run `archetype init .` in your project root, or pass the correct path to `archetype check <path>`.
-
-Rules seem to do nothing
-
-Confirm the functions are decorated with `@rule("...")`. Undecorated functions are not registered.
-
-Pattern matches no modules
-
-Run `archetype doctor .`, then check that your patterns use fully qualified module names such as `myapp.api`, not file paths such as `src/api.py`.
-
-`@since(...)` behaves unexpectedly
-
-Use `YYYY-MM-DD` format and make sure Git history is available in the checked path.
-
-Imports are missing from the graph
-
-Check that modules live under detected package roots. `archetype doctor .` shows the roots Archetype is using.
+Common problems and their fixes are collected in [FAQ and troubleshooting](faq.md#troubleshooting).

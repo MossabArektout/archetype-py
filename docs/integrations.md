@@ -1,7 +1,5 @@
 # CI and Integrations
 
-[← Back to README](../README.md)
-
 Running Archetype in CI, in Git hooks, and in pytest.
 
 ## GitHub Actions
@@ -46,7 +44,7 @@ Inputs (all optional):
 
 The action is versioned with the package: every release tag from `v0.6.0`
 onward can be used as the ref, so bump it the same way you would any other
-dependency. Its definition lives in [`action.yml`](../action.yml) at the root
+dependency. Its definition lives in [`action.yml`](https://github.com/MossabArektout/archetype-py/blob/main/action.yml) at the root
 of this repository, so `main` is always the newest unreleased behavior and
 tagged releases are what's safe to depend on in CI. By default the action
 installs the latest `archetype-py` from PyPI; set `version` to pin it too.
@@ -125,13 +123,63 @@ steps:
     displayName: "Run Archetype"
 ```
 
+## Jenkins
+
+Install archetype into a virtual environment inside the workspace, so the build doesn't need write access to the system Python:
+
+```groovy title="Jenkinsfile"
+pipeline {
+    agent { docker { image 'python:3.12' } }
+    stages {
+        stage('Architecture') {
+            steps {
+                sh 'python -m venv .venv'
+                sh '.venv/bin/pip install archetype-py pytest'
+                sh '.venv/bin/pytest architecture.py --junitxml=archetype-junit.xml'
+            }
+        }
+    }
+    post {
+        always {
+            junit 'archetype-junit.xml'
+        }
+    }
+}
+```
+
+This runs the rules through the [pytest plugin](#pytest), so Jenkins lists each rule as a test case, grouped by rule group. To get the plain report instead, replace the last `sh` step with `sh '.venv/bin/archetype check .'` and drop the `post` block.
+
+## CircleCI
+
+```yaml title=".circleci/config.yml"
+version: 2.1
+
+jobs:
+  architecture:
+    docker:
+      - image: cimg/python:3.12
+    steps:
+      - checkout
+      - run: pip install archetype-py pytest
+      - run: mkdir -p test-results && pytest architecture.py --junitxml=test-results/archetype.xml
+      - store_test_results:
+          path: test-results
+
+workflows:
+  check:
+    jobs:
+      - architecture
+```
+
+As with Jenkins, running through pytest shows each rule in CircleCI's test results. `archetype check .` works too, if you only need the job to pass or fail.
+
 ## Pre-commit Hook
 
 Archetype can catch violations before a commit is created, not after it reaches CI. There are two ways to wire this up: the [pre-commit framework](https://pre-commit.com/) (recommended if your project already uses it), or Archetype's own built-in hook installer.
 
 ### Using the pre-commit framework
 
-Archetype ships a [`.pre-commit-hooks.yaml`](../.pre-commit-hooks.yaml) manifest, so it can be added to `.pre-commit-config.yaml` like any other tool:
+Archetype ships a [`.pre-commit-hooks.yaml`](https://github.com/MossabArektout/archetype-py/blob/main/.pre-commit-hooks.yaml) manifest, so it can be added to `.pre-commit-config.yaml` like any other tool:
 
 ```yaml
 repos:
@@ -227,13 +275,59 @@ Error: Unable to resolve git hooks path: fatal: not a git repository (or any of 
 
 ## Pytest
 
-Archetype ships a pytest plugin. With the package installed, pytest can collect rules from `architecture.py` and report them as test items.
+Archetype ships a pytest plugin that is registered automatically when the package is installed. pytest collects every `architecture.py` it finds and runs each rule as a test item, so architecture rules run wherever your test suite already runs.
 
-```bash
-pytest
+```console
+$ pytest -v
+...
+architecture.py::Layers::layers-are-ordered PASSED                [ 33%]
+architecture.py::Layers::api-must-not-import-db PASSED            [ 66%]
+architecture.py::Cycles::no-import-cycles PASSED                  [100%]
 ```
 
-This is useful when architecture rules should live beside the rest of the test suite.
+Each item is named `architecture.py::<group>::<rule>`, or `architecture.py::<rule>` for rules outside a group, so you can select them with `-k` like any other test:
+
+```bash
+pytest -k "no-import-cycles"
+```
+
+How rule outcomes map to pytest outcomes:
+
+| Rule outcome | pytest outcome |
+|---|---|
+| Passed | passed |
+| Failed (violations, an error, or a timeout) | failed, with each violation's file and line in the report |
+| Warning-only (`@warn`, `@escalate` before its date, or a `"warning"` policy) with violations | xfailed |
+| `@skip`, or an `"off"` policy | skipped |
+
+Per-rule policies from [`archetype.toml` or `[tool.archetype]`](configuration.md#rules) apply. In a monorepo, each `architecture.py` is checked against the project in its own folder.
+
+To run pytest without the architecture rules, disable the plugin with `pytest -p no:archetype`.
+
+!!! warning "Check `testpaths`"
+    pytest only collects files under the folders it searches. If your configuration sets `testpaths = ["tests"]`, the rules in `architecture.py` are never collected, and pytest passes without checking them. Add the file to `testpaths`:
+
+    ```toml title="pyproject.toml"
+    [tool.pytest.ini_options]
+    testpaths = ["tests", "architecture.py"]
+    ```
+
+    Passing the file explicitly, as in `pytest architecture.py`, also works.
+
+## Editors
+
+Archetype has no editor extension of its own. Through the pytest plugin, editors that run pytest show each rule as a test, with a button to run it and its violations in the output.
+
+- **VS Code**: enable pytest in the Python extension (`"python.testing.pytestEnabled": true`). The rules appear in the Testing view under `architecture.py`.
+- **PyCharm**: set the default test runner to pytest (Settings → Tools → Python Integrated Tools). Right-click `architecture.py` and choose *Run 'pytest in architecture.py'*.
+
+In both, make sure `architecture.py` is inside your pytest `testpaths` (see above), or the editor won't find the rules.
+
+To see violations as problems in the editor instead, write a SARIF report and open it in a SARIF viewer, such as Microsoft's SARIF Viewer extension for VS Code:
+
+```bash
+archetype check . --format sarif > archetype.sarif
+```
 
 ## CODEOWNERS Integration
 

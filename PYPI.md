@@ -8,6 +8,8 @@
 
 Archetype builds a static import graph of your project (your code is never imported or run), checks it against the rules in `architecture.py`, and points at the exact file and line of every violation.
 
+**Documentation: [mossabarektout.github.io/archetype-py](https://mossabarektout.github.io/archetype-py/)**
+
 ## Why
 
 Linters check style, type checkers check types, and tests check behavior. Nothing checks *structure*, so it erodes one reasonable-looking import at a time: the API reaches into the database, one feature package quietly starts depending on another, a circular import appears. The rules that would have prevented it live in team memory and code review comments. That doesn't scale, especially now that AI tools write code faster than anyone can review its shape.
@@ -197,6 +199,10 @@ GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion ar
 
 ## Documentation
 
+The full documentation, with a tutorial, guides, architecture patterns and an API reference, is at **[mossabarektout.github.io/archetype-py](https://mossabarektout.github.io/archetype-py/)**. Its pages also live in [`docs/`](https://github.com/MossabArektout/archetype-py/tree/main/docs):
+
+- **[Tutorial](https://mossabarektout.github.io/archetype-py/tutorial/)**: build a complete rule set on a sample project, from the first rule to CI
+- **[Architecture Patterns](https://mossabarektout.github.io/archetype-py/patterns/)**: ready-made rules for layered, hexagonal, clean, modular monolith and Django projects
 - **[Writing Rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
 - **[Common Rule Recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
 - **[Using the CLI](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md)**: commands, configuration (`archetype.toml`), diagnostics, baselines, changed-files mode, trends, and troubleshooting
