@@ -41,20 +41,20 @@ def independent(module_patterns: list[str]) -> None:
         target_owner = node_owner.get(target)
         if source_owner is None or target_owner is None or source_owner == target_owner:
             continue
-        violation_file, violation_line = query_module._edge_violation_location(
+        for violation_file, violation_line in query_module._edge_violation_locations(
             graph, source, target
-        )
-        violations.append(
-            Violation(
-                module=source,
-                file=violation_file,
-                line=violation_line,
-                message=(
-                    f"Independence violation: '{source}' in '{source_owner}' imports "
-                    f"'{target}' in '{target_owner}'."
-                ),
+        ):
+            violations.append(
+                Violation(
+                    module=source,
+                    file=violation_file,
+                    line=violation_line,
+                    message=(
+                        f"Independence violation: '{source}' in '{source_owner}' imports "
+                        f"'{target}' in '{target_owner}'."
+                    ),
+                )
             )
-        )
 
     if violations:
         exc = ArchitectureViolation(

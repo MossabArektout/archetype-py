@@ -30,7 +30,7 @@ from pathlib import Path
 
 import networkx as nx
 
-from archetype.analysis.imports import build_import_graph
+from archetype.analysis.imports import build_import_graph, without_type_checking_imports
 from archetype.analysis.models import RuleResult, Violation
 from archetype.analysis.path_filters import normalize_exclude_patterns
 from archetype.config import load_check_config
@@ -871,6 +871,9 @@ def build_inferred_architecture(
         analysis_root,
         exclude_patterns=normalize_exclude_patterns([*excludes, *_IGNORED_DIRECTORIES]),
     )
+    if not config.include_type_checking_imports:
+        graph = without_type_checking_imports(graph)
+        production_graph = without_type_checking_imports(production_graph)
 
     inference = infer_architecture(production_graph, resolved_root)
     content = render_architecture_py(inference, today=today)

@@ -44,24 +44,22 @@ class LayerOrderRule:
 
                 for source in lower_nodes:
                     for target in graph.successors(source):
-                        if target in upper_nodes:
-                            violation_file, violation_line = (
-                                query_module._edge_violation_location(
-                                    graph,
-                                    source,
-                                    target,
-                                )
-                            )
+                        if target not in upper_nodes:
+                            continue
+                        message = (
+                            f"Layering violation (upward dependency): lower layer "
+                            f"'{lower_pattern}' module '{source}' imports upper layer "
+                            f"'{upper_pattern}' module '{target}'."
+                        )
+                        for violation_file, violation_line in (
+                            query_module._edge_violation_locations(graph, source, target)
+                        ):
                             violations.append(
                                 Violation(
                                     module=source,
                                     file=violation_file,
                                     line=violation_line,
-                                    message=(
-                                        f"Layering violation (upward dependency): lower layer "
-                                        f"'{lower_pattern}' module '{source}' imports upper layer "
-                                        f"'{upper_pattern}' module '{target}'."
-                                    ),
+                                    message=message,
                                 )
                             )
 
@@ -111,9 +109,6 @@ class LayerOrderRule:
             if distance in (0, 1):
                 continue  # same layer, or the adjacent layer below: fine
 
-            violation_file, violation_line = query_module._edge_violation_location(
-                graph, source, target
-            )
             source_layer = self.layer_patterns[source_index]
             target_layer = self.layer_patterns[target_index]
             if distance < 0:
@@ -129,9 +124,14 @@ class LayerOrderRule:
                     f"skipping {skipped!r}. Imports must route through the adjacent "
                     f"layer."
                 )
-            violations.append(
-                Violation(module=source, file=violation_file, line=violation_line, message=message)
-            )
+            for violation_file, violation_line in query_module._edge_violation_locations(
+                graph, source, target
+            ):
+                violations.append(
+                    Violation(
+                        module=source, file=violation_file, line=violation_line, message=message
+                    )
+                )
 
         if violations:
             exc = ArchitectureViolation(

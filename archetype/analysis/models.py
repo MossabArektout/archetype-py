@@ -8,6 +8,20 @@ from pathlib import Path
 from typing import NoReturn
 
 
+@dataclass(frozen=True)
+class ImportSite:
+    """One import statement behind an edge of the import graph.
+
+    ``kind`` is ``"runtime"`` for an import that runs when its module is
+    imported, ``"lazy"`` for one inside a function body, and
+    ``"type_checking"`` for one under ``if TYPE_CHECKING:``.
+    """
+
+    file: Path
+    line: int
+    kind: str
+
+
 @dataclass
 class Violation:
     """Represents a single architectural rule violation."""

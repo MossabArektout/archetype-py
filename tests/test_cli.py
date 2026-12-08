@@ -722,6 +722,7 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -754,6 +755,7 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         _ = no_cache
@@ -916,6 +918,7 @@ def test_cli_defaults_from_archetype_toml_are_applied(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -1001,6 +1004,7 @@ def test_cli_flags_override_archetype_toml_defaults(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
