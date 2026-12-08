@@ -19,8 +19,14 @@ class LayerOrderRule:
             raise RuntimeError(query_module._not_loaded_project_message())
         return graph
 
-    def are_ordered(self) -> None:
-        """Assert that lower layers do not import upper layers."""
+    def are_ordered(self, *, indirect: bool = False) -> None:
+        """Assert that lower layers do not import upper layers.
+
+        By default only direct imports are checked. With ``indirect=True``,
+        a lower layer also must not reach an upper layer through modules
+        that belong to no layer, such as ``low -> utils -> high``. Each such
+        chain is reported once, at its first import.
+        """
         graph = self._require_graph()
 
         violations: list[Violation] = []
@@ -44,26 +50,28 @@ class LayerOrderRule:
 
                 for source in lower_nodes:
                     for target in graph.successors(source):
-                        if target in upper_nodes:
-                            violation_file, violation_line = (
-                                query_module._edge_violation_location(
-                                    graph,
-                                    source,
-                                    target,
-                                )
-                            )
+                        if target not in upper_nodes:
+                            continue
+                        message = (
+                            f"Layering violation (upward dependency): lower layer "
+                            f"'{lower_pattern}' module '{source}' imports upper layer "
+                            f"'{upper_pattern}' module '{target}'."
+                        )
+                        for violation_file, violation_line in (
+                            query_module._edge_violation_locations(graph, source, target)
+                        ):
                             violations.append(
                                 Violation(
                                     module=source,
                                     file=violation_file,
                                     line=violation_line,
-                                    message=(
-                                        f"Layering violation (upward dependency): lower layer "
-                                        f"'{lower_pattern}' module '{source}' imports upper layer "
-                                        f"'{upper_pattern}' module '{target}'."
-                                    ),
+                                    message=message,
+                                    target=target,
                                 )
                             )
+
+        if indirect:
+            violations.extend(self._indirect_upward_chains(graph))
 
         if violations:
             exc = ArchitectureViolation(
@@ -71,6 +79,27 @@ class LayerOrderRule:
             )
             setattr(exc, "violations", violations)
             raise exc
+
+    def _indirect_upward_chains(self, graph) -> list[Violation]:
+        all_nodes = list(graph.nodes)
+        node_layer_index: dict[str, int] = {}
+        for index, pattern in enumerate(self.layer_patterns):
+            for node in find_matching_nodes(pattern, all_nodes):
+                node_layer_index.setdefault(node, index)
+
+        declared = set(node_layer_index)
+        violations: list[Violation] = []
+        for source in sorted(declared):
+            source_index = node_layer_index[source]
+            for path in query_module._indirect_paths(
+                graph,
+                source,
+                declared=declared,
+                is_target=lambda node, limit=source_index: node_layer_index.get(node, limit)
+                < limit,
+            ):
+                violations.append(query_module._indirect_violation(graph, path))
+        return violations
 
     def are_adjacent(self) -> None:
         """Assert that cross-layer imports only reach the immediately next
@@ -111,9 +140,6 @@ class LayerOrderRule:
             if distance in (0, 1):
                 continue  # same layer, or the adjacent layer below: fine
 
-            violation_file, violation_line = query_module._edge_violation_location(
-                graph, source, target
-            )
             source_layer = self.layer_patterns[source_index]
             target_layer = self.layer_patterns[target_index]
             if distance < 0:
@@ -129,9 +155,18 @@ class LayerOrderRule:
                     f"skipping {skipped!r}. Imports must route through the adjacent "
                     f"layer."
                 )
-            violations.append(
-                Violation(module=source, file=violation_file, line=violation_line, message=message)
-            )
+            for violation_file, violation_line in query_module._edge_violation_locations(
+                graph, source, target
+            ):
+                violations.append(
+                    Violation(
+                        module=source,
+                        file=violation_file,
+                        line=violation_line,
+                        message=message,
+                        target=target,
+                    )
+                )
 
         if violations:
             exc = ArchitectureViolation(

@@ -52,8 +52,7 @@ A bare name such as `migrations` matches a file or folder with that name at any 
 
 You don't need to exclude virtual environments: `.venv`, `venv`, `.tox`, `__pycache__` and `node_modules` are always skipped.
 
-!!! warning "The pytest plugin does not apply `exclude` yet"
-    `archetype check` and `archetype.run()` honor `exclude`. Rules collected by the pytest plugin currently run against the full import graph. If excluded code breaks a rule, the rule fails under pytest and passes under `archetype check`.
+`archetype check`, the pytest plugin and `archetype.run()` all apply the same exclusions.
 
 ## Exclude code from one rule only
 

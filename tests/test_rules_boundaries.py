@@ -56,3 +56,44 @@ def test_boundary_violation_message_names_source_and_protected_target(tmp_path: 
     assert "simple_project.api" in violations[0].message
     assert "simple_project.internal.tokens" in violations[0].message
     assert "outside" in violations[0].message
+
+
+def test_only_imported_within_allows_a_protected_package_to_import_itself(
+    write_modules, tmp_path: Path
+) -> None:
+    # The allowed parent (myapp.allowed) does not contain the protected
+    # package, but myapp.prot importing its own submodules is not an import
+    # from outside it.
+    write_modules(
+        tmp_path,
+        {
+            "myapp.prot.core": "from myapp.prot.inner import z\n",
+            "myapp.prot.inner.z": "",
+            "myapp.allowed.use": "from myapp.prot import core\n",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    module("myapp.prot").only_imported_within("myapp.allowed")
+
+
+def test_only_imported_within_keeps_separate_protected_packages_apart(
+    write_modules, tmp_path: Path
+) -> None:
+    # One wildcard pattern can protect several modules; they still may not
+    # import each other.
+    write_modules(
+        tmp_path,
+        {
+            "myapp.a.internal": "from myapp.b import internal\n",
+            "myapp.b.internal": "",
+            "myapp.main": "",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        module("myapp.**.internal").only_imported_within("myapp.main")
+
+    violation = error.value.violations[0]
+    assert (violation.module, violation.target) == ("myapp.a.internal", "myapp.b.internal")

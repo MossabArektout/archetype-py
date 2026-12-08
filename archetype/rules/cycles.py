@@ -26,8 +26,28 @@ def _normalize_cycle(cycle: list[str]) -> tuple[str, ...]:
     return tuple(rotated)
 
 
-def no_cycles(module_pattern: str | None = None) -> None:
-    """Assert that no import cycles exist globally or inside a module pattern."""
+def _is_init_cycle(cycle: list[str]) -> bool:
+    """A package's __init__ and one of its own submodules importing each other.
+
+    This is the cycle Flask's blueprint layout creates on purpose:
+    ``myapp/blog/__init__.py`` defines ``bp`` and then imports ``views``,
+    and ``views.py`` imports ``bp`` back from the package.
+    """
+    if len(cycle) != 2:
+        return False
+    first, second = cycle
+    return second.startswith(f"{first}.") or first.startswith(f"{second}.")
+
+
+def no_cycles(module_pattern: str | None = None, *, allow_init_cycles: bool = False) -> None:
+    """Assert that no import cycles exist globally or inside a module pattern.
+
+    With ``allow_init_cycles=True``, a cycle of exactly two modules, a
+    package's ``__init__.py`` and one of its own submodules, is allowed.
+    That is the cycle Flask's blueprint layout creates on purpose. Longer
+    cycles through the same modules, such as a blueprint importing the
+    app factory that registers it, are still reported.
+    """
     graph = query_module._current_graph
     if graph is None:
         raise RuntimeError(
@@ -57,7 +77,10 @@ def no_cycles(module_pattern: str | None = None) -> None:
             )
         target_graph = graph.subgraph(matched_nodes).copy()
 
-    raw_cycles = list(islice(nx.simple_cycles(target_graph), MAX_REPORTED_CYCLES + 1))
+    cycles = nx.simple_cycles(target_graph)
+    if allow_init_cycles:
+        cycles = (cycle for cycle in cycles if not _is_init_cycle(cycle))
+    raw_cycles = list(islice(cycles, MAX_REPORTED_CYCLES + 1))
     truncated = len(raw_cycles) > MAX_REPORTED_CYCLES
     raw_cycles = raw_cycles[:MAX_REPORTED_CYCLES]
     if not raw_cycles:
@@ -86,6 +109,7 @@ def no_cycles(module_pattern: str | None = None) -> None:
                 line=violation_line,
                 message=chain,
                 edge_files=query_module._path_edge_files(graph, chain_nodes),
+                target=chain_nodes[1],
             )
         )
 

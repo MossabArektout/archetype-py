@@ -13,7 +13,45 @@
   then return a list of `Violation` objects or call `fail()`. Built-in rules
   now raise `ArchitectureViolation`, a subclass of `AssertionError`. (#126)
 
+- Imports are now recorded with a kind: `runtime`, `lazy` (inside a
+  function) or `type_checking` (under `if TYPE_CHECKING:`), and every import
+  statement of an edge is kept, not only the first. `Project.import_sites()`
+  returns them, and `archetype graph` exports them. (#125)
+- `include_type_checking_imports` setting, and `include_type_checking`
+  argument on `archetype.run()` and `Project.load()`, to check type-checking
+  imports like any other import. (#125)
+- `layers(...).are_ordered(indirect=True)` and `independent(..., indirect=True)`
+  also report chains through modules outside the listed layers or packages,
+  such as `db → utils → api`. Direct-only checking stays the default.
+- `no_cycles(pattern, allow_init_cycles=True)` allows a package's
+  `__init__.py` and one of its own submodules to import each other, as Flask
+  blueprints do. Longer cycles are still reported.
+- `Violation.target`: the imported module a violation is about. Built-in
+  rules set it, and custom checks can.
+
+### Changed
+- Imports under `if TYPE_CHECKING:` are no longer checked by rules, since they
+  never run. This removes false layer violations and import cycles in typed
+  codebases. (#125)
+- Rules that flag a direct import (`must_not_import`, `must_only_import_from`,
+  `max_depth`, `layers`, `module(...).only_imported_within`, `independent`,
+  `deprecated`, `public_api`) report one violation per import statement
+  instead of one per imported module, so a run shows every place to fix.
+  Existing baselines keep suppressing the violations they recorded; newly
+  reported sites appear as new violations. (#125)
+- Reports take a violation's import target from `Violation.target` instead
+  of guessing it from the message. Transitive violations now report the
+  module they reach as `target` in JSON and SARIF (previously `<unknown>`),
+  and custom checks without a `target` show their own message in text
+  output instead of a guessed `imports <module>`.
+
 ### Fixed
+- `module(...).only_imported_within(parent)` no longer reports the protected
+  package importing its own submodules when `parent` does not contain it.
+- Violations with `line=0` (whole-file violations, such as fan-in limits)
+  show their file in text output instead of `module -> module: ...`.
+- The pytest plugin now applies the `exclude` and `cache` settings from
+  `archetype.toml` or `[tool.archetype]`, like `archetype check` does.
 - The pytest plugin now checks each `architecture.py` against its own
   project. Previously, with several `architecture.py` files in one run,
   every rule ran against the project collected last. (#126)
@@ -30,8 +68,8 @@
   packages, module size, private names, cycles between packages), setting up
   a monorepo, excluding generated code, migrating from import-linter and
   Tach, upgrading between versions, and performance. Added FastAPI and Flask
-  architecture patterns, Jenkins, CircleCI and editor setup, and how
-  baselines match violations.
+  architecture patterns, Jenkins, CircleCI and editor setup, how
+  baselines match violations, and import kinds.
 - Documented `@rule(timeout=...)`, `--workers`, `--version`, how pytest
   reports warning and skipped rules, and `are_adjacent()` for strict layering
   in the recipes.

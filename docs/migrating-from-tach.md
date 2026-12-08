@@ -18,7 +18,7 @@ It was written against Tach 0.35.
 | `unchecked = true` | Leave the module out of your rules, or [exclude](excluding-code.md) it | |
 | `forbid_circular_dependencies = true` | `no_cycles(pattern)` | |
 | `exclude = [...]` | `exclude = [...]` in `archetype.toml` | Different pattern syntax. See [Configuration](configuration.md#exclude). |
-| `ignore_type_checking_imports` | Not configurable yet | archetype currently records imports under `if TYPE_CHECKING:` like any other import. |
+| `ignore_type_checking_imports` | `include_type_checking_imports` in `archetype.toml` | The opposite name with the same default: both tools skip imports under `if TYPE_CHECKING:` unless configured otherwise. |
 | `source_roots`, `root_module` | Not needed | archetype detects flat, `src/` and monorepo layouts. Run `archetype doctor .` to check. |
 
 ### Example

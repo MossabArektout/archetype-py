@@ -17,12 +17,11 @@ def services_have_small_fan_out() -> list[Violation]:
     for module in project.modules("myapp.services"):
         imported = project.imports_of(module)
         if len(imported) > 5:
-            file, line = project.import_location(module, imported[0])
             violations.append(
                 Violation(
                     module=module,
-                    file=file,
-                    line=line,
+                    file=project.module_file(module),
+                    line=0,  # about the whole file, not one import
                     message=f"imports {len(imported)} modules (limit 5).",
                 )
             )
@@ -39,6 +38,7 @@ What `current_project()` gives you:
 | `project.imports_of(module)` | Modules it imports directly |
 | `project.importers_of(module)` | Modules that import it directly |
 | `project.import_location(source, target)` | `(file, line)` of the import statement |
+| `project.import_sites(source, target)` | Every import statement behind an edge, with its [kind](concepts.md#import-kinds) |
 | `project.module_file(module)` | The file defining the module, or `None` |
 | `project.graph` | The full `networkx.DiGraph`; each edge has `file` and `line` |
 
@@ -46,9 +46,9 @@ The graph holds your project's own modules only. Imports of the standard library
 
 ## Make the report readable
 
-- **Give every violation a real location.** Use `import_location()` for a violation about one import. For a violation about a whole file, point at its first line: `file=project.module_file(module), line=1`. Reports, baselines, SARIF and GitHub annotations all use the location.
-- **Write the message as what's wrong with that location**, such as `imports requests, an I/O library.` In text output, the message appears under the file and line.
-- **Quote only values that aren't other modules.** When a message contains another module's name in quotes, such as `'myapp.db'`, the text report treats it as the import target and shows `imports myapp.db` in place of your message. Write module names unquoted in messages, and quote other values freely.
+- **Give every violation a real location.** For a violation about one import, use `project.import_location(source, target)`. For a violation about a whole file, use `file=project.module_file(module)` and `line=0`: reports show the file without a line number. Reports, baselines, SARIF and GitHub annotations all use the location.
+- **Set `target` for a violation about one import.** Pass the imported module, as in `Violation(..., target=imported)`. The text report then reads `imports <target>` under the location, and JSON and SARIF include it, like the built-in rules.
+- **Otherwise, write the message as what's wrong.** Without a `target`, the text report shows your message under the location, such as `imports requests, an I/O library.`
 
 ## Cookbook
 
@@ -119,14 +119,14 @@ def modules_stay_under_400_lines() -> list[Violation]:
         lines = len(path.read_text(encoding="utf-8").splitlines())
         if lines > 400:
             violations.append(
-                Violation(module=module, file=path, line=1, message=f"{lines} lines (limit 400).")
+                Violation(module=module, file=path, line=0, message=f"{lines} lines (limit 400).")
             )
     return violations
 ```
 
 ```text
   ✗ modules-stay-under-400-lines
-    - myapp/api/big.py:1
+    - myapp/api/big.py
         420 lines (limit 400).
 ```
 

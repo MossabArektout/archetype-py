@@ -63,7 +63,8 @@ def test_cli_shows_full_dependency_path(
         "module": "myapp.a",
         "file": (package / "a.py").as_posix(),
         "line": 1,
-        "target": "<unknown>",
+        # The module the chain reaches, not a guess from the message.
+        "target": f"myapp.{modules[-1]}",
         "message": path,
         "owners": ["@api-team"],
     }
@@ -72,7 +73,7 @@ def test_cli_shows_full_dependency_path(
     assert sarif_result.exit_code == expected_exit
     violation = json.loads(sarif_result.output)["runs"][0]["results"][0]
     assert violation["message"] == {"text": f"no-transitive-dependency: {path}"}
-    assert violation["properties"]["target"] == "<unknown>"
+    assert violation["properties"]["target"] == f"myapp.{modules[-1]}"
 
 
 def _write_quiet_mode_fixture(project_path: Path) -> None:
@@ -722,6 +723,7 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -754,6 +756,7 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         _ = no_cache
@@ -916,6 +919,7 @@ def test_cli_defaults_from_archetype_toml_are_applied(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -1001,6 +1005,7 @@ def test_cli_flags_override_archetype_toml_defaults(
         src_root: Path | None = None,
         no_cache: bool = False,
         exclude_patterns=None,
+        include_type_checking: bool = False,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache

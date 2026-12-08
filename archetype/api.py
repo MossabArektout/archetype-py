@@ -109,6 +109,7 @@ def run(
     use_cache: bool | None = None,
     workers: int | None = None,
     policies: Mapping[str, str] | None = None,
+    include_type_checking: bool | None = None,
     config: bool = True,
 ) -> Report:
     """Check the project at ``path`` and return a :class:`Report`.
@@ -123,6 +124,8 @@ def run(
         use_cache: Reuse the cached import graph when files have not changed.
         workers: Number of threads to run rules on.
         policies: Per-rule policy overrides, ``{"rule name": "error" | "warning" | "off"}``.
+        include_type_checking: Check imports under ``if TYPE_CHECKING:`` too.
+            By default they are left out, since they never run.
         config: Read defaults from ``archetype.toml`` or ``[tool.archetype]`` in
             ``pyproject.toml``, the same way ``archetype check`` does. Arguments
             passed here take precedence over the file.
@@ -146,6 +149,7 @@ def run(
     effective_cache = setting(use_cache, "cache")
     effective_workers = setting(workers, "workers")
     effective_group = setting(group, "group_filter")
+    effective_type_checking = setting(include_type_checking, "include_type_checking_imports")
     effective_policies = dict((settings.rule_policies or {}) if settings is not None else {})
     effective_policies.update(policies or {})
 
@@ -164,6 +168,7 @@ def run(
         src_root=src_root,
         use_cache=True if effective_cache is None else effective_cache,
         exclude=list(effective_exclude or []),
+        include_type_checking=bool(effective_type_checking),
     )
 
     rule_registry = RuleRegistry()

@@ -242,3 +242,48 @@ def test_plugin_checks_each_architecture_file_against_its_own_project(pytester) 
             "*b_clean/architecture.py::main-must-not-import-db PASSED*",
         ]
     )
+
+
+
+def _write_project_with_migration(root: Path, *, exclude_migrations: bool) -> None:
+    # Only the migration imports shop.api, so the rule below fails unless
+    # migrations are excluded.
+    package = root / "shop"
+    (package / "migrations").mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "api.py").write_text("", encoding="utf-8")
+    (package / "migrations" / "__init__.py").write_text("", encoding="utf-8")
+    (package / "migrations" / "m0001_initial.py").write_text(
+        "from shop import api\n", encoding="utf-8"
+    )
+    if exclude_migrations:
+        (root / "archetype.toml").write_text('exclude = ["migrations"]\n', encoding="utf-8")
+    (root / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('nothing-imports-the-api')",
+                "def _rule() -> None:",
+                "    imports('shop').must_not_import('shop.api')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_plugin_applies_exclude_from_config(pytester) -> None:
+    _write_project_with_migration(pytester.path, exclude_migrations=True)
+
+    result = pytester.runpytest_inprocess("-q", "-p", "no:cacheprovider")
+
+    result.assert_outcomes(passed=1)
+
+
+def test_plugin_checks_code_that_is_not_excluded(pytester) -> None:
+    _write_project_with_migration(pytester.path, exclude_migrations=False)
+
+    result = pytester.runpytest_inprocess("-q", "-p", "no:cacheprovider")
+
+    result.assert_outcomes(failed=1)

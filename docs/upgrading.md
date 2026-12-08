@@ -10,8 +10,15 @@ archetype is in beta (0.x), so a minor release can change behavior. This page li
 
 ## Next release (unreleased)
 
-- **Custom checks have an official contract.** Read the project with `current_project()`, and return a list of `Violation` objects or call `fail()`. See [Writing custom checks](custom-checks.md). Existing rules that use `assert` keep working: built-in rules now raise `ArchitectureViolation`, which subclasses `AssertionError`.
+- **Imports under `if TYPE_CHECKING:` are no longer checked.** They never run, so they no longer cause layer violations or import cycles. Violations that came only from type hints disappear. To keep checking them, set [`include_type_checking_imports = true`](configuration.md#include_type_checking_imports).
+- **One violation per import statement.** Rules that flag a direct import report every line that imports the target, not only the first. Baselines keep suppressing the violations they recorded, and the extra lines show up as new violations. Review them, then regenerate the baseline if they're expected.
+- **Reports use the violation's own target.** In JSON and SARIF, `target` for a transitive violation now names the module the chain reaches instead of `<unknown>`. A custom check that doesn't set `Violation.target` shows its own message in text output, and has `target: "<unknown>"` in JSON. Set `target` for violations about one import; see [Writing custom checks](custom-checks.md#make-the-report-readable).
+- **`only_imported_within()` no longer reports a protected package importing its own submodules.** Those violations disappear, and their baseline entries become unused.
+- **pytest applies `exclude` and `cache` from your configuration**, like `archetype check`. Rules that failed only under pytest because of excluded code now pass.
 - **pytest checks each `architecture.py` against its own project.** Before, when one pytest run collected several `architecture.py` files, every rule ran against the project collected last. In a monorepo, results under pytest can change, and are now correct.
+- **Custom checks have an official contract.** Read the project with `current_project()`, and return a list of `Violation` objects or call `fail()`. Existing rules that use `assert` keep working: built-in rules now raise `ArchitectureViolation`, which subclasses `AssertionError`.
+
+New options that change nothing unless you use them: `indirect=True` on `are_ordered()` and `independent()`, and `allow_init_cycles=True` on `no_cycles()`.
 
 ## 0.6.0
 

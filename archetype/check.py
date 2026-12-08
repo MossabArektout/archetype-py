@@ -32,7 +32,11 @@ from archetype.analysis.cache import (
     is_cache_valid,
     load_cached_graph,
 )
-from archetype.analysis.imports import build_import_graph, discover_package_roots
+from archetype.analysis.imports import (
+    build_import_graph,
+    discover_package_roots,
+    edge_import_sites,
+)
 from archetype.analysis.path_filters import filter_excluded_paths
 from archetype.config import load_check_config
 from archetype.dsl.query import load_project
@@ -370,6 +374,7 @@ def check(
         src_root=src_root,
         no_cache=not use_cache,
         exclude_patterns=effective_excludes,
+        include_type_checking=bool(config.include_type_checking_imports),
     )
 
     module_name = f"_archetype_user_architecture_{uuid.uuid4().hex}"
@@ -641,6 +646,15 @@ def _format_graph_json(graph) -> Mapping[str, object]:
                 "target": target,
                 "file": data.get("file"),
                 "line": int(data.get("line") or 0),
+                "kind": data.get("kind", "runtime"),
+                "sites": [
+                    {
+                        "file": site.get("file"),
+                        "line": int(site.get("line") or 0),
+                        "kind": site.get("kind", "runtime"),
+                    }
+                    for site in edge_import_sites(graph, source, target)
+                ],
             }
         )
     return {
@@ -658,8 +672,10 @@ def _format_graph_mermaid(graph) -> str:
     lines = ["graph LR"]
     for node in sorted(str(node) for node in graph.nodes):
         lines.append(f'  {_mermaid_node_id(node)}["{node}"]')
-    for source, target in sorted(graph.edges):
-        lines.append(f"  {_mermaid_node_id(source)} --> {_mermaid_node_id(target)}")
+    for source, target, data in sorted(graph.edges(data=True)):
+        # Imports that never run are drawn dashed.
+        arrow = "-.->" if data.get("kind") == "type_checking" else "-->"
+        lines.append(f"  {_mermaid_node_id(source)} {arrow} {_mermaid_node_id(target)}")
     return "\n".join(lines)
 
 

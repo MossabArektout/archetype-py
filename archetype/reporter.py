@@ -20,6 +20,10 @@ SARIF_VERSION = "2.1.0"
 
 
 def _extract_target(violation: Violation) -> str:
+    if violation.target:
+        return violation.target
+    # Violations built before Violation.target existed: recover the target
+    # from the message formats the built-in rules use.
     for pattern in (
         r"found import to '([^']+)'",
         r"imports protected module '([^']+)'",
@@ -29,9 +33,6 @@ def _extract_target(violation: Violation) -> str:
         match = re.search(pattern, violation.message)
         if match:
             return match.group(1)
-    quoted = re.findall(r"'([^']+)'", violation.message)
-    if quoted:
-        return quoted[-1]
     # Cycle chains ("a imports b imports a") point at the a -> b edge.
     match = re.match(r"[\w.]+ imports ([\w.]+)", violation.message)
     if match:
@@ -46,31 +47,18 @@ def _dependency_path(violation: Violation) -> str | None:
     return None
 
 
-def _known_modules() -> set[str] | None:
-    try:
-        from archetype.project import get_current_project
-
-        project = get_current_project()
-    except Exception:  # noqa: BLE001
-        return None
-    if project is None or project.graph is None:
-        return None
-    return set(project.graph.nodes)
-
-
 def _violation_detail(violation: Violation) -> str:
     """The line shown under a violation's location in text output.
 
-    Import violations read "imports <target>". Violations that are not about
-    one import (naming rules, custom checks) have no target module to show,
-    so their own message is shown instead of a guessed target.
+    Violations about one import (``Violation.target`` set) read
+    "imports <target>". Violations without a target, such as naming rules
+    and most custom checks, show their own message.
     """
     dependency_path = _dependency_path(violation)
     if dependency_path is not None:
         return dependency_path
-    target = _extract_target(violation)
-    known = _known_modules()
-    if target in {"<unknown>", violation.module} or (known is not None and target not in known):
+    target = violation.target
+    if not target or target == violation.module:
         return violation.message
     return f"imports {target}"
 
@@ -81,10 +69,12 @@ def format_violation(violation: Violation) -> str:
     dependency_path = _dependency_path(violation)
     if dependency_path is not None:
         return f"{location} {dependency_path}" if location is not None else dependency_path
-    target = _extract_target(violation)
+    subject = violation.module
+    if violation.target and violation.target != violation.module:
+        subject = f"{violation.module} -> {violation.target}"
     if location is not None:
-        return f"{location} {violation.module} -> {target}: {violation.message}"
-    return f"{violation.module} -> {target}: {violation.message}"
+        return f"{location} {subject}: {violation.message}"
+    return f"{subject}: {violation.message}"
 
 
 def _relative_violation_path(
@@ -124,13 +114,17 @@ def _relative_violation_path(
 
 
 def _violation_location(violation: Violation) -> str | None:
-    if violation.line <= 0 or str(violation.file) in {"", "<unknown>"}:
+    if str(violation.file) in {"", "<unknown>"}:
         return None
 
     display_path = _relative_violation_path(violation)
     if display_path is None:
         return None
 
+    # Line 0 marks a violation about a whole file (a fan-in limit, a naming
+    # rule): show the file without a line number.
+    if violation.line <= 0:
+        return display_path.as_posix()
     return f"{display_path.as_posix()}:{violation.line}"
 
 

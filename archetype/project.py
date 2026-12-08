@@ -28,7 +28,14 @@ from archetype.analysis.cache import (
     load_cached_graph,
     save_cached_graph,
 )
-from archetype.analysis.imports import build_import_graph, resolve_module_file
+from archetype.analysis.imports import (
+    IMPORT_KIND_RUNTIME,
+    build_import_graph,
+    edge_import_sites,
+    resolve_module_file,
+    without_type_checking_imports,
+)
+from archetype.analysis.models import ImportSite
 from archetype.analysis.path_filters import normalize_exclude_patterns
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
@@ -39,8 +46,12 @@ class Project:
 
     Attributes:
         graph: Directed import graph. Nodes are dotted module names; an edge
-            ``a -> b`` means module ``a`` imports module ``b`` and carries
-            ``file`` and ``line`` attributes for the import statement.
+            ``a -> b`` means module ``a`` imports module ``b``. Each edge
+            carries ``sites`` (every import statement, see
+            :meth:`import_sites`), ``kind`` (the strongest kind among them)
+            and ``file``/``line`` (the first site of that kind). Imports
+            under ``if TYPE_CHECKING:`` are left out unless the project was
+            loaded with ``include_type_checking=True``.
         root: Directory modules are resolved from (``src/`` for src layouts,
             otherwise the project root).
         project_root: The project's top-level directory.
@@ -61,8 +72,13 @@ class Project:
         src_root: str | Path | None = None,
         use_cache: bool = True,
         exclude: tuple[str, ...] | list[str] | None = None,
+        include_type_checking: bool = False,
     ) -> Project:
         """Build (or read from cache) the import graph of the project at ``path``.
+
+        Imports under ``if TYPE_CHECKING:`` never run, so by default they are
+        not part of the graph rules check. Pass ``include_type_checking=True``
+        to treat them like any other import.
 
         This does not change which project is active; pass the result to
         :func:`using_project` or :func:`archetype.run` to check rules against it.
@@ -82,6 +98,9 @@ class Project:
                 graph = build_import_graph(analysis_root, exclude_patterns=excludes)
                 save_cached_graph(project_root, graph, current_signatures)
                 ensure_gitignore_entry(project_root)
+
+        if not include_type_checking:
+            graph = without_type_checking_imports(graph)
 
         return cls(
             graph=graph,
@@ -124,6 +143,29 @@ class Project:
         except (TypeError, ValueError):
             line = 0
         return file_path, line
+
+    def import_sites(self, source: str, target: str) -> list[ImportSite]:
+        """Return every import statement through which ``source`` imports ``target``.
+
+        Sites are in source order, and each has a ``kind``: ``"runtime"``,
+        ``"lazy"`` (inside a function) or ``"type_checking"``. Returns an
+        empty list when ``source`` does not import ``target``.
+        """
+        sites: list[ImportSite] = []
+        for site in edge_import_sites(self.graph, source, target):
+            file_attr = site.get("file")
+            try:
+                line = int(site.get("line") or 0)
+            except (TypeError, ValueError):
+                line = 0
+            sites.append(
+                ImportSite(
+                    file=Path(str(file_attr)) if file_attr else Path("<unknown>"),
+                    line=line,
+                    kind=str(site.get("kind") or IMPORT_KIND_RUNTIME),
+                )
+            )
+        return sites
 
     def module_file(self, module: str) -> Path | None:
         """Return the source file that defines ``module``, if it is local."""

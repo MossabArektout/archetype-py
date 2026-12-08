@@ -71,11 +71,12 @@ A `Project` is one analyzed codebase. `run()` creates one for you, and you can a
 ```python
 from archetype import Project
 
-project = Project.load(".")             # same options as run(): src_root, use_cache, exclude
+project = Project.load(".")             # same options as run(): src_root, use_cache, exclude, include_type_checking
 project.modules("myapp.api")            # module names matching a pattern
 project.imports_of("myapp.api.routes")  # modules it imports directly
 project.importers_of("myapp.db")        # modules that import it directly
 project.import_location("myapp.api.routes", "myapp.db.session")  # (file, line)
+project.import_sites("myapp.api.routes", "myapp.db.session")     # every import statement, with its kind
 project.module_file("myapp.db")         # file defining the module, or None
 project.graph                           # the underlying networkx.DiGraph
 ```
@@ -132,7 +133,13 @@ def api_only_talks_to_services() -> None:
 
 `ArchitectureViolation` subclasses `AssertionError`, so a plain `assert` inside a rule still fails it, as before.
 
-Point violations at a real location whenever you can: use `project.import_location(source, target)` for a violation about one import, and `project.module_file(module)` with `line=0` for a violation about a whole module. Reports, baselines, SARIF and GitHub annotations all use these locations.
+Point violations at a real location whenever you can: use `project.import_location(source, target)` for a violation about one import, and `project.module_file(module)` with `line=0` for a violation about a whole module. Reports, baselines, SARIF and GitHub annotations all use these locations. A violation with `line=0` is shown with its file and no line number.
+
+For a violation about one import, also set `target` to the imported module. Text reports then read `imports <target>` under the location, and JSON and SARIF reports include it. Without a `target`, reports show your `message`:
+
+```python
+Violation(module=source, file=file, line=line, message="...", target=imported_module)
+```
 
 ## Checking several projects
 

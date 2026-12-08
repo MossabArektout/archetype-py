@@ -88,3 +88,64 @@ def test_no_cycles_with_pattern_ignores_cycles_outside_pattern(tmp_path: Path) -
     load_project(project_path)
 
     no_cycles("simple_project")
+
+
+def _flask_blueprint_project(
+    write_modules, tmp_path: Path, *, blog_views_imports_app: bool
+) -> None:
+    views = "from myapp.blog import bp\n"
+    if blog_views_imports_app:
+        views = "from myapp import create_app\n" + views
+    write_modules(
+        tmp_path,
+        {
+            "myapp": "def create_app():\n    from myapp.blog import bp\n",
+            "myapp.blog": "bp = object()\n\nfrom myapp.blog import views\n",
+            "myapp.blog.views": views,
+        },
+    )
+
+
+def test_no_cycles_reports_the_blueprint_init_cycle_by_default(write_modules, tmp_path: Path) -> None:
+    _flask_blueprint_project(write_modules, tmp_path, blog_views_imports_app=False)
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        no_cycles("myapp")
+
+    chains = [violation.message for violation in error.value.violations]
+    assert chains == ["myapp.blog imports myapp.blog.views imports myapp.blog"]
+
+
+def test_allow_init_cycles_skips_a_package_and_its_own_submodule(write_modules, tmp_path: Path) -> None:
+    _flask_blueprint_project(write_modules, tmp_path, blog_views_imports_app=False)
+    load_project(tmp_path, no_cache=True)
+
+    no_cycles("myapp", allow_init_cycles=True)
+
+
+def test_allow_init_cycles_still_reports_longer_cycles(write_modules, tmp_path: Path) -> None:
+    _flask_blueprint_project(write_modules, tmp_path, blog_views_imports_app=True)
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        no_cycles("myapp", allow_init_cycles=True)
+
+    chains = [violation.message for violation in error.value.violations]
+    assert chains == ["myapp imports myapp.blog imports myapp.blog.views imports myapp"]
+
+
+def test_allow_init_cycles_still_reports_two_cycles_between_siblings(
+    write_modules, tmp_path: Path
+) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.a": "from myapp import b\n",
+            "myapp.b": "from myapp import a\n",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError):
+        no_cycles("myapp", allow_init_cycles=True)

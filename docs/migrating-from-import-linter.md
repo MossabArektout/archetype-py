@@ -9,8 +9,8 @@ It was written against import-linter 2.16.
 | import-linter contract | archetype rule | Differences |
 |---|---|---|
 | `forbidden` | `imports(src).must_not_depend_on(target)` | Both follow indirect imports. For direct imports only (`allow_indirect_imports = True`), use `must_not_import(target)`. |
-| `layers` | `layers([...]).are_ordered()` | archetype checks direct imports between layers only. import-linter also follows chains through modules outside the layers. |
-| `independence` | `independent([...])` | archetype checks direct imports between the packages only. import-linter also follows indirect chains. |
+| `layers` | `layers([...]).are_ordered(indirect=True)` | With `indirect=True`, archetype also follows chains through modules outside the layers, like import-linter. Without it, only direct imports are checked. |
+| `independence` | `independent([...], indirect=True)` | With `indirect=True`, archetype also follows chains through modules outside the packages, like import-linter. Without it, only direct imports are checked. |
 | `protected` | `module(protected).only_imported_within(parent)` | Takes one allowed parent instead of a list of allowed importers. See [Protected modules](#protected-modules). |
 | `acyclic_siblings` | No built-in rule | `no_cycles()` finds cycles between modules, not between packages. The [package cycle check](custom-checks.md#no-cycles-between-packages) in the cookbook covers it. |
 | Custom contract types | Custom checks | A plain `@rule` function. See [Writing custom checks](custom-checks.md). |
@@ -70,12 +70,12 @@ Module names use the same wildcards in both tools: `*` matches one name, and `**
             "myapp.api",
             "myapp.services",
             "myapp.db",
-        ]).are_ordered()
+        ]).are_ordered(indirect=True)
     ```
 
 Both list layers from highest to lowest. For each `containers` entry in import-linter, write the layer list once per container, or loop over them in the rule function. archetype also has `are_adjacent()`, which allows imports only to the layer directly below.
 
-To get import-linter's indirect checking for one pair of layers, add a `must_not_depend_on()` rule for it, for example `imports("myapp.db").must_not_depend_on("myapp.api")`.
+`indirect=True` reports chains that pass through modules outside the layers, such as `myapp.db → myapp.utils → myapp.api`. A chain through another layer is already reported as that layer's own direct import. See [Indirect imports](rules.md#indirect-imports).
 
 ### Independence
 
@@ -97,12 +97,12 @@ To get import-linter's indirect checking for one pair of layers, add a `must_not
 
     @rule("features-are-independent")
     def features_are_independent() -> None:
-        independent(["myapp.billing", "myapp.orders", "myapp.shipping"])
+        independent(["myapp.billing", "myapp.orders", "myapp.shipping"], indirect=True)
     ```
 
 ### Protected modules
 
-import-linter's `protected` contract takes a list of allowed importers. archetype's `only_imported_within()` takes one parent pattern, and every module outside it is reported, including the protected package's own submodules importing each other. Pick a parent that contains both the protected module and its importers:
+import-linter's `protected` contract takes a list of allowed importers. archetype's `only_imported_within()` takes one parent pattern: modules outside it may not import the protected package. The protected package's own modules may always import each other.
 
 ```python
 from archetype import rule
@@ -111,7 +111,7 @@ from archetype.rules import module
 
 @rule("core-internals-are-private")
 def core_internals_are_private() -> None:
-    # Only myapp.core, including myapp.core.internal itself, may import it.
+    # Only modules in myapp.core may import myapp.core.internal.
     module("myapp.core.internal").only_imported_within("myapp.core")
 ```
 
@@ -142,7 +142,6 @@ If the allowed importers don't share a parent, write a [custom check](custom-che
 
 Choose **import-linter** if you need:
 
-- indirect-import checking in layer and independence contracts by default,
 - exhaustive layer contracts, or contracts on third-party packages,
 - an ignore list inside each contract,
 - a tool with a longer track record: it has been developed since 2019.

@@ -81,20 +81,21 @@ def deprecated(
         if source in matched_nodes or target not in matched_nodes:
             continue
 
-        violation_file, violation_line = query_module._edge_violation_location(
+        for violation_file, violation_line in query_module._edge_violation_locations(
             graph, source, target
-        )
-        violations.append(
-            Violation(
-                module=source,
-                file=violation_file,
-                line=violation_line,
-                message=(
-                    f"Deprecated module import: '{source}' imports '{target}', "
-                    f"which is deprecated{reason_suffix}. {status}"
-                ),
+        ):
+            violations.append(
+                Violation(
+                    module=source,
+                    file=violation_file,
+                    line=violation_line,
+                    message=(
+                        f"Deprecated module import: '{source}' imports '{target}', "
+                        f"which is deprecated{reason_suffix}. {status}"
+                    ),
+                    target=target,
+                )
             )
-        )
 
     if violations:
         exc = ArchitectureViolation(

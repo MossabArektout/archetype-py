@@ -409,7 +409,7 @@ def services_have_small_fan_out() -> list[Violation]:
     return violations
 ```
 
-A custom check returns a list of violations, and an empty list means it passed. It works everywhere built-in rules do: the CLI, pytest, baselines and reports. See [Python API and custom checks](python-api.md).
+A custom check returns a list of violations, and an empty list means it passed. It works everywhere built-in rules do: the CLI, pytest, baselines and reports. See [Writing custom checks](custom-checks.md) for more, including a cookbook of ready-made checks.
 
 ## What you learned
 

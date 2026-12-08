@@ -47,6 +47,7 @@ The settings can sit at the top of the file, as above, or inside a `[defaults]` 
 | [`group`](#group) | string | all groups | `--group` |
 | [`workers`](#workers) | integer, 1 or more | `1` | `--workers` |
 | [`cache`](#cache) | boolean | `true` | `--cache` / `--no-cache` |
+| [`include_type_checking_imports`](#include_type_checking_imports) | boolean | `false` | none |
 | [`[rules]`](#rules) | table of policies | every rule is `"error"` | none |
 
 An invalid value stops archetype with an error that names the setting.
@@ -90,6 +91,14 @@ How many rules run at the same time, in threads. Rules only read the import grap
 ### `cache`
 
 When `true`, the import graph is saved in `.archetype_cache` and reused while no Python file changes. Set it to `false` to rebuild every time.
+
+### `include_type_checking_imports`
+
+Imports under `if TYPE_CHECKING:` never run, so by default rules don't check them. Set this to `true` to check them like any other import. See [Import kinds](concepts.md#import-kinds).
+
+```toml
+include_type_checking_imports = true
+```
 
 ### `[rules]`
 

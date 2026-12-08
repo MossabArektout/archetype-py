@@ -300,8 +300,8 @@ myapp/
 ```
 
 ```python title="architecture.py"
-from archetype import Violation, current_project, group, imports, rule
-from archetype.rules import independent
+from archetype import group, imports, rule
+from archetype.rules import independent, no_cycles
 
 with group("Flask"):
     @rule("models-do-not-import-views")
@@ -313,41 +313,28 @@ with group("Flask"):
         # Blueprints share models and extensions, not each other's code.
         independent(["myapp.auth", "myapp.blog"])
 
-    @rule("blueprints-do-not-import-the-app")
-    def blueprints_do_not_import_the_app() -> list[Violation]:
-        # "from myapp import create_app" inside a blueprint is a circular import.
-        # Blueprints reach the app through flask.current_app instead.
-        project = current_project()
-        violations = []
-        for module in project.modules("myapp.*.**"):
-            if "myapp" in project.imports_of(module):
-                file, line = project.import_location(module, "myapp")
-                violations.append(
-                    Violation(
-                        module=module,
-                        file=file,
-                        line=line,
-                        message=f"'{module}' imports the app package 'myapp'.",
-                    )
-                )
-        return violations
+    @rule("no-cycles")
+    def no_import_cycles() -> None:
+        # Allows each blueprint's __init__.py and views.py to import each other.
+        no_cycles("myapp", allow_init_cycles=True)
 ```
 
-The last rule is a [custom check](custom-checks.md). A built-in pattern can't select only the root `myapp` module, because `myapp` also matches everything beneath it. When a blueprint imports the factory:
+The standard blueprint layout is a small import cycle by design: `myapp/blog/__init__.py` imports `views` at the bottom, and `views.py` imports `bp` back from the package. `allow_init_cycles=True` allows exactly that: a package and one of its own submodules importing each other. See [package init cycles](rules.md#package-init-cycles).
+
+Longer cycles are still reported. The classic Flask circular import, a blueprint importing the app factory that registers it, goes through three modules:
 
 ```text
 Flask
 =====
   ✓ models-do-not-import-views
   ✓ blueprints-are-independent
-  ✗ blueprints-do-not-import-the-app
-    - myapp/blog/views.py:1
-        imports myapp
+  ✗ no-cycles
+    - myapp/__init__.py:8
+        imports myapp.blog
   2 passed, 1 failed
 ```
 
-!!! note "Why not use `no_cycles()` here?"
-    The standard blueprint layout is a small import cycle by design: `myapp/blog/__init__.py` imports `views` at the bottom, and `views.py` imports `bp` back from the package. `no_cycles("myapp")` reports that cycle in every blueprint, so it doesn't fit Flask projects that use this layout.
+Blueprints should reach the app through `flask.current_app` instead.
 
 If one blueprint needs a helper from another, such as a `login_required` decorator from `auth`, `blueprints-are-independent` reports it. Move shared helpers into a module both can import, such as `myapp/decorators.py`.
 

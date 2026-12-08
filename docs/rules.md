@@ -30,13 +30,13 @@ Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. 
 | `imports(src).must_not_import(target)` | A module in `src` directly imports a module in `target`. |
 | `imports(src).must_not_depend_on(target)` | A module in `src` reaches `target` through any chain of imports. The JSON message shows the full path, e.g. `myapp.api.users → myapp.services.auth → myapp.db.session`. |
 | `imports(src).must_only_import_from(*allowed)` | A module in `src` imports anything outside the `allowed` patterns. |
-| `imports(src).has_no_cycles()` / `no_cycles(pattern)` | The selected modules import each other in a loop. |
+| `imports(src).has_no_cycles()` / `no_cycles(pattern)` | The selected modules import each other in a loop. `no_cycles(pattern, allow_init_cycles=True)` allows a package and its own submodule importing each other. See [package init cycles](#package-init-cycles). |
 | `imports(src).max_depth(n)` | An import reaches more than `n` dotted segments deep. See [depth and coupling](#import-depth-and-coupling-limits). |
 | `imports(src).fan_in_at_most(n)` / `fan_out_at_most(n)` | A module is imported by, or imports, more than `n` modules. |
-| `layers([...]).are_ordered()` | A lower layer imports a higher one. See [strict layering](#strict-layering-no-skipping). |
+| `layers([...]).are_ordered()` | A lower layer imports a higher one. With `indirect=True`, also through modules outside the layers. See [strict layering](#strict-layering-no-skipping) and [indirect imports](#indirect-imports). |
 | `layers([...]).are_adjacent()` | Any cross-layer import other than to the layer directly below. |
-| `independent([...])` | Two of the listed packages import each other. See [independent packages](#independent-packages). |
-| `module(protected).only_imported_within(parent)` | `protected` is imported from outside `parent`. |
+| `independent([...])` | Two of the listed packages import each other. With `indirect=True`, also through modules outside the packages. See [independent packages](#independent-packages). |
+| `module(protected).only_imported_within(parent)` | `protected` is imported from outside `parent`. Imports inside the protected package itself are always allowed. |
 | `public_api(package).enforce()` | An import reaches past the package's `__all__` into its internals. See [public API enforcement](#public-api-enforcement). |
 | `deprecated(pattern, sunset=..., reason=...)` | The module is imported from anywhere outside itself. See [deprecating a module](#deprecating-a-module). |
 | `classes_in(pattern).all_match(regex)` | A class in the matched modules has a name that doesn't fully match `regex`. |
@@ -220,6 +220,67 @@ from myapp.billing import invoices  # Violation: orders imports billing
 ```
 
 Imports within a single package are allowed. Every cross-package import is reported, not just the first one.
+
+## Indirect Imports
+
+`layers(...).are_ordered()` and `independent(...)` check direct imports. A lower layer can still reach an upper one through a module that belongs to no layer, and two independent packages can meet through a shared helper:
+
+```python
+# myapp/db/store.py
+from myapp.utils import helper   # helper is in no layer
+
+# myapp/utils/helper.py
+from myapp.api import views      # so db reaches api through utils
+```
+
+Pass `indirect=True` to report these chains too:
+
+```python
+@rule("layers-point-down")
+def layers_point_down() -> None:
+    layers(["myapp.api", "myapp.services", "myapp.db"]).are_ordered(indirect=True)
+
+
+@rule("features-are-independent")
+def features_are_independent() -> None:
+    independent(["myapp.billing", "myapp.orders"], indirect=True)
+```
+
+Each chain is reported once, at its first import, with the full path:
+
+```text
+  ✗ layers-point-down
+    - myapp/db/store.py:1
+        myapp.db.store → myapp.utils.helper → myapp.api.views
+```
+
+Only chains through modules outside the listed layers or packages are added. A chain through a listed module is already reported as that module's own direct import. For one pair of modules, `imports(src).must_not_depend_on(target)` follows every chain, whatever it passes through.
+
+## Package Init Cycles
+
+Some layouts make a package's `__init__.py` and one of its own submodules import each other on purpose. Flask blueprints are the common case:
+
+```python
+# myapp/blog/__init__.py
+from flask import Blueprint
+
+bp = Blueprint("blog", __name__)
+
+from myapp.blog import views  # registers the routes on bp
+
+# myapp/blog/views.py
+from myapp.blog import bp
+```
+
+`no_cycles("myapp")` reports that as a cycle. To allow it, pass `allow_init_cycles=True`:
+
+```python
+@rule("no-cycles")
+def no_import_cycles() -> None:
+    no_cycles("myapp", allow_init_cycles=True)
+```
+
+Only cycles of exactly two modules, a package and one of its own submodules, are allowed. Longer cycles are still reported, such as a blueprint importing the app factory that registers it (`myapp → myapp.blog → myapp.blog.views → myapp`).
 
 ## Import Depth and Coupling Limits
 

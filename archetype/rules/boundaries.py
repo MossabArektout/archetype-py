@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import archetype.dsl.query as query_module
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
@@ -47,29 +45,38 @@ class ModuleBoundaryRule:
                 role="Protected",
             )
 
+        # A protected package importing its own submodules is not an import
+        # from outside it, even when the allowed parent does not contain it.
+        # Group protected modules by their top-most protected ancestor, so a
+        # pattern such as "myapp.**.internal" still keeps two different
+        # internal packages apart.
+        protected_root = _protected_roots(protected_nodes)
+
         for source, target in self.graph.edges:
             source_in_parent = source in parent_nodes
             target_is_protected = target in protected_nodes
-            if not source_in_parent and target_is_protected:
-                edge_data = self.graph.get_edge_data(source, target, default={})
-                file_attr = edge_data.get("file")
-                line_attr = edge_data.get("line")
-                violation_file = Path(str(file_attr)) if file_attr else Path("<unknown>")
-                try:
-                    violation_line = int(line_attr or 0)
-                except (TypeError, ValueError):
-                    violation_line = 0
-                violations.append(
-                    Violation(
-                        module=source,
-                        file=violation_file,
-                        line=violation_line,
-                        message=(
-                            f"Boundary violation: outside module '{source}' imports protected "
-                            f"module '{target}' (allowed only within '{parent_pattern}')."
-                        ),
+            same_protected_package = (
+                target_is_protected
+                and source in protected_root
+                and protected_root[source] == protected_root[target]
+            )
+            if not source_in_parent and target_is_protected and not same_protected_package:
+                for violation_file, violation_line in query_module._edge_violation_locations(
+                    self.graph, source, target
+                ):
+                    violations.append(
+                        Violation(
+                            module=source,
+                            file=violation_file,
+                            line=violation_line,
+                            message=(
+                                f"Boundary violation: outside module '{source}' imports "
+                                f"protected module '{target}' (allowed only within "
+                                f"'{parent_pattern}')."
+                            ),
+                            target=target,
+                        )
                     )
-                )
 
         if violations:
             exc = ArchitectureViolation(
@@ -77,6 +84,21 @@ class ModuleBoundaryRule:
             )
             setattr(exc, "violations", violations)
             raise exc
+
+
+def _protected_roots(protected_nodes: set[str]) -> dict[str, str]:
+    """Map each protected module to its top-most protected ancestor (or itself)."""
+    roots: dict[str, str] = {}
+    for node in protected_nodes:
+        parts = node.split(".")
+        root = node
+        for end in range(1, len(parts)):
+            ancestor = ".".join(parts[:end])
+            if ancestor in protected_nodes:
+                root = ancestor
+                break
+        roots[node] = root
+    return roots
 
 
 def module(protected_pattern: str) -> ModuleBoundaryRule:

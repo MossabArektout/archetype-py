@@ -12,7 +12,7 @@ The exception is `architecture.py`, which is ordinary Python that archetype runs
 
 Imports between your own modules. The standard library and third-party packages aren't part of the import graph, so rules never need to mention `os` or `requests`. Rules about third-party packages, such as "the domain must not import `sqlalchemy`", are tracked in [#127](https://github.com/MossabArektout/archetype-py/issues/127).
 
-See [How archetype works](concepts.md#the-import-graph) for how each kind of import statement is resolved.
+Imports inside functions are checked, because they run when the function is called. Imports under `if TYPE_CHECKING:` are not, because they never run; see [Import kinds](concepts.md#import-kinds) to change that. [How archetype works](concepts.md#the-import-graph) shows how each kind of import statement is resolved.
 
 ### Which Python versions are supported?
 

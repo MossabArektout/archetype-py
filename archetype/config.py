@@ -18,6 +18,7 @@ class CheckConfig:
     workers: int | None = None
     cache: bool | None = None
     rule_policies: dict[str, str] | None = None
+    include_type_checking_imports: bool | None = None
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -124,6 +125,7 @@ def _parse_check_config(
     exclude_patterns: list[str] | None = None
     workers: int | None = None
     cache: bool | None = None
+    include_type_checking_imports: bool | None = None
     rule_policies = _parse_rule_policies(payload.get("rules"), source=scope)
 
     if "format" in check_cfg:
@@ -155,6 +157,13 @@ def _parse_check_config(
     if "cache" in check_cfg:
         cache = _ensure_bool(check_cfg["cache"], field="cache", source=scope)
 
+    if "include_type_checking_imports" in check_cfg:
+        include_type_checking_imports = _ensure_bool(
+            check_cfg["include_type_checking_imports"],
+            field="include_type_checking_imports",
+            source=scope,
+        )
+
     return CheckConfig(
         output_format=output_format,
         quiet=quiet,
@@ -163,6 +172,7 @@ def _parse_check_config(
         workers=workers,
         cache=cache,
         rule_policies=rule_policies,
+        include_type_checking_imports=include_type_checking_imports,
     )
 
 

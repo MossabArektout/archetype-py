@@ -160,21 +160,22 @@ class PublicApiRule:
             if child in public_children:
                 continue  # this submodule subtree is explicitly public
 
-            violation_file, violation_line = query_module._edge_violation_location(
+            for violation_file, violation_line in query_module._edge_violation_locations(
                 self.graph, source, target
-            )
-            violations.append(
-                Violation(
-                    module=source,
-                    file=violation_file,
-                    line=violation_line,
-                    message=(
-                        f"Public API violation: '{source}' imports '{target}' "
-                        f"directly, bypassing the declared public interface of "
-                        f"'{package}' (__all__ = {sorted(public_children)!r})."
-                    ),
+            ):
+                violations.append(
+                    Violation(
+                        module=source,
+                        file=violation_file,
+                        line=violation_line,
+                        message=(
+                            f"Public API violation: '{source}' imports '{target}' "
+                            f"directly, bypassing the declared public interface of "
+                            f"'{package}' (__all__ = {sorted(public_children)!r})."
+                        ),
+                        target=target,
+                    )
                 )
-            )
 
         return violations
 
