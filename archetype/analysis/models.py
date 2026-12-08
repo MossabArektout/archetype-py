@@ -34,6 +34,11 @@ class Violation:
     # transitive path or cycle). Used by --changed-from scoping so a violation
     # is kept when any hop's file changed, not only the anchor file.
     edge_files: tuple[Path, ...] = ()
+    # The imported module this violation is about, for violations about one
+    # import. Text reports show it as "imports <target>"; JSON and SARIF
+    # include it. Leave it as None for violations about a whole module (a
+    # naming rule, a size limit): reports then show the message instead.
+    target: str | None = None
 
 
 class ArchitectureViolation(AssertionError):

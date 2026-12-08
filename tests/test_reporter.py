@@ -27,6 +27,7 @@ def _violation() -> Violation:
         file=Path("simple_project/api.py"),
         line=1,
         message="Module 'simple_project.api' must not import 'simple_project.db'",
+        target="simple_project.db",
     )
 
 
@@ -482,6 +483,7 @@ def test_format_violation_names_the_imported_module_for_cycle_chains() -> None:
         file=Path("myapp/a.py"),
         line=3,
         message="myapp.a imports myapp.b imports myapp.a",
+        target="myapp.b",
     )
 
     assert format_violation(violation) == (
@@ -520,7 +522,12 @@ def test_reporter_shows_full_dependency_path(
     assert ("⚠" if warned else "✗") in output
     if line:
         assert "myapp/a.py:3" in output
-    assert format_violation(violation) == (f"myapp/a.py:3 {path}" if line else path)
+    else:
+        # Line 0 marks a whole-file violation: the file is shown without a line.
+        assert "myapp/a.py" in output
+    assert format_violation(violation) == (
+        f"myapp/a.py:3 {path}" if line else f"myapp/a.py {path}"
+    )
 
 
 def test_dependency_path_keeps_structured_report_contracts() -> None:
@@ -590,3 +597,58 @@ def test_reporter_shows_the_message_for_located_violations_without_an_import_tar
     assert message in output
     assert "imports myapp.services.big" not in output
     assert "imports [A-Z]" not in output
+
+
+@pytest.mark.parametrize("renderer", ["format", "print"])
+def test_custom_violation_message_is_shown_even_when_it_quotes_a_module(
+    renderer: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A custom check without a target: the report shows its own message,
+    # not "imports myapp.billing.invoice" guessed from the quoted name.
+    message = "imports private name '_round' from 'myapp.billing.invoice'."
+    violation = Violation(module="myapp.api", file=Path("myapp/api.py"), line=2, message=message)
+    result = RuleResult(name="no-private-imports", passed=False, violations=[violation])
+
+    output = _render_output(renderer, [result], quiet=True, capsys=capsys)
+
+    assert "myapp/api.py:2" in output
+    assert message in output
+    assert "imports myapp.billing.invoice" not in output
+
+
+@pytest.mark.parametrize("renderer", ["format", "print"])
+def test_whole_file_violation_shows_the_file_without_a_line(
+    renderer: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    violation = Violation(
+        module="myapp.big", file=Path("myapp/big.py"), line=0, message="420 lines (limit 400)."
+    )
+    result = RuleResult(name="small-modules", passed=False, violations=[violation])
+
+    output = _render_output(renderer, [result], quiet=True, capsys=capsys)
+
+    assert "- myapp/big.py\n" in output
+    assert "420 lines (limit 400)." in output
+    assert "myapp.big -> myapp.big" not in output
+    assert format_violation(violation) == "myapp/big.py myapp.big: 420 lines (limit 400)."
+
+
+@pytest.mark.parametrize("renderer", ["format", "print"])
+def test_violation_with_a_target_reads_imports_target(
+    renderer: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    violation = Violation(
+        module="myapp.api",
+        file=Path("myapp/api.py"),
+        line=1,
+        message="anything",
+        target="myapp.db.session",
+    )
+    result = RuleResult(name="api-not-db", passed=False, violations=[violation])
+
+    output = _render_output(renderer, [result], quiet=True, capsys=capsys)
+
+    assert "imports myapp.db.session" in output
+    assert format_results_json([result])["rules"][0]["violations"][0]["target"] == (
+        "myapp.db.session"
+    )

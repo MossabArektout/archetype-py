@@ -32,8 +32,12 @@ class ArchetypeFile(pytest.File):
         project_root = self.path.parent
         config = load_check_config(project_root)
         rule_policies = config.rule_policies or {}
+        # Load the project with the same settings as `archetype check`, so
+        # excluded paths are left out here too.
         project = Project.load(
             project_root,
+            use_cache=True if config.cache is None else config.cache,
+            exclude=list(config.exclude_patterns or []),
             include_type_checking=bool(config.include_type_checking_imports),
         )
         rule_registry = RuleRegistry()

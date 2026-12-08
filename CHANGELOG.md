@@ -20,6 +20,14 @@
 - `include_type_checking_imports` setting, and `include_type_checking`
   argument on `archetype.run()` and `Project.load()`, to check type-checking
   imports like any other import. (#125)
+- `layers(...).are_ordered(indirect=True)` and `independent(..., indirect=True)`
+  also report chains through modules outside the listed layers or packages,
+  such as `db → utils → api`. Direct-only checking stays the default.
+- `no_cycles(pattern, allow_init_cycles=True)` allows a package's
+  `__init__.py` and one of its own submodules to import each other, as Flask
+  blueprints do. Longer cycles are still reported.
+- `Violation.target`: the imported module a violation is about. Built-in
+  rules set it, and custom checks can.
 
 ### Changed
 - Imports under `if TYPE_CHECKING:` are no longer checked by rules, since they
@@ -31,8 +39,19 @@
   instead of one per imported module, so a run shows every place to fix.
   Existing baselines keep suppressing the violations they recorded; newly
   reported sites appear as new violations. (#125)
+- Reports take a violation's import target from `Violation.target` instead
+  of guessing it from the message. Transitive violations now report the
+  module they reach as `target` in JSON and SARIF (previously `<unknown>`),
+  and custom checks without a `target` show their own message in text
+  output instead of a guessed `imports <module>`.
 
 ### Fixed
+- `module(...).only_imported_within(parent)` no longer reports the protected
+  package importing its own submodules when `parent` does not contain it.
+- Violations with `line=0` (whole-file violations, such as fan-in limits)
+  show their file in text output instead of `module -> module: ...`.
+- The pytest plugin now applies the `exclude` and `cache` settings from
+  `archetype.toml` or `[tool.archetype]`, like `archetype check` does.
 - The pytest plugin now checks each `architecture.py` against its own
   project. Previously, with several `architecture.py` files in one run,
   every rule ran against the project collected last. (#126)

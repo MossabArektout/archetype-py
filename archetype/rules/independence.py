@@ -7,7 +7,7 @@ from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
 
-def independent(module_patterns: list[str]) -> None:
+def independent(module_patterns: list[str], *, indirect: bool = False) -> None:
     """Assert that no module in one pattern imports a module in another.
 
     Typical use is a set of feature packages that should only meet through
@@ -17,6 +17,11 @@ def independent(module_patterns: list[str]) -> None:
 
     Imports within a single pattern are allowed. If patterns overlap, a
     module belongs to the first pattern it matches.
+
+    By default only direct imports are checked. With ``indirect=True``, a
+    package also must not reach another through modules outside all the
+    patterns, such as ``billing -> shared.utils -> orders``. Each such chain
+    is reported once, at its first import.
     """
     graph = query_module._current_graph
     if graph is None:
@@ -53,8 +58,21 @@ def independent(module_patterns: list[str]) -> None:
                         f"Independence violation: '{source}' in '{source_owner}' imports "
                         f"'{target}' in '{target_owner}'."
                     ),
+                    target=target,
                 )
             )
+
+    if indirect:
+        declared = set(node_owner)
+        for source in sorted(declared):
+            owner = node_owner[source]
+            for path in query_module._indirect_paths(
+                graph,
+                source,
+                declared=declared,
+                is_target=lambda node, own=owner: node_owner.get(node, own) != own,
+            ):
+                violations.append(query_module._indirect_violation(graph, path))
 
     if violations:
         exc = ArchitectureViolation(

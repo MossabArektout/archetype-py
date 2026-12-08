@@ -93,6 +93,7 @@ def deprecated(
                         f"Deprecated module import: '{source}' imports '{target}', "
                         f"which is deprecated{reason_suffix}. {status}"
                     ),
+                    target=target,
                 )
             )
 

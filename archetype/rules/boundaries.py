@@ -45,10 +45,22 @@ class ModuleBoundaryRule:
                 role="Protected",
             )
 
+        # A protected package importing its own submodules is not an import
+        # from outside it, even when the allowed parent does not contain it.
+        # Group protected modules by their top-most protected ancestor, so a
+        # pattern such as "myapp.**.internal" still keeps two different
+        # internal packages apart.
+        protected_root = _protected_roots(protected_nodes)
+
         for source, target in self.graph.edges:
             source_in_parent = source in parent_nodes
             target_is_protected = target in protected_nodes
-            if not source_in_parent and target_is_protected:
+            same_protected_package = (
+                target_is_protected
+                and source in protected_root
+                and protected_root[source] == protected_root[target]
+            )
+            if not source_in_parent and target_is_protected and not same_protected_package:
                 for violation_file, violation_line in query_module._edge_violation_locations(
                     self.graph, source, target
                 ):
@@ -62,6 +74,7 @@ class ModuleBoundaryRule:
                                 f"protected module '{target}' (allowed only within "
                                 f"'{parent_pattern}')."
                             ),
+                            target=target,
                         )
                     )
 
@@ -71,6 +84,21 @@ class ModuleBoundaryRule:
             )
             setattr(exc, "violations", violations)
             raise exc
+
+
+def _protected_roots(protected_nodes: set[str]) -> dict[str, str]:
+    """Map each protected module to its top-most protected ancestor (or itself)."""
+    roots: dict[str, str] = {}
+    for node in protected_nodes:
+        parts = node.split(".")
+        root = node
+        for end in range(1, len(parts)):
+            ancestor = ".".join(parts[:end])
+            if ancestor in protected_nodes:
+                root = ancestor
+                break
+        roots[node] = root
+    return roots
 
 
 def module(protected_pattern: str) -> ModuleBoundaryRule:

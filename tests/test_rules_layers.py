@@ -148,3 +148,69 @@ def test_are_adjacent_still_catches_upward_imports(tmp_path: Path) -> None:
 
     violations = getattr(excinfo.value, "violations", [])
     assert any("upward" in v.message for v in violations)
+
+
+def _layered_project_with_helper_chain(write_modules, root: Path) -> None:
+    # low imports a helper outside every layer, and the helper imports high.
+    write_modules(
+        root,
+        {
+            "myapp.high.views": "",
+            "myapp.mid.service": "from myapp.low import store\n",
+            "myapp.low.store": "from myapp.utils import helper\n",
+            "myapp.utils.helper": "from myapp.high import views\n",
+        },
+    )
+
+
+def test_are_ordered_ignores_indirect_chains_by_default(write_modules, tmp_path: Path) -> None:
+    _layered_project_with_helper_chain(write_modules, tmp_path)
+    load_project(tmp_path, no_cache=True)
+
+    layers(["myapp.high", "myapp.mid", "myapp.low"]).are_ordered()
+
+
+def test_are_ordered_indirect_reports_chains_through_unlayered_modules(
+    write_modules, tmp_path: Path
+) -> None:
+    _layered_project_with_helper_chain(write_modules, tmp_path)
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        layers(["myapp.high", "myapp.mid", "myapp.low"]).are_ordered(indirect=True)
+
+    violations = error.value.violations
+    assert [violation.message for violation in violations] == [
+        "myapp.low.store → myapp.utils.helper → myapp.high.views"
+    ]
+    assert violations[0].module == "myapp.low.store"
+    assert violations[0].target == "myapp.high.views"
+    assert violations[0].line == 1
+    assert violations[0].file.name == "store.py"
+
+
+def test_are_ordered_indirect_does_not_repeat_direct_violations(
+    write_modules, tmp_path: Path
+) -> None:
+    # low -> mid is a direct upward import; mid -> high is not reported again
+    # as a chain from low, because the chain runs through a layered module.
+    write_modules(
+        tmp_path,
+        {
+            "myapp.high.views": "",
+            "myapp.mid.service": "",
+            "myapp.low.store": "from myapp.mid import service\n",
+        },
+    )
+    (tmp_path / "myapp" / "mid" / "service.py").write_text(
+        "from myapp.high import views\n", encoding="utf-8"
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        layers(["myapp.high", "myapp.mid", "myapp.low"]).are_ordered(indirect=True)
+
+    assert sorted((v.module, v.target) for v in error.value.violations) == [
+        ("myapp.low.store", "myapp.mid.service"),
+        ("myapp.mid.service", "myapp.high.views"),
+    ]

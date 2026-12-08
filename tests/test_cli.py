@@ -63,7 +63,8 @@ def test_cli_shows_full_dependency_path(
         "module": "myapp.a",
         "file": (package / "a.py").as_posix(),
         "line": 1,
-        "target": "<unknown>",
+        # The module the chain reaches, not a guess from the message.
+        "target": f"myapp.{modules[-1]}",
         "message": path,
         "owners": ["@api-team"],
     }
@@ -72,7 +73,7 @@ def test_cli_shows_full_dependency_path(
     assert sarif_result.exit_code == expected_exit
     violation = json.loads(sarif_result.output)["runs"][0]["results"][0]
     assert violation["message"] == {"text": f"no-transitive-dependency: {path}"}
-    assert violation["properties"]["target"] == "<unknown>"
+    assert violation["properties"]["target"] == f"myapp.{modules[-1]}"
 
 
 def _write_quiet_mode_fixture(project_path: Path) -> None:

@@ -173,6 +173,7 @@ class PublicApiRule:
                             f"directly, bypassing the declared public interface of "
                             f"'{package}' (__all__ = {sorted(public_children)!r})."
                         ),
+                        target=target,
                     )
                 )
 
