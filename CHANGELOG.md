@@ -40,6 +40,8 @@
   rules set it, and custom checks can.
 
 ### Changed
+- Minimum dependency versions are now declared: `networkx>=3.0`,
+  `click>=8.1`, `rich>=13.0`. (#142)
 - Imports under `if TYPE_CHECKING:` are no longer checked by rules, since they
   never run. This removes false layer violations and import cycles in typed
   codebases. (#125)
