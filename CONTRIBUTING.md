@@ -42,6 +42,7 @@ pytest
 - `scripts/generate_pypi_md.py` regenerates `PYPI.md` (the PyPI long description) from `README.md`; run it after changing `README.md`, or the CI sync check fails.
 - `.github/workflows/` contains CI and release automation workflows.
 - `README.md` is the user-facing overview and quickstart; `docs/` holds the full reference (rules, CLI, integrations, report formats).
+- `website/` holds the code of the documentation site: `mkdocs.yml`, the theme (template, styles, scripts, fonts, logo), the build hook, and `requirements.txt`. The pages themselves stay in `docs/`. Preview it with `python -m pip install -r website/requirements.txt`, then `python -m mkdocs serve -f website/mkdocs.yml`.
 - `CHANGELOG.md` tracks release history and major changes.
 
 ## Making changes

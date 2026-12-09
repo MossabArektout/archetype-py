@@ -42,3 +42,7 @@ LAUNCH.md
 ROADMAP.md
 .archetype_cache
 ARCHITECTURE_REVIEW.md
+
+# Documentation site build output (mkdocs build)
+site/
+

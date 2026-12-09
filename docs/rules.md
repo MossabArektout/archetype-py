@@ -1,6 +1,4 @@
-# Writing Rules
-
-[← Back to README](../README.md)
+# Writing rules
 
 Rules live in `architecture.py` at your project root. A rule is a plain Python function registered with `@rule("name")`; inside it, you call one or more checks. A rule passes when its checks find nothing, and fails with every violation they found.
 
@@ -12,9 +10,9 @@ def api_must_not_import_db() -> None:
     imports("myapp.api").must_not_import("myapp.db")
 ```
 
-## Module Patterns
+## Module patterns
 
-Every check selects modules with a dotted pattern:
+Every check selects modules with a dotted pattern. [How archetype works](concepts.md) explains how module names and the import graph are built.
 
 | Pattern | Matches |
 |---|---|
@@ -25,7 +23,7 @@ Every check selects modules with a dotted pattern:
 
 Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. Only imports between your own modules are checked. The standard library and third-party packages are not part of the graph, so you never need to allow `os` or `requests`.
 
-## All Checks
+## All checks
 
 | Check | Fails when |
 |---|---|
@@ -77,18 +75,20 @@ def migrations_define_upgrade() -> None:
 
 If a pattern matches no modules, the rule is reported as a warning with suggestions instead of silently passing. See [diagnostics](usage.md#diagnostics).
 
-## Rule Helpers
+## Rule helpers
 
 Rules are plain Python functions registered with decorators.
 
 | Helper | Purpose | Example |
 |---|---|---|
 | `@rule("name")` | Register a rule with a display name. | `@rule("api-not-db")` |
+| `@rule("name", timeout=seconds)` | Fail the rule if it runs longer than `timeout` seconds. Useful for slow custom checks. | `@rule("fan-out", timeout=10)` |
 | `@warn` | Report violations without failing the exit code. | `@warn` |
 | `@skip` / `@skip(reason="...")` | Temporarily skip a rule. | `@skip(reason="Refactor in progress")` |
 | `@since("YYYY-MM-DD")` | Only report violations in files modified after a date. | `@since("2026-01-01")` |
 | `@escalate(warn_until="YYYY-MM-DD")` | Warning-only through the date, then a hard failure automatically. | `@escalate(warn_until="2027-06-30")` |
 | `group("name")` | Assign enclosed rules to a group. | `with group("Layer boundaries"):` |
+| `use(module)` | Register the rules defined in another module or package. | `use(acme_archetype_rules)` |
 
 Decorator order tip: write `@rule(...)` as the top decorator, above wrappers such as `@warn`, `@skip`, `@since`, or `@escalate`.
 
@@ -99,7 +99,7 @@ def warning_example() -> None:
     ...
 ```
 
-## Inferring Rules From Your Code
+## Inferring rules from your code
 
 `archetype init --infer` reads your import graph and writes an `architecture.py` describing the architecture you already have:
 
@@ -154,7 +154,7 @@ Useful to know:
 - Modules that import the root package itself (`import myapp`) hide what they actually use. Those packages are left out of independence rules, and the summary tells you how many there are.
 - Packages that import each other heavily in both directions cannot be layered. They are listed as *tangled* rather than guessed at.
 
-## Public API Enforcement
+## Public API enforcement
 
 `module(...).only_imported_within(...)` protects a module by name. `public_api(...)` protects it by declared interface: a package states what it exposes with `__all__`, and any import that reaches past that — straight into an internal submodule — is a violation, regardless of which module is doing the reaching.
 
@@ -181,11 +181,12 @@ from billing.invoice import Invoice  # Violation: reaches past it into billing.i
 
 A submodule can be declared public in its own right by naming it in `__all__` (`__all__ = ["Invoice", "reporting"]` allows `import billing.reporting` and everything beneath it). `public_api(...)` requires the target package to declare `__all__` as a literal list or tuple of strings in its `__init__.py`; it raises a clear error naming the file if `__all__` is missing, computed, or the package has no `__init__.py` (namespace packages are not supported, since there is nowhere to declare an interface). A pattern can also match several packages at once, e.g. `public_api("myapp.*")` to enforce every top-level package's interface in one rule.
 
-## Strict Layering: No Skipping
+## Strict layering: no skipping
 
 `layers([...]).are_ordered()` stops a lower layer from importing an upper one, but still allows a top layer to reach straight past a middle layer into the bottom one. `are_adjacent()` closes that gap: every cross-layer import must go through the layer directly below it.
 
 ```python
+from archetype import rule
 from archetype.rules import layers
 
 @rule("layers-are-strict")
@@ -201,11 +202,12 @@ from myapp import db        # Violation: skips over services
 
 `are_adjacent()` is a strict superset of `are_ordered()` — it also catches upward imports — so call one or the other for a given layer list, not both, to avoid the same edge being reported twice.
 
-## Independent Packages
+## Independent packages
 
 Layers describe *vertical* structure. `independent([...])` describes *horizontal* structure: sibling packages that must not import each other, and share code only through a lower layer.
 
 ```python
+from archetype import rule
 from archetype.rules import independent
 
 @rule("features-are-independent")
@@ -221,7 +223,7 @@ from myapp.billing import invoices  # Violation: orders imports billing
 
 Imports within a single package are allowed. Every cross-package import is reported, not just the first one.
 
-## Indirect Imports
+## Indirect imports
 
 `layers(...).are_ordered()` and `independent(...)` check direct imports. A lower layer can still reach an upper one through a module that belongs to no layer, and two independent packages can meet through a shared helper:
 
@@ -256,7 +258,7 @@ Each chain is reported once, at its first import, with the full path:
 
 Only chains through modules outside the listed layers or packages are added. A chain through a listed module is already reported as that module's own direct import. For one pair of modules, `imports(src).must_not_depend_on(target)` follows every chain, whatever it passes through.
 
-## Package Init Cycles
+## Package init cycles
 
 Some layouts make a package's `__init__.py` and one of its own submodules import each other on purpose. Flask blueprints are the common case:
 
@@ -282,7 +284,7 @@ def no_import_cycles() -> None:
 
 Only cycles of exactly two modules, a package and one of its own submodules, are allowed. Longer cycles are still reported, such as a blueprint importing the app factory that registers it (`myapp → myapp.blog → myapp.blog.views → myapp`).
 
-## Import Depth and Coupling Limits
+## Import depth and coupling limits
 
 Three checks on `imports(...)` catch structural drift that shows up gradually, rather than one specific forbidden import:
 
@@ -293,7 +295,7 @@ Three checks on `imports(...)` catch structural drift that shows up gradually, r
 | `fan_out_at_most(n)` | A matched module importing more than `n` other modules | `imports("myapp.*").fan_out_at_most(10)` |
 
 ```python
-from archetype import imports
+from archetype import imports, rule
 
 @rule("no-deep-reaches")
 def no_deep_reaches() -> None:
@@ -313,7 +315,7 @@ def handlers_not_doing_too_much() -> None:
 
 Fan-in and fan-out violations point at the module's own defining file, since the violation is about its overall shape rather than one specific import line.
 
-## Deprecating a Module
+## Deprecating a module
 
 `deprecated(pattern, sunset=..., reason=...)` flags every import of a module or package from outside itself, with a message that names the reason and counts down to (or past) the sunset date — self-imports within the deprecated subtree, such as its own `__init__.py` re-exporting a sibling submodule, are not flagged.
 
@@ -347,7 +349,7 @@ def legacy_billing_removed() -> None:
 
 Both `sunset` and `reason` are optional; without `sunset` the message reports "No removal date is set."
 
-## Gradual Severity Escalation
+## Gradual severity escalation
 
 Rolling out a brand-new architecture rule org-wide as a hard failure on day
 one blocks every pull request that happens to touch an existing violation
@@ -377,7 +379,7 @@ A rule currently in its warning period is shown with its deadline, for
 example `no-legacy-imports (warn until 2027-06-30)`, and the deadline is
 also included in JSON (`escalate_date`) and SARIF report output.
 
-## Shared, Inheritable Rule Packs
+## Shared, inheritable rule packs
 
 Publish a set of rules as a normal installable Python package so multiple
 repositories can enforce the same policy without copy-pasting
@@ -396,7 +398,7 @@ with group("Org baseline"):
 ```python
 # In each consuming project's architecture.py
 import acme_archetype_rules
-from archetype.rule import use
+from archetype import use
 
 use(acme_archetype_rules)
 ```
@@ -418,5 +420,5 @@ touching the shared package, using the normal per-rule `policy` setting in
 policy = "warning"
 ```
 
-See [`examples/shared-rules/`](../examples/shared-rules) for a complete,
+See [`examples/shared-rules/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/shared-rules) for a complete,
 runnable example.

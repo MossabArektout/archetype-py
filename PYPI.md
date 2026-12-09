@@ -8,6 +8,8 @@
 
 Archetype builds a static import graph of your project (your code is never imported or run), checks it against the rules in `architecture.py`, and points at the exact file and line of every violation.
 
+**Documentation: [archetype-py.com](https://archetype-py.com/)**
+
 ## Why
 
 Linters check style, type checkers check types, and tests check behavior. Nothing checks *structure*, so it erodes one reasonable-looking import at a time: the API reaches into the database, one feature package quietly starts depending on another, a circular import appears. The rules that would have prevented it live in team memory and code review comments. That doesn't scale, especially now that AI tools write code faster than anyone can review its shape.
@@ -102,7 +104,7 @@ The inferred rules pass on today's code, so the first run is green and every lat
 | Import depth and coupling limits | `imports("myapp.api.*").fan_out_at_most(8)` |
 | Naming conventions | `classes_in("myapp.services").all_match(r"[A-Z]\w*Service")` |
 
-`imports` comes from `archetype`; the rest come from `archetype.rules`. Every check, the pattern syntax, and worked examples are in **[Writing Rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**.
+`imports` comes from `archetype`; the rest come from `archetype.rules`. Every check, the pattern syntax, and worked examples are in **[Writing rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**.
 
 ## A Fuller Example
 
@@ -153,7 +155,7 @@ Summary: 2 passed, 1 failed, 1 warned, 0 skipped, 4 total rules.
 
 If a rule's pattern matches no modules (usually a typo, or a rename the rule missed), it is reported as a warning with suggestions instead of passing silently.
 
-For copy-paste rules covering the most common checks (API must not import the database, services must not import the API, no import cycles, and protected internal modules), see [Common Rule Recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md).
+For copy-paste rules covering the most common checks (API must not import the database, services must not import the API, no import cycles, and protected internal modules), see [Rule recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md).
 
 For a complete rule file for a layered FastAPI project, see [`examples/fastapi/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/fastapi).
 
@@ -167,7 +169,7 @@ You don't have to fix everything before turning it on:
 - **Tighten gradually.** `@since("2026-01-01")` applies a rule to recently changed files only, and `@escalate(warn_until="2027-06-30")` turns a warning into a failure on a set date.
 - **Show progress.** `--record-trend archetype-trend.jsonl` tracks the violation count over time, and `archetype trend` charts it.
 
-Details in [Using the CLI](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md).
+Details in [Adopting archetype](https://github.com/MossabArektout/archetype-py/blob/main/docs/adopting.md).
 
 ## Run It Everywhere
 
@@ -193,16 +195,20 @@ repos:
 
 **Anywhere else**, run `archetype check .`. It exits `1` on failures, and `--format json` or `--format sarif` gives machine-readable output.
 
-GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion are covered in [CI and Integrations](https://github.com/MossabArektout/archetype-py/blob/main/docs/integrations.md).
+GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion are covered in [CI and integrations](https://github.com/MossabArektout/archetype-py/blob/main/docs/integrations.md).
 
 ## Documentation
 
-- **[Writing Rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
-- **[Common Rule Recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
-- **[Using the CLI](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md)**: commands, configuration (`archetype.toml`), diagnostics, baselines, changed-files mode, trends, and troubleshooting
-- **[CI and Integrations](https://github.com/MossabArektout/archetype-py/blob/main/docs/integrations.md)**: GitHub Actions, GitLab CI, Azure Pipelines, pre-commit, pytest, CODEOWNERS, and shell completion
-- **[Report Formats](https://github.com/MossabArektout/archetype-py/blob/main/docs/reports.md)**: the JSON report contract, SARIF, and import graph export
-- **[Python API and Custom Checks](https://github.com/MossabArektout/archetype-py/blob/main/docs/python-api.md)**: run checks from Python with `archetype.run()`, and write your own checks against the import graph
+The full documentation, with a tutorial, guides, architecture patterns and an API reference, is at **[archetype-py.com](https://archetype-py.com/)**. Its pages also live in [`docs/`](https://github.com/MossabArektout/archetype-py/tree/main/docs):
+
+- **[Tutorial](https://archetype-py.com/tutorial/)**: build a complete rule set on a sample project, from the first rule to CI
+- **[Architecture Patterns](https://archetype-py.com/patterns/)**: ready-made rules for layered, hexagonal, clean, modular monolith and Django projects
+- **[Writing rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
+- **[Rule recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
+- **[CLI reference](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md)**: every command and flag, example output, diagnostics, trends, and exit codes
+- **[CI and integrations](https://github.com/MossabArektout/archetype-py/blob/main/docs/integrations.md)**: GitHub Actions, GitLab CI, Azure Pipelines, pre-commit, pytest, CODEOWNERS, and shell completion
+- **[Report formats](https://github.com/MossabArektout/archetype-py/blob/main/docs/reports.md)**: the JSON report contract, SARIF, and import graph export
+- **[Python API](https://github.com/MossabArektout/archetype-py/blob/main/docs/python-api.md)**: run checks from Python with `archetype.run()`, and write your own checks against the import graph
 - **[Changelog](https://github.com/MossabArektout/archetype-py/blob/main/CHANGELOG.md)**
 
 ## Security

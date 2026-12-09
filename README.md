@@ -2,6 +2,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/archetype-py/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/MossabArektout/archetype-py/blob/main/LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/MossabArektout/archetype-py/ci.yml?branch=main&label=ci)](https://github.com/MossabArektout/archetype-py/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-archetype-2f6bff)](https://archetype-py.com/)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/MossabArektout/archetype-py/badge)](https://securityscorecards.dev/viewer/?uri=github.com/MossabArektout/archetype-py)
 
 # archetype-py
@@ -9,6 +10,8 @@
 **Architecture tests for Python.** Write rules like "the API layer must not import the database" in plain Python, and fail CI the moment someone breaks one.
 
 Archetype builds a static import graph of your project (your code is never imported or run), checks it against the rules in `architecture.py`, and points at the exact file and line of every violation.
+
+**Documentation: [archetype-py.com](https://archetype-py.com/)**
 
 ## Why
 
@@ -104,7 +107,7 @@ The inferred rules pass on today's code, so the first run is green and every lat
 | Import depth and coupling limits | `imports("myapp.api.*").fan_out_at_most(8)` |
 | Naming conventions | `classes_in("myapp.services").all_match(r"[A-Z]\w*Service")` |
 
-`imports` comes from `archetype`; the rest come from `archetype.rules`. Every check, the pattern syntax, and worked examples are in **[Writing Rules](docs/rules.md)**.
+`imports` comes from `archetype`; the rest come from `archetype.rules`. Every check, the pattern syntax, and worked examples are in **[Writing rules](docs/rules.md)**.
 
 ## A Fuller Example
 
@@ -155,7 +158,7 @@ Summary: 2 passed, 1 failed, 1 warned, 0 skipped, 4 total rules.
 
 If a rule's pattern matches no modules (usually a typo, or a rename the rule missed), it is reported as a warning with suggestions instead of passing silently.
 
-For copy-paste rules covering the most common checks (API must not import the database, services must not import the API, no import cycles, and protected internal modules), see [Common Rule Recipes](docs/recipes.md).
+For copy-paste rules covering the most common checks (API must not import the database, services must not import the API, no import cycles, and protected internal modules), see [Rule recipes](docs/recipes.md).
 
 For a complete rule file for a layered FastAPI project, see [`examples/fastapi/`](./examples/fastapi).
 
@@ -169,7 +172,7 @@ You don't have to fix everything before turning it on:
 - **Tighten gradually.** `@since("2026-01-01")` applies a rule to recently changed files only, and `@escalate(warn_until="2027-06-30")` turns a warning into a failure on a set date.
 - **Show progress.** `--record-trend archetype-trend.jsonl` tracks the violation count over time, and `archetype trend` charts it.
 
-Details in [Using the CLI](docs/usage.md).
+Details in [Adopting archetype](docs/adopting.md).
 
 ## Run It Everywhere
 
@@ -195,16 +198,20 @@ repos:
 
 **Anywhere else**, run `archetype check .`. It exits `1` on failures, and `--format json` or `--format sarif` gives machine-readable output.
 
-GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion are covered in [CI and Integrations](docs/integrations.md).
+GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion are covered in [CI and integrations](docs/integrations.md).
 
 ## Documentation
 
-- **[Writing Rules](docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
-- **[Common Rule Recipes](docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
-- **[Using the CLI](docs/usage.md)**: commands, configuration (`archetype.toml`), diagnostics, baselines, changed-files mode, trends, and troubleshooting
-- **[CI and Integrations](docs/integrations.md)**: GitHub Actions, GitLab CI, Azure Pipelines, pre-commit, pytest, CODEOWNERS, and shell completion
-- **[Report Formats](docs/reports.md)**: the JSON report contract, SARIF, and import graph export
-- **[Python API and Custom Checks](docs/python-api.md)**: run checks from Python with `archetype.run()`, and write your own checks against the import graph
+The full documentation, with a tutorial, guides, architecture patterns and an API reference, is at **[archetype-py.com](https://archetype-py.com/)**. Its pages also live in [`docs/`](docs/):
+
+- **[Tutorial](https://archetype-py.com/tutorial/)**: build a complete rule set on a sample project, from the first rule to CI
+- **[Architecture Patterns](https://archetype-py.com/patterns/)**: ready-made rules for layered, hexagonal, clean, modular monolith and Django projects
+- **[Writing rules](docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
+- **[Rule recipes](docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
+- **[CLI reference](docs/usage.md)**: every command and flag, example output, diagnostics, trends, and exit codes
+- **[CI and integrations](docs/integrations.md)**: GitHub Actions, GitLab CI, Azure Pipelines, pre-commit, pytest, CODEOWNERS, and shell completion
+- **[Report formats](docs/reports.md)**: the JSON report contract, SARIF, and import graph export
+- **[Python API](docs/python-api.md)**: run checks from Python with `archetype.run()`, and write your own checks against the import graph
 - **[Changelog](CHANGELOG.md)**
 
 ## Security

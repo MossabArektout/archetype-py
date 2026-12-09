@@ -1,0 +1,155 @@
+# How archetype works
+
+This page explains what happens when you run `archetype check`, so you know what the results mean and why a rule passes or fails.
+
+```mermaid
+flowchart LR
+    files["Python files"] -->|read and parse| importgraph["Import graph"]
+    arch["architecture.py"] -->|register| rules["Rules"]
+    importgraph --> run{"Run each rule"}
+    rules --> run
+    run --> report["Report: text, JSON, SARIF, annotations"]
+    run --> exitcode["Exit code 0 or 1"]
+```
+
+1. **Find the code.** Archetype detects your project layout and the folders your packages live in.
+2. **Build the import graph.** It reads every Python file, parses its `import` statements, and records which module imports which.
+3. **Load the rules.** It runs `architecture.py`, which registers every function decorated with `@rule`.
+4. **Check.** Each rule inspects the graph and reports a violation for every import that breaks it.
+5. **Report.** Results are printed, or written as JSON or SARIF, and the command exits with `1` if any rule that isn't a warning failed.
+
+## Your code is never imported
+
+Archetype parses source files with Python's `ast` module. It doesn't import or run them. That means:
+
+- It works without your project's dependencies installed.
+- Import-time side effects, like connecting to a database, never happen.
+
+The one file that does run is `architecture.py` itself, because rules are Python functions. Treat it like any other code in your repository. See [Security](security.md).
+
+## The import graph
+
+The graph has one node per module, named with its dotted name: `shop/api/routes.py` becomes `shop.api.routes`, and `shop/api/__init__.py` becomes `shop.api`. An edge from `a` to `b` means module `a` imports module `b`. Each edge remembers every import statement behind it, with its file, line and kind, which is how violations point at the exact lines to change.
+
+Only imports between your own modules become edges. The standard library and third-party packages aren't part of the graph, so you never need to allow `os` or `requests` in a rule.
+
+Archetype resolves imports the way Python does:
+
+| Statement in `shop/api/routes.py` | Edge to |
+|---|---|
+| `import shop.db.session` | `shop.db.session` |
+| `from shop.db import session` | `shop.db.session` (a submodule) |
+| `from shop.db import Session` | `shop.db` (a name defined in the package) |
+| `from . import schemas` | `shop.api.schemas` |
+| `from ..services import orders` | `shop.services.orders` |
+| `from shop.db import *` | `shop.db` |
+
+### Import kinds
+
+Archetype records how each import runs:
+
+| Kind | Example | Checked by rules |
+|---|---|---|
+| `runtime` | `import shop.db` at module level | Yes |
+| `lazy` | `import shop.db` inside a function | Yes: it runs when the function is called |
+| `type_checking` | `import shop.db` under `if TYPE_CHECKING:` | No: it never runs |
+
+Leaving type-checking imports out means type hints don't cause layer violations or import cycles. To check them too, set [`include_type_checking_imports = true`](configuration.md#include_type_checking_imports). `archetype graph` always shows them: the Mermaid output draws type-checking-only edges dashed, and the JSON output gives each edge a `kind` and every import statement. In Python, `project.import_sites(source, target)` returns the statements behind one edge.
+
+When a module imports the same target on several lines, rules that flag direct imports report each line, so one run shows every place to fix.
+
+You can see the graph archetype built with `archetype graph . --format mermaid` or `--format json`, and a summary with `archetype doctor .`. See the [CLI reference](usage.md#diagnostics).
+
+## Project layouts
+
+Archetype finds your packages in the common layouts:
+
+| Layout | Example | Modules are named from |
+|---|---|---|
+| Flat | `myapp/` at the project root | the project root |
+| `src` | `src/myapp/` | `src/` |
+| Namespace packages | packages without `__init__.py` | the project root or `src/` |
+| Monorepo | several `*/src` folders | each `src/` folder |
+
+Folders like `.venv`, `venv`, `.tox`, `__pycache__` and `node_modules` are always skipped. To leave out other paths, such as generated code or migrations, use [exclusions](configuration.md#exclude).
+
+Run `archetype doctor .` to see the layout, package roots and module count archetype detected.
+
+## Module patterns
+
+Every check selects modules with a dotted pattern:
+
+| Pattern | Matches |
+|---|---|
+| `myapp.api` | `myapp.api` and everything beneath it |
+| `myapp.*` | Each direct child of `myapp`, without its submodules |
+| `myapp.**.models` | A `models` module at any depth under `myapp` |
+| `**` | Every module in the project |
+
+`*` matches within one segment of a dotted name, and `**` matches any number of segments. Patterns use module names, not file paths: write `myapp.api`, not `src/myapp/api.py`.
+
+If a pattern matches no modules, the rule is reported as a warning with suggestions instead of passing silently. A pattern that matches nothing is almost always a typo, or a name left behind after a rename.
+
+## Rules
+
+A rule is a Python function registered with `@rule("name")`. Inside it, you call one or more checks, such as `imports("myapp.api").must_not_import("myapp.db")`. A check that finds violations stops the rule and reports them all.
+
+Each rule ends in one of these states:
+
+| State | Meaning | Fails the run? |
+|---|---|---|
+| Passed | No violations. | No |
+| Failed | At least one violation, or an error inside the rule. | Yes |
+| Warned | Violations from a rule marked `@warn`, `@escalate` before its date, or `"warning"` in the config; or a pattern that matched nothing. | No |
+| Skipped | Marked `@skip`, or turned `"off"` in the config. | No |
+
+Rules can be organized into groups with `with group("name"):`. Groups organize the report, and `--group` runs one group on its own.
+
+You can change a rule's severity in three places: with decorators in `architecture.py` (`@warn`, `@skip`, `@since`, `@escalate`), with per-rule policies in [configuration](configuration.md#rules), or with `policies` in [`archetype.run()`](python-api.md). See [Rule helpers](rules.md#rule-helpers).
+
+## Violations
+
+A violation has four parts:
+
+- **module**: the module that broke the rule, such as `shop.api.routes`.
+- **file** and **line**: where to fix it. Line `0` means the violation is about the whole file, for example a module that imports too many others.
+- **message**: what went wrong, such as which module was imported.
+
+Baselines, changed-files mode, CODEOWNERS routing, SARIF and GitHub annotations all work from these locations.
+
+## Baselines
+
+A baseline is a snapshot of the violations that exist today, so that only new ones fail. `archetype check . --write-baseline archetype-baseline.json` writes it, and `--baseline archetype-baseline.json` applies it. The file is plain JSON, one entry per violation:
+
+```json
+{
+  "rule": "api-must-not-import-db",
+  "group": null,
+  "since_date": null,
+  "module": "shop.api.routes",
+  "file": "shop/api/routes.py",
+  "line": 1,
+  "message": "Module 'shop.api.routes' must not import 'shop.db' (found import to 'shop.db.session')."
+}
+```
+
+A violation is suppressed when all seven fields match an entry exactly. Each entry suppresses one violation, so two identical violations need two entries. A rule whose violations are all suppressed passes. Because every field takes part in the match:
+
+- **Moving an import to another line** makes its violation show up as new. Regenerate the baseline after large edits to files it covers.
+- **Renaming a rule or a module** makes all of its entries stop matching.
+- **Fixing a violation** leaves its entry unused. Unused entries cause no errors; regenerate the baseline from time to time so it shrinks with the code.
+
+Rules that were skipped or that crashed are not affected by a baseline. To adopt archetype with a baseline step by step, see [Adopting archetype](adopting.md#2-freeze-what-exists-with-a-baseline).
+
+## Caching
+
+Building the graph is the slowest step, so archetype saves it in a `.archetype_cache` file at the project root and reuses it when no Python file has changed. It adds `.archetype_cache` to your `.gitignore` automatically. To rebuild from scratch, pass `--no-cache`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | No rule failed. Warnings and skipped rules don't change this. |
+| `1` | At least one rule failed, or archetype couldn't run. |
+
+Archetype uses the same code `1` for both cases. To tell them apart in CI, look at the output: a failed rule is listed in the report, while a run that couldn't start prints a single `Error: ...` line to stderr and no report. See [exit codes](usage.md#exit-codes) for the full list.

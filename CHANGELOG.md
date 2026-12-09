@@ -82,6 +82,22 @@
   every rule ran against the project collected last. (#126)
 
 ### Documentation
+- Documentation site at https://mossabarektout.github.io/archetype-py/, built
+  with MkDocs Material and deployed to GitHub Pages on every push to `main`.
+  New pages: installation, quick start, a step-by-step tutorial, how
+  archetype works, architecture patterns (layered, hexagonal, clean, modular
+  monolith, Django), adopting archetype in an existing codebase, a
+  configuration reference, an API reference generated from docstrings, and
+  FAQ and troubleshooting.
+- Docs pages for writing custom checks (with a cookbook: banned third-party
+  packages, module size, private names, cycles between packages), setting up
+  a monorepo, excluding generated code, migrating from import-linter and
+  Tach, upgrading between versions, and performance. Added FastAPI and Flask
+  architecture patterns, Jenkins, CircleCI and editor setup, how
+  baselines match violations, and import kinds.
+- Documented `@rule(timeout=...)`, `--workers`, `--version`, how pytest
+  reports warning and skipped rules, and `are_adjacent()` for strict layering
+  in the recipes.
 - Added `docs/recipes.md` with copy-paste rules for forbidden layer imports,
   import cycles, and protected internal modules, linked from the README. (#75)
 

@@ -32,7 +32,9 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/MossabArektout/archetype-py"
-Documentation = "https://github.com/MossabArektout/archetype-py"
+Documentation = "https://archetype-py.com/"
+Changelog = "https://github.com/MossabArektout/archetype-py/blob/main/CHANGELOG.md"
+Issues = "https://github.com/MossabArektout/archetype-py/issues"
 
 [project.optional-dependencies]
 dev = [

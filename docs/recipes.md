@@ -1,4 +1,4 @@
-# Common Rule Recipes
+# Rule recipes
 
 Copy-paste rules for the architecture checks teams reach for first. Each one
 is a complete, working rule — drop it into `architecture.py`, rename `myapp`
@@ -18,7 +18,7 @@ myapp/
 ```
 
 For a full rule file built around this layout, see
-[`examples/fastapi/`](../examples/fastapi).
+[`examples/fastapi/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/fastapi).
 
 ## API must not import the database
 
@@ -75,6 +75,7 @@ If you want to state the whole layer order at once rather than writing a rule
 per pair, use `layers(...).are_ordered()`:
 
 ```python
+from archetype import rule
 from archetype.rules import layers
 
 @rule("layers-are-ordered")
@@ -90,10 +91,10 @@ def layers_are_ordered() -> None:
 ```
 
 Layers are listed top to bottom, and a lower layer may never import an upper
-one. Note that ordering still permits a layer to skip past its neighbour —
-`api` importing `repositories` is downward, so it passes. Pair it with
-explicit `must_not_import` rules when you want each layer to talk only to the
-one directly beneath it.
+one. Note that ordering still permits a layer to skip past its neighbour:
+`api` importing `repositories` is downward, so it passes. When each layer
+should talk only to the one directly beneath it, use `are_adjacent()`
+instead. See [Strict layering](rules.md#strict-layering-no-skipping).
 
 ## No import cycles
 
@@ -102,6 +103,7 @@ impossible to test in isolation. This rule fails if any cycle exists anywhere
 in the package:
 
 ```python
+from archetype import group, rule
 from archetype.rules import no_cycles
 
 with group("Cycles"):
@@ -120,7 +122,7 @@ def no_cycles_in_services() -> None:
 ```
 
 For an existing project with known cycles, prefer
-[baseline mode](usage.md#baseline-mode) so current violations are
+[baseline mode](adopting.md#2-freeze-what-exists-with-a-baseline) so current violations are
 recorded and only new ones fail.
 
 ## Protecting internal modules
@@ -131,6 +133,7 @@ implementation detail of its parent — usable inside it, off limits everywhere
 else:
 
 ```python
+from archetype import group, rule
 from archetype.rules import module
 
 with group("Internals"):
@@ -223,7 +226,7 @@ def api_must_not_import_db() -> None:
 ```
 
 `@rule(...)` stays on top. See [Rule Helpers](rules.md#rule-helpers) for
-`@skip` and `@since`, and [Baseline Mode](usage.md#baseline-mode) for
+`@skip` and `@since`, and [Baseline mode](adopting.md#2-freeze-what-exists-with-a-baseline) for
 freezing existing violations while failing on new ones.
 
 ## If a rule always passes

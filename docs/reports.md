@@ -1,10 +1,8 @@
-# Report Formats
-
-[← Back to README](../README.md)
+# Report formats
 
 Machine-readable output for CI systems, code scanning, and dashboards.
 
-## JSON Report Contract
+## JSON report contract
 
 `archetype check --format json` emits a versioned report contract.
 
@@ -88,7 +86,7 @@ Non-breaking additions keep the same schema version. Breaking shape changes incr
 
 Note: `archetype graph --format json` has its own graph export schema.
 
-## SARIF Output
+## SARIF output
 
 `archetype check --format sarif` emits SARIF 2.1.0 JSON for GitHub Code Scanning and other SARIF-compatible tools.
 
@@ -98,7 +96,7 @@ archetype check . --format sarif > archetype.sarif
 
 Each Archetype rule is emitted as a SARIF rule descriptor using the rule name as the stable `ruleId`. Each violation is emitted as a SARIF result with a readable message, severity level, source module, imported target, and file/line location when available.
 
-## Import Graph Export
+## Import graph export
 
 Mermaid output is useful for docs:
 

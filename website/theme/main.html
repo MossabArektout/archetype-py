@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  {% if page and page.is_homepage %}
+    <!-- Brand intro: decide before first paint, so the page never flashes. -->
+    <script>
+      (function () {
+        try {
+          if (sessionStorage.getItem("ax-intro-seen")) return;
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          var root = document.documentElement;
+          root.classList.add("ax-intro");
+          // Failsafe: never leave the page covered if the intro script fails.
+          setTimeout(function () {
+            if (!window.__axIntro) root.classList.remove("ax-intro");
+          }, 4000);
+        } catch (e) {}
+      })();
+    </script>
+  {% endif %}
+{% endblock %}

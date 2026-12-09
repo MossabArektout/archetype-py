@@ -1,0 +1,176 @@
+site_name: archetype
+site_url: https://archetype-py.com/
+site_description: >-
+  Architecture tests for Python. Write rules like "the API layer must not
+  import the database" in plain Python, and fail CI when someone breaks one.
+repo_url: https://github.com/MossabArektout/archetype-py
+repo_name: MossabArektout/archetype-py
+edit_uri: edit/main/docs/
+
+# This folder holds the site's code (theme, styles, scripts, build hook).
+# The pages themselves stay in ../docs, next to the tool they document.
+docs_dir: ../docs
+
+# Fail the build (with --strict) on broken links and anchors.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+copyright: Copyright &copy; Mossab Arektout. Released under the MIT License.
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Installation: installation.md
+      - Quick start: quickstart.md
+      - Tutorial: tutorial.md
+  - Concepts:
+      - How archetype works: concepts.md
+  - Guides:
+      - Writing rules: rules.md
+      - Rule recipes: recipes.md
+      - Architecture patterns: patterns.md
+      - Adopting in an existing codebase: adopting.md
+      - Set up a monorepo: monorepo.md
+      - Exclude generated code: excluding-code.md
+      - CI and integrations: integrations.md
+  - Extending:
+      - Writing custom checks: custom-checks.md
+      - Python API: python-api.md
+  - Migrating:
+      - From import-linter: migrating-from-import-linter.md
+      - From Tach: migrating-from-tach.md
+      - Upgrading archetype: upgrading.md
+  - Reference:
+      - CLI reference: usage.md
+      - Configuration: configuration.md
+      - Report formats: reports.md
+      - API reference: api-reference.md
+  - Help:
+      - FAQ and troubleshooting: faq.md
+      - Performance: performance.md
+  - Project:
+      - Changelog: changelog.md
+      - Contributing: contributing.md
+      - Code of conduct: code-of-conduct.md
+      - Security: security.md
+      - License: license.md
+
+theme:
+  name: material
+  custom_dir: theme
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  font:
+    text: Inter
+    code: JetBrains Mono
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  features:
+    - announce.dismiss
+    - content.action.edit
+    - content.code.annotate
+    - content.code.copy
+    - content.tabs.link
+    - content.tooltips
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - navigation.instant.progress
+    - navigation.sections
+    - navigation.tabs
+    - navigation.top
+    - navigation.tracking
+    - search.highlight
+    - search.share
+    - search.suggest
+    - toc.follow
+
+hooks:
+  - hooks.py
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/intro.js
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/MossabArektout/archetype-py
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/archetype-py/
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [..]
+          options:
+            docstring_style: google
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            members_order: source
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            merge_init_into_class: true
+            filters: ["!^_"]
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets:
+      base_path: [!relative $config_dir/..]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
