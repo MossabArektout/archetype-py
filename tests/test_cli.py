@@ -191,7 +191,7 @@ def test_cli_reports_invalid_file_encoding_without_traceback(tmp_path: Path) -> 
     assert result.exit_code == 1
     assert "Error: failed to parse" in result.output
     assert str(unreadable_file) in result.output
-    assert "utf-8" in result.output
+    assert "line 1" in result.output
     assert "Traceback" not in result.output
 
 

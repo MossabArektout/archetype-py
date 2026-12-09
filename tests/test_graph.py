@@ -133,7 +133,7 @@ def test_build_import_graph_reports_invalid_file_encoding(tmp_path: Path) -> Non
         raise AssertionError("Expected invalid file encoding to fail graph building.")
 
     assert f"failed to parse {unreadable_file}" in message
-    assert "utf-8" in message
+    assert "line 1" in message
 
 
 def test_graph_supports_namespace_package_without_init_files() -> None:
