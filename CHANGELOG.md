@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-09
+
+### Upgrading from 0.6.0
+- Imports under `if TYPE_CHECKING:` are no longer checked by rules. Set
+  `include_type_checking_imports = true` to keep the old behavior.
+- Rules that flag a direct import now report one violation per import
+  statement. Baselines written with 0.6.0 still suppress what they recorded,
+  but extra import sites of the same violation appear as new violations:
+  regenerate the baseline with `--write-baseline` after upgrading.
+- A file named `init.py` is now an ordinary module, not a package
+  initializer.
 
 ### Added
 - Public Python API: `archetype.run(path)` checks a project and returns a
@@ -46,6 +56,19 @@
   output instead of a guessed `imports <module>`.
 
 ### Fixed
+- A Python file that can't be read or parsed now stops the run with
+  `Error: failed to parse <file>: <reason> (line, column)` instead of a
+  traceback, in `check`, `doctor` and `graph`. (#60)
+- `--changed-from` now reports a cycle or transitive-dependency violation
+  when any file along its import path changed, not only the file it is
+  anchored to. (#133)
+- `init.py` is treated as an ordinary module. Only `__init__.py` makes a
+  package. (#123)
+- In a from-import that mixes submodules and other names, such as
+  `from pkg import submodule, helper`, the import of `pkg` itself is now
+  kept in the graph. (#119)
+- Text reports for `must_not_depend_on()` show the full import chain
+  instead of a single guessed target. (#113)
 - `module(...).only_imported_within(parent)` no longer reports the protected
   package importing its own submodules when `parent` does not contain it.
 - Violations with `line=0` (whole-file violations, such as fan-in limits)
