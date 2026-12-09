@@ -533,3 +533,117 @@ html {
   font-size: 0.7rem;
   color: var(--md-default-fg-color--light);
 }
+
+/* ------------------------------------------------------------------ */
+/* Brand intro (docs/javascripts/intro.js), homepage, first visit only. */
+
+/* Cover the page from the first paint until the intro takes over. */
+html.ax-intro body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--ax-ink);
+}
+
+html.ax-intro body {
+  overflow: hidden;
+}
+
+.ax-intro-overlay {
+  --ax-mark: clamp(2.75rem, 13vw, 7rem);
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  color: #ffffff;
+}
+
+.ax-intro-overlay__bg {
+  position: absolute;
+  inset: 0;
+  background: var(--ax-ink);
+}
+
+.ax-intro-overlay__row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--ax-mark) * 0.45);
+  opacity: 0;
+}
+
+.ax-intro-overlay__mark svg {
+  display: block;
+  height: var(--ax-mark);
+  width: calc(var(--ax-mark) * 865 / 682);
+  overflow: visible;
+}
+
+.ax-intro-overlay svg path,
+.ax-intro-overlay svg polygon {
+  fill: currentColor;
+}
+
+.ax-intro-overlay__word {
+  /* Clip the letters as they rise; the padding keeps descenders visible. */
+  overflow: hidden;
+  padding: 0.12em 0 0.22em;
+  margin: -0.12em 0 -0.22em;
+  font-family: var(--ax-display);
+  font-size: calc(var(--ax-mark) * 0.66);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* A drawn hyphen, so the piece that flies is exactly the one you saw. */
+.ax-intro-overlay__hyphen {
+  display: inline-block;
+  width: 0.3em;
+  height: 0.085em;
+  margin: 0 0.04em;
+  vertical-align: middle;
+  background: currentColor;
+  transform-origin: left center;
+}
+
+.ax-intro-overlay__ch {
+  display: inline-block;
+}
+
+.ax-intro-overlay__bar {
+  position: fixed;
+  visibility: hidden;
+  background: currentColor;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.ax-intro-overlay__flying {
+  position: fixed;
+  overflow: visible;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* The page settles in under the departing logo. */
+html.ax-intro--reveal .md-main,
+html.ax-intro--reveal .md-footer {
+  animation: ax-intro-content 700ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+@keyframes ax-intro-content {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ax-intro-overlay {
+    display: none;
+  }
+}

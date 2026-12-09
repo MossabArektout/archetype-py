@@ -1,0 +1,11 @@
+# Tools that build the documentation site (website/mkdocs.yml, docs/).
+# The docs workflow (.github/workflows/docs.yml) installs these.
+# Preview locally, from the repository root:
+#   python -m pip install -r website/requirements.txt
+#   python -m mkdocs serve -f website/mkdocs.yml
+mkdocs==1.6.1
+mkdocs-material==9.8.2
+mkdocstrings==1.0.8
+mkdocstrings-python==2.0.11
+# Formats signatures on the API reference page.
+ruff==0.17.6

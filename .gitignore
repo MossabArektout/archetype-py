@@ -46,6 +46,3 @@ ARCHITECTURE_REVIEW.md
 # Documentation site build output (mkdocs build)
 site/
 
-# Demo video (Remotion): installed packages and rendered output
-demo-video/node_modules/
-demo-video/out/

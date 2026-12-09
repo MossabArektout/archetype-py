@@ -1,4 +1,4 @@
-"""MkDocs build hooks for the documentation site (see ``hooks`` in mkdocs.yml)."""
+"""MkDocs build hooks for the documentation site (see ``hooks`` in website/mkdocs.yml)."""
 
 from __future__ import annotations
 

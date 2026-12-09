@@ -8,7 +8,7 @@
 
 Archetype builds a static import graph of your project (your code is never imported or run), checks it against the rules in `architecture.py`, and points at the exact file and line of every violation.
 
-**Documentation: [mossabarektout.github.io/archetype-py](https://mossabarektout.github.io/archetype-py/)**
+**Documentation: [archetype-py.com](https://archetype-py.com/)**
 
 ## Why
 
@@ -199,10 +199,10 @@ GitLab CI, Azure Pipelines, the built-in hook installer, and shell completion ar
 
 ## Documentation
 
-The full documentation, with a tutorial, guides, architecture patterns and an API reference, is at **[mossabarektout.github.io/archetype-py](https://mossabarektout.github.io/archetype-py/)**. Its pages also live in [`docs/`](https://github.com/MossabArektout/archetype-py/tree/main/docs):
+The full documentation, with a tutorial, guides, architecture patterns and an API reference, is at **[archetype-py.com](https://archetype-py.com/)**. Its pages also live in [`docs/`](https://github.com/MossabArektout/archetype-py/tree/main/docs):
 
-- **[Tutorial](https://mossabarektout.github.io/archetype-py/tutorial/)**: build a complete rule set on a sample project, from the first rule to CI
-- **[Architecture Patterns](https://mossabarektout.github.io/archetype-py/patterns/)**: ready-made rules for layered, hexagonal, clean, modular monolith and Django projects
+- **[Tutorial](https://archetype-py.com/tutorial/)**: build a complete rule set on a sample project, from the first rule to CI
+- **[Architecture Patterns](https://archetype-py.com/patterns/)**: ready-made rules for layered, hexagonal, clean, modular monolith and Django projects
 - **[Writing rules](https://github.com/MossabArektout/archetype-py/blob/main/docs/rules.md)**: every check, module patterns, decorators, inference, severity escalation, and shared rule packs
 - **[Rule recipes](https://github.com/MossabArektout/archetype-py/blob/main/docs/recipes.md)**: copy-paste rules for layer boundaries, import cycles, and protected internal modules
 - **[CLI reference](https://github.com/MossabArektout/archetype-py/blob/main/docs/usage.md)**: every command and flag, example output, diagnostics, trends, and exit codes

@@ -1,11 +1,15 @@
 site_name: archetype
-site_url: https://mossabarektout.github.io/archetype-py/
+site_url: https://archetype-py.com/
 site_description: >-
   Architecture tests for Python. Write rules like "the API layer must not
   import the database" in plain Python, and fail CI when someone breaks one.
 repo_url: https://github.com/MossabArektout/archetype-py
 repo_name: MossabArektout/archetype-py
 edit_uri: edit/main/docs/
+
+# This folder holds the site's code (theme, styles, scripts, build hook).
+# The pages themselves stay in ../docs, next to the tool they document.
+docs_dir: ../docs
 
 # Fail the build (with --strict) on broken links and anchors.
 validation:
@@ -55,6 +59,7 @@ nav:
 
 theme:
   name: material
+  custom_dir: theme
   logo: assets/logo.svg
   favicon: assets/favicon.svg
   font:
@@ -102,10 +107,13 @@ theme:
     - toc.follow
 
 hooks:
-  - scripts/mkdocs_hooks.py
+  - hooks.py
 
 extra_css:
   - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/intro.js
 
 extra:
   social:
@@ -119,7 +127,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [.]
+          paths: [..]
           options:
             docstring_style: google
             show_source: false
@@ -155,7 +163,7 @@ markdown_extensions:
   - pymdownx.inlinehilite
   - pymdownx.keys
   - pymdownx.snippets:
-      base_path: ["."]
+      base_path: [!relative $config_dir/..]
       check_paths: true
   - pymdownx.superfences:
       custom_fences:
