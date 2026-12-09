@@ -186,6 +186,7 @@ A submodule can be declared public in its own right by naming it in `__all__` (`
 `layers([...]).are_ordered()` stops a lower layer from importing an upper one, but still allows a top layer to reach straight past a middle layer into the bottom one. `are_adjacent()` closes that gap: every cross-layer import must go through the layer directly below it.
 
 ```python
+from archetype import rule
 from archetype.rules import layers
 
 @rule("layers-are-strict")
@@ -206,6 +207,7 @@ from myapp import db        # Violation: skips over services
 Layers describe *vertical* structure. `independent([...])` describes *horizontal* structure: sibling packages that must not import each other, and share code only through a lower layer.
 
 ```python
+from archetype import rule
 from archetype.rules import independent
 
 @rule("features-are-independent")
@@ -293,7 +295,7 @@ Three checks on `imports(...)` catch structural drift that shows up gradually, r
 | `fan_out_at_most(n)` | A matched module importing more than `n` other modules | `imports("myapp.*").fan_out_at_most(10)` |
 
 ```python
-from archetype import imports
+from archetype import imports, rule
 
 @rule("no-deep-reaches")
 def no_deep_reaches() -> None:

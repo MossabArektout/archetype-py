@@ -16,7 +16,7 @@ Imports inside functions are checked, because they run when the function is call
 
 ### Which Python versions are supported?
 
-Archetype runs on Python 3.11 and newer, on Linux, macOS and Windows. It parses your code with the Python it runs on, so run it with a Python version at least as new as the syntax your code uses.
+Archetype runs on Python 3.11 and newer. It's tested on Linux and Windows. It's pure Python and should work on macOS too, but macOS isn't part of the test matrix; please [report](https://github.com/MossabArektout/archetype-py/issues) any problem you hit there. It parses your code with the Python it runs on, so run it with a Python version at least as new as the syntax your code uses.
 
 ### How is it different from a linter?
 
@@ -38,7 +38,7 @@ Yes. Archetype detects several `*/src` folders in one repository. You can also k
 
 ### How fast is it?
 
-The import graph is cached and reused until a Python file changes, so repeated runs are fast. For numbers on larger projects, see [Performance](performance.md).
+The import graph is cached and reused until a Python file changes, which makes loading it 3 to 4 times faster on repeated runs. For numbers on larger projects, see [Performance](performance.md).
 
 ### Can I check rules from a test suite instead of the CLI?
 

@@ -75,6 +75,7 @@ If you want to state the whole layer order at once rather than writing a rule
 per pair, use `layers(...).are_ordered()`:
 
 ```python
+from archetype import rule
 from archetype.rules import layers
 
 @rule("layers-are-ordered")
@@ -102,6 +103,7 @@ impossible to test in isolation. This rule fails if any cycle exists anywhere
 in the package:
 
 ```python
+from archetype import group, rule
 from archetype.rules import no_cycles
 
 with group("Cycles"):
@@ -131,6 +133,7 @@ implementation detail of its parent — usable inside it, off limits everywhere
 else:
 
 ```python
+from archetype import group, rule
 from archetype.rules import module
 
 with group("Internals"):
