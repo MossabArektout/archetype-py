@@ -26,7 +26,7 @@ Linters look at one file at a time: style, likely bugs, unused imports. Archetyp
 
 Both check import contracts statically. The main differences:
 
-- **Rules are Python.** Archetype rules are functions in `architecture.py`, so you can write [custom checks](python-api.md#writing-a-custom-check) against the import graph, and share rule sets as [installable packages](rules.md#shared-inheritable-rule-packs).
+- **Rules are Python.** Archetype rules are functions in `architecture.py`, so you can write [custom checks](custom-checks.md) against the import graph, and share rule sets as [installable packages](rules.md#shared-inheritable-rule-packs).
 - **Adoption tools.** Archetype can [infer rules](rules.md#inferring-rules-from-your-code) from existing code, and has baselines, changed-files mode, `@since`, `@escalate` and trend reporting for [rolling rules out gradually](adopting.md).
 - **Reporting.** Each violation names the file and line. Output is available as JSON and SARIF, as GitHub pull request annotations, and routed to CODEOWNERS.
 
@@ -53,6 +53,23 @@ No. It makes no network calls and sends no telemetry.
 ### `Error: architecture.py not found`
 
 Archetype looks for `architecture.py` in the path you pass to `archetype check`. Run `archetype init .` in your project root to create one, or pass the correct path: `archetype check path/to/project`.
+
+### `Error: failed to import architecture.py`
+
+`architecture.py` raised an exception while archetype loaded it, so no rule ran. The message after the colon is the original exception. Common causes:
+
+- An import in `architecture.py` that isn't installed in the environment archetype runs in, such as a [shared rule pack](rules.md#shared-inheritable-rule-packs). Install it, or run archetype from the project's environment.
+- A syntax error or typo. Run `python architecture.py` to see the full traceback.
+
+### A rule reports `Rule error: ...`
+
+The rule function raised an exception instead of finishing its checks. Archetype counts it as a failed rule and keeps running the others. Only the exception's message is shown, so to see the traceback, call the function directly:
+
+```bash
+python -c "import archetype, architecture; archetype.load_project('.'); architecture.my_rule()"
+```
+
+Replace `my_rule` with the function's name.
 
 ### A rule always passes
 

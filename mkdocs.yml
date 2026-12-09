@@ -39,7 +39,7 @@ nav:
       - From Tach: migrating-from-tach.md
       - Upgrading archetype: upgrading.md
   - Reference:
-      - CLI: usage.md
+      - CLI reference: usage.md
       - Configuration: configuration.md
       - Report formats: reports.md
       - API reference: api-reference.md

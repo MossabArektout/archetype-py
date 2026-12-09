@@ -53,6 +53,7 @@ General
     - shop/api/routes.py:1
         imports shop.db.session
   0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 ```
 
 </div>

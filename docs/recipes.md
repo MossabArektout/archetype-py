@@ -1,4 +1,4 @@
-# Common Rule Recipes
+# Rule recipes
 
 Copy-paste rules for the architecture checks teams reach for first. Each one
 is a complete, working rule — drop it into `architecture.py`, rename `myapp`
@@ -120,7 +120,7 @@ def no_cycles_in_services() -> None:
 ```
 
 For an existing project with known cycles, prefer
-[baseline mode](usage.md#baseline-mode) so current violations are
+[baseline mode](adopting.md#2-freeze-what-exists-with-a-baseline) so current violations are
 recorded and only new ones fail.
 
 ## Protecting internal modules
@@ -223,7 +223,7 @@ def api_must_not_import_db() -> None:
 ```
 
 `@rule(...)` stays on top. See [Rule Helpers](rules.md#rule-helpers) for
-`@skip` and `@since`, and [Baseline Mode](usage.md#baseline-mode) for
+`@skip` and `@since`, and [Baseline mode](adopting.md#2-freeze-what-exists-with-a-baseline) for
 freezing existing violations while failing on new ones.
 
 ## If a rule always passes

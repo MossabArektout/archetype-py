@@ -28,7 +28,25 @@ def services_have_small_fan_out() -> list[Violation]:
     return violations
 ```
 
-To stop early, or to add context lines above the violations, call `fail(violations, message, context=[...])` instead of returning. See [Python API](python-api.md#writing-a-custom-check).
+To stop early, or to add context lines above the violations in reports, call `fail()` instead of returning. It raises `ArchitectureViolation`, which is what the built-in rules raise too:
+
+```python
+from archetype import current_project, fail, rule
+
+
+@rule("api-only-talks-to-services")
+def api_only_talks_to_services() -> None:
+    project = current_project()
+    violations = [...]  # build Violation objects as above
+    if violations:
+        fail(
+            violations,
+            "API modules import something other than services.",
+            context=["Allowed: myapp.services.*"],
+        )
+```
+
+`ArchitectureViolation` subclasses `AssertionError`, so a plain `assert` inside a rule also fails it. Any other exception is reported as a [rule error](faq.md#a-rule-reports-rule-error).
 
 What `current_project()` gives you:
 

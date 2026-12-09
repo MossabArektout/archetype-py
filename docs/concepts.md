@@ -150,6 +150,6 @@ Building the graph is the slowest step, so archetype saves it in a `.archetype_c
 | Code | Meaning |
 |---|---|
 | `0` | No rule failed. Warnings and skipped rules don't change this. |
-| `1` | At least one rule failed, or archetype couldn't run (for example, no `architecture.py`). |
+| `1` | At least one rule failed, or archetype couldn't run. |
 
-With `--baseline`, exit code `1` means there are violations that aren't in the baseline.
+Archetype uses the same code `1` for both cases. To tell them apart in CI, look at the output: a failed rule is listed in the report, while a run that couldn't start prints a single `Error: ...` line to stderr and no report. See [exit codes](usage.md#exit-codes) for the full list.

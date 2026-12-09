@@ -1,4 +1,4 @@
-# Python API and Custom Checks
+# Python API
 
 Archetype can run from your own Python code, not only from `archetype check` or pytest. You get the results back as Python objects, can check several projects in one program, and can write your own checks against the import graph.
 
@@ -60,7 +60,7 @@ report = archetype.run("services/billing", rules=base_rules)
 | `report.warnings` | Results of warning-only rules that found violations. |
 | `report.violations` | Every `Violation` from failing and warning rules. |
 | `report.project` | The `Project` the rules ran against. |
-| `report.to_dict()` | The same payload as `archetype check --format json` (see [Report Formats](reports.md)). |
+| `report.to_dict()` | The same payload as `archetype check --format json` (see [Report formats](reports.md)). |
 
 Each `RuleResult` has `name`, `passed`, `warned`, `skipped`, `timed_out`, `error`, `group`, `violations` and `violation_context`. Each `Violation` has `module`, `file`, `line` and `message`.
 
@@ -85,61 +85,7 @@ project.graph                           # the underlying networkx.DiGraph
 
 ## Writing a custom check
 
-A custom check is a normal `@rule` function that reads the import graph through `current_project()` and reports what it finds. This section covers the API; [Writing custom checks](custom-checks.md) has guidance and a cookbook of ready-made checks. It works everywhere built-in rules work: `archetype check`, pytest, `archetype.run()`, `@warn`, `@since`, `@escalate`, groups, and `archetype.toml` policies.
-
-The simplest version returns a list of `Violation` objects. An empty list means the check passed:
-
-```python
-# architecture.py
-from archetype import Violation, current_project, rule
-
-
-@rule("services-import-at-most-five-modules")
-def services_have_small_fan_out() -> list[Violation]:
-    project = current_project()
-    violations = []
-    for module in project.modules("myapp.services"):
-        imported = project.imports_of(module)
-        if len(imported) > 5:
-            file, line = project.import_location(module, imported[0])
-            violations.append(
-                Violation(
-                    module=module,
-                    file=file,
-                    line=line,
-                    message=f"'{module}' imports {len(imported)} modules (limit 5).",
-                )
-            )
-    return violations
-```
-
-To stop early, or to add context lines above the violations in reports, call `fail()` instead. It raises `ArchitectureViolation`, which is what the built-in rules raise too:
-
-```python
-from archetype import current_project, fail, rule
-
-
-@rule("api-only-talks-to-services")
-def api_only_talks_to_services() -> None:
-    project = current_project()
-    violations = [...]  # build Violation objects as above
-    if violations:
-        fail(
-            violations,
-            "API modules import something other than services.",
-            context=["Allowed: myapp.services.*"],
-        )
-```
-
-`ArchitectureViolation` subclasses `AssertionError`, so a plain `assert` inside a rule still fails it, as before.
-
-Point violations at a real location whenever you can: use `project.import_location(source, target)` for a violation about one import, and `project.module_file(module)` with `line=0` for a violation about a whole module. Reports, baselines, SARIF and GitHub annotations all use these locations. A violation with `line=0` is shown with its file and no line number.
-
-For a violation about one import, also set `target` to the imported module. Text reports then read `imports <target>` under the location, and JSON and SARIF reports include it. Without a `target`, reports show your `message`:
-
-```python
-Violation(module=source, file=file, line=line, message="...", target=imported_module)
-```
+A custom check is a `@rule` function that reads the import graph through `current_project()`, using the `Project` methods above, and returns a list of `Violation` objects. [Writing custom checks](custom-checks.md) covers the contract, `fail()`, how to make violations readable, and a cookbook of ready-made checks.
 
 ## Checking several projects
 

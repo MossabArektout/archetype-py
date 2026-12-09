@@ -91,6 +91,6 @@ Choose **archetype** if you want:
 
 - rules and custom checks as Python functions; Tach is configured in TOML only,
 - checks beyond imports: [naming](rules.md#all-checks), and [deprecated modules](rules.md#deprecating-a-module) with a sunset date,
-- gradual adoption: [baselines](adopting.md), [changed-files mode](usage.md#changed-files-mode), and `@since` / `@escalate` dates,
+- gradual adoption: [baselines](adopting.md), [changed-files mode](adopting.md#3-run-it-in-ci-from-day-one), and `@since` / `@escalate` dates,
 - SARIF output and inline pull request annotations,
 - rules that run as tests in your existing pytest suite.

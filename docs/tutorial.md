@@ -28,7 +28,7 @@ shop/
     └── money.py
 ```
 
-To follow along, create these files. All the `__init__.py` files are empty.
+To follow along, create these files. All the `__init__.py` files are empty. The finished project, with the rules from step 3, is also in [`examples/shop`](https://github.com/MossabArektout/archetype-py/tree/main/examples/shop) on GitHub.
 
 === "shop/api/routes.py"
 

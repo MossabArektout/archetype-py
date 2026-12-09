@@ -1,4 +1,4 @@
-# Using the CLI
+# CLI reference
 
 Every command and flag of the `archetype` command line tool. For settings you can store in a file, see [Configuration](configuration.md).
 
@@ -8,7 +8,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 |---|---|
 | `archetype --version` | Print the installed version. |
 | `archetype init [path]` | Generate a starter `architecture.py`. |
-| `archetype init [path] --infer` | Generate rules that already pass from the current import graph. See [Inferring Rules From Your Code](rules.md#inferring-rules-from-your-code). |
+| `archetype init [path] --infer` | Generate rules that already pass from the current import graph. See [Inferring rules from your code](rules.md#inferring-rules-from-your-code). |
 | `archetype init [path] --dry-run` | Print the generated `architecture.py` instead of writing it. |
 | `archetype check [path]` | Load `architecture.py` and run all registered rules. |
 | `archetype check [path] --group <name>` | Run only rules in one group. |
@@ -22,12 +22,12 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype check [path] --write-baseline <file>` | Write the current violations to a baseline file. |
 | `archetype check [path] --baseline <file>` | Suppress matching baseline violations. |
 | `archetype check [path] --github-annotations` | Emit GitHub Actions inline annotation commands. |
-| `archetype check [path] --record-trend <file>` | Append this run's violation counts to a trend history file. See [Trend Reporting](#trend-reporting). |
+| `archetype check [path] --record-trend <file>` | Append this run's violation counts to a trend history file. See [Trend reporting](#trend-reporting). |
 | `archetype doctor [path]` | Explain detected project layout, graph, config, cache, and rule context. |
 | `archetype graph [path] --format mermaid\|json` | Export the discovered import graph. |
-| `archetype trend <file> --format text\|json` | Show violation counts recorded over time. See [Trend Reporting](#trend-reporting). |
-| `archetype install-hook [path]` | Install or update a managed Git pre-commit hook. See [Pre-commit Hook](integrations.md#pre-commit-hook). |
-| `archetype completion [bash\|zsh\|fish]` | Print a shell completion script (auto-detects your shell if omitted). See [Shell Completion](integrations.md#shell-completion). |
+| `archetype trend <file> --format text\|json` | Show violation counts recorded over time. See [Trend reporting](#trend-reporting). |
+| `archetype install-hook [path]` | Install or update a managed Git pre-commit hook. See [Pre-commit hook](integrations.md#pre-commit-hook). |
+| `archetype completion [bash\|zsh\|fish]` | Print a shell completion script (auto-detects your shell if omitted). See [Shell completion](integrations.md#shell-completion). |
 
 Common check flag examples:
 
@@ -48,7 +48,7 @@ archetype check . --quiet
 archetype check . --no-cache
 ```
 
-## Example Output
+## Example output
 
 What Archetype prints for the three outcomes you will actually see.
 
@@ -123,18 +123,7 @@ Summary: 0 passed, 0 failed, 1 warned, 0 skipped, 1 total rules.
 
 Warnings do not fail the run — this example exits `0`. See
 [Diagnostics](#diagnostics) for the patterns that are checked, and
-[Exit Codes](#exit-codes) for the full list.
-
-## Supported Layouts
-
-Archetype detects common Python project layouts:
-
-- flat packages, such as `myapp/`
-- single `src/` layouts, such as `src/myapp/`
-- namespace packages without `__init__.py`
-- monorepos with multiple nested `*/src` roots
-
-Use `archetype doctor .` to inspect what Archetype detected.
+[Exit codes](#exit-codes) for the full list.
 
 ## Diagnostics
 
@@ -155,120 +144,19 @@ archetype graph . --format json
 
 When a source, target, allowed, layer, boundary, cycle, or naming pattern matches no modules, Archetype reports a diagnostic warning with likely suggestions. This helps catch typos and stale rules instead of silently passing them.
 
-## Configuration
+## Related pages
 
-Every setting is described in the [Configuration reference](configuration.md). In short:
+The CLI flags above map to settings and workflows documented elsewhere:
 
-Archetype auto-discovers `archetype.toml` from the project root passed to `archetype check [path]`.
+- [Configuration](configuration.md): store flags as defaults in `archetype.toml`, and set per-rule policies.
+- [Exclude generated code](excluding-code.md): `--exclude` patterns and what they match.
+- [How archetype works](concepts.md): supported project layouts, import kinds and caching.
+- [Adopting archetype](adopting.md): `--write-baseline`, `--baseline` and `--changed-from` on an existing codebase.
+- [Report formats](reports.md): the JSON and SARIF output of `--format`.
 
-```toml
-format = "json"
-quiet = true
-group = "Layer boundaries"
-exclude = ["/vendor/", "/migrations/"]
-workers = 4
-cache = true
+## Trend reporting
 
-[rules]
-"legacy-boundary" = "warning"
-
-[rules."deprecated-layer-rule"]
-policy = "off"
-```
-
-Supported defaults:
-
-- `format`: `"text"`, `"json"`, or `"sarif"`
-- `quiet`: `true` or `false`
-- `group`: rule group name
-- `exclude`: string or list of strings
-- `workers`: integer greater than or equal to `1`
-- `cache`: `true` or `false`
-- `include_type_checking_imports`: `true` or `false` (default `false`; see [Import Kinds](#import-kinds))
-
-Per-rule policy:
-
-- `error`: fail the run when the rule fails (default)
-- `warning`: report violations without failing the run or pytest
-- `off`: skip the rule without executing it
-
-Rule names are matched exactly against the name passed to `@rule("...")`.
-
-Precedence:
-
-1. CLI flags
-2. `archetype.toml`
-3. built-in defaults
-
-For compatibility, if `archetype.toml` is missing, Archetype still reads legacy `[tool.archetype]` settings from `pyproject.toml`.
-
-## Path Exclusions
-
-Exclude generated code, vendored dependencies, migrations, or other noisy paths:
-
-```bash
-archetype check . --exclude /vendor/ --exclude /migrations/
-```
-
-Or define the defaults in `archetype.toml`:
-
-```toml
-exclude = ["/vendor/", "/migrations/"]
-```
-
-## Import Kinds
-
-Archetype records how each import runs:
-
-- **runtime**: a module-level import, which runs when the module is imported
-- **lazy**: an import inside a function, which runs only when the function is called
-- **type checking**: an import under `if TYPE_CHECKING:`, which never runs
-
-Type-checking imports are left out of the graph that rules check, so type hints don't cause layer violations or import cycles. To check them like any other import, set:
-
-```toml
-include_type_checking_imports = true
-```
-
-Lazy imports are still real dependencies, so rules check them. When one import target appears on several lines, rules that flag direct imports report each line, so one run shows every place to fix.
-
-`archetype graph` always includes type-checking imports. The JSON format gives each edge a `kind` and a `sites` list with every import statement, and the Mermaid format draws type-checking-only edges dashed.
-
-## Baseline Mode
-
-Baseline mode lets you adopt Archetype in an existing codebase without failing CI on every old violation.
-
-Create a baseline:
-
-```bash
-archetype check . --write-baseline archetype-baseline.json
-```
-
-Run against that baseline:
-
-```bash
-archetype check . --baseline archetype-baseline.json
-```
-
-Matching old violations are suppressed. New blocking violations still fail with exit code `1`.
-
-## Changed-Files Mode
-
-Use diff scope for large projects or pull request checks:
-
-```bash
-archetype check . --changed-from origin/main
-```
-
-`<ref>` can be a branch name or commit SHA. Text output shows a scope banner, and JSON output includes a `scope` object with the changed file metadata.
-
-## Trend Reporting
-
-`archetype check --format json` already reports a violation count for that
-one run. Trend reporting stores that same count over time so you can show
-the story, not just today's pass/fail: "340 violations in January, 210 in
-June, 90 today." No new analysis happens — the count that's already
-computed is just appended to a small history file instead of discarded.
+Trend reporting stores each run's violation count over time, so you can show a legacy-debt paydown rather than just today's pass or fail.
 
 Record one entry per run, in CI or locally:
 
@@ -276,9 +164,7 @@ Record one entry per run, in CI or locally:
 archetype check . --record-trend archetype-trend.jsonl
 ```
 
-Each run appends one JSON line — safe to run repeatedly, nothing is
-overwritten. Pairs naturally with [baseline mode](#baseline-mode) for
-tracking a legacy-debt paydown over time.
+Each run appends one line and never overwrites earlier ones. It pairs well with a [baseline](adopting.md#2-freeze-what-exists-with-a-baseline).
 
 View the recorded history:
 
@@ -310,12 +196,23 @@ ever reading the existing history first. Concurrent writes from parallel
 CI jobs aren't guaranteed to interleave safely; record trend data from a
 single job per run if that matters for your setup.
 
-## Exit Codes
+## Exit codes
 
-- `0`: no blocking failures
-- `1`: one or more blocking failures
+| Code | Meaning |
+|---|---|
+| `0` | No rule failed. Rules that only warned (`@warn`, `"warning"` policy, unmatched patterns) or were skipped don't change this. |
+| `1` | At least one rule failed, or archetype couldn't run. |
 
-Warning-only rules do not fail the process. When `--baseline` is used, exit code `1` means there are new blocking violations not present in the baseline.
+A rule fails when it finds violations, and also when it raises an exception: the report shows `Rule error: <message>` under the rule. With `--baseline`, only violations missing from the baseline count.
+
+Archetype couldn't run when it prints an `Error: ...` line to stderr instead of a report, for example when:
+
+- `architecture.py` is missing, or raises an exception while it's imported
+- `archetype.toml` or the baseline file is invalid
+- no Python modules are found under the given path
+- `--changed-from` names a Git ref that doesn't exist
+
+Both cases exit with `1`, so CI fails either way. See [troubleshooting](faq.md#troubleshooting) for the common errors.
 
 ## Troubleshooting
 

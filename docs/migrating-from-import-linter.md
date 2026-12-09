@@ -150,7 +150,7 @@ Choose **archetype** if you want:
 
 - rules and custom checks as Python functions, in the same file,
 - checks beyond imports: [naming](rules.md#all-checks), [public APIs](rules.md#public-api-enforcement) through `__all__`, and [deprecated modules](rules.md#deprecating-a-module) with a sunset date,
-- gradual adoption: [baselines](adopting.md), [changed-files mode](usage.md#changed-files-mode), and `@since` / `@escalate` dates,
+- gradual adoption: [baselines](adopting.md), [changed-files mode](adopting.md#3-run-it-in-ci-from-day-one), and `@since` / `@escalate` dates,
 - generated rules from your current code with `archetype init . --infer`,
 - SARIF output and inline pull request annotations.
 

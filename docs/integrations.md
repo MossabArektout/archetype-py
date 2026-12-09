@@ -1,4 +1,4 @@
-# CI and Integrations
+# CI and integrations
 
 Running Archetype in CI, in Git hooks, and in pytest.
 
@@ -173,7 +173,7 @@ workflows:
 
 As with Jenkins, running through pytest shows each rule in CircleCI's test results. `archetype check .` works too, if you only need the job to pass or fail.
 
-## Pre-commit Hook
+## Pre-commit hook
 
 Archetype can catch violations before a commit is created, not after it reaches CI. There are two ways to wire this up: the [pre-commit framework](https://pre-commit.com/) (recommended if your project already uses it), or Archetype's own built-in hook installer.
 
@@ -329,7 +329,7 @@ To see violations as problems in the editor instead, write a SARIF report and op
 archetype check . --format sarif > archetype.sarif
 ```
 
-## CODEOWNERS Integration
+## CODEOWNERS integration
 
 A generic "CI failed" tells whoever opened the PR that something broke, not
 who is actually responsible for the module involved. If a
@@ -362,7 +362,7 @@ Matching follows CODEOWNERS' own last-match-wins rule, same as
 same path. No configuration is required — if none of the three files
 exist, violations are reported exactly as before.
 
-## Shell Completion
+## Shell completion
 
 Archetype can generate tab-completion scripts for bash, zsh, and fish using [Click's built-in completion support](https://click.palletsprojects.com/en/stable/shell-completion/).
 

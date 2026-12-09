@@ -110,22 +110,7 @@ Show the team that the numbers are going down. Record each run's violation count
 archetype check . --record-trend archetype-trend.jsonl
 ```
 
-Then view the history:
-
-```console
-$ archetype trend archetype-trend.jsonl
-Recorded at             Violations  Passed  Failed  Warned
-----------------------------------------------------------
-2026-01-01T00:00:00Z           340       0       1       0
-2026-04-01T00:00:00Z           260       0       1       0
-2026-06-01T00:00:00Z           210       0       1       0
-2026-08-29T00:00:00Z            90       1       0       0
-
-Trend (4 runs): █▆▄▁
-340 -> 90 violations (down 73.5%)
-```
-
-See [Trend reporting](usage.md#trend-reporting).
+Then view the history with `archetype trend archetype-trend.jsonl`, which prints each run's counts and a sparkline of the trend. See [Trend reporting](usage.md#trend-reporting).
 
 ## Route violations to their owners
 
