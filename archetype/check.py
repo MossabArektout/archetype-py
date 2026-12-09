@@ -582,7 +582,11 @@ def doctor(path: Path) -> None:
         analysis_root,
         exclude_patterns=effective_excludes,
     )
-    graph = build_import_graph(analysis_root, exclude_patterns=effective_excludes)
+    try:
+        graph = build_import_graph(analysis_root, exclude_patterns=effective_excludes)
+    except ImportGraphBuildError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
     current_signatures = compute_file_signatures(
         project_path,
         exclude_patterns=effective_excludes,
@@ -716,10 +720,14 @@ def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> 
         raise SystemExit(1) from exc
 
     effective_excludes = list(exclude_patterns) or list(config.exclude_patterns or [])
-    import_graph = build_import_graph(
-        _analysis_root(project_path),
-        exclude_patterns=effective_excludes,
-    )
+    try:
+        import_graph = build_import_graph(
+            _analysis_root(project_path),
+            exclude_patterns=effective_excludes,
+        )
+    except ImportGraphBuildError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
 
     if output_format == "json":
         click.echo(json.dumps(_format_graph_json(import_graph), ensure_ascii=False, indent=2))

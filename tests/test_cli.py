@@ -195,6 +195,30 @@ def test_cli_reports_invalid_file_encoding_without_traceback(tmp_path: Path) -> 
     assert "Traceback" not in result.output
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["doctor"],
+        ["graph", "--format", "json"],
+        ["init", "--infer", "--dry-run"],
+    ],
+)
+def test_cli_commands_report_invalid_python_source_without_traceback(
+    tmp_path: Path, args: list[str]
+) -> None:
+    project_path = _make_project_copy(tmp_path)
+    invalid_file = project_path / "simple_project" / "broken.py"
+    invalid_file.write_text("def broken(:\n    pass\n", encoding="utf-8")
+    runner = CliRunner()
+
+    result = runner.invoke(cli, [args[0], str(project_path), *args[1:]])
+
+    assert result.exit_code == 1
+    assert "Error: failed to parse" in result.output
+    assert str(invalid_file) in result.output
+    assert "Traceback" not in result.output
+
+
 def test_cli_exits_zero_when_all_rules_pass(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
