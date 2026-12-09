@@ -2,7 +2,11 @@
 
 import os
 from pathlib import Path
+from unittest.mock import Mock, PropertyMock
 
+import pytest
+
+import archetype.analysis.cache as cache_module
 import archetype.dsl.query as query_module
 import archetype.project as project_module
 from archetype.analysis.cache import ensure_gitignore_entry, get_cache_path
@@ -188,6 +192,111 @@ def _make_tmp_project(tmp_path: Path) -> Path:
     (package / "services.py").write_text("from app import db\n", encoding="utf-8")
     (package / "db.py").write_text("", encoding="utf-8")
     return project_root
+
+
+@pytest.fixture
+def installed_analyzer(tmp_path: Path, monkeypatch) -> Mock:
+    install_root = tmp_path / "installed"
+    monkeypatch.setattr(cache_module, "__file__", str(install_root / "archetype/analysis/cache.py"))
+    installed = Mock(version="1.2.3", locate_file=install_root.joinpath)
+    monkeypatch.setattr(cache_module, "distribution", lambda name: {"archetype-py": installed}[name])
+    return installed
+
+
+@pytest.fixture
+def versioned_signatures(tmp_path: Path, installed_analyzer):
+    return cache_module.compute_file_signatures(tmp_path)
+
+
+def test_cache_signatures_include_analyzer_version(versioned_signatures) -> None:
+    assert versioned_signatures["__archetype_version__"] == "1.2.3"
+
+
+def test_cache_rejects_signatures_without_analyzer_version(versioned_signatures) -> None:
+    legacy = versioned_signatures.copy()
+    del legacy["__archetype_version__"]
+
+    assert not cache_module.is_cache_valid(legacy, versioned_signatures)
+
+
+def test_cache_rejects_different_analyzer_version(
+    tmp_path: Path, installed_analyzer, versioned_signatures
+) -> None:
+    installed_analyzer.version = "1.2.4"
+    current = cache_module.compute_file_signatures(tmp_path)
+
+    assert not cache_module.is_cache_valid(versioned_signatures, current)
+
+
+def test_cache_accepts_matching_signatures(tmp_path: Path, versioned_signatures) -> None:
+    assert cache_module.is_cache_valid(
+        versioned_signatures, cache_module.compute_file_signatures(tmp_path)
+    )
+
+
+def test_cache_signatures_handle_missing_package_metadata(tmp_path: Path, monkeypatch) -> None:
+    def missing_version(name: str) -> str:
+        raise cache_module.PackageNotFoundError(name)
+
+    monkeypatch.setattr(cache_module, "distribution", missing_version)
+    source_root = tmp_path / "source"
+    monkeypatch.setattr(cache_module, "__file__", str(source_root / "archetype/analysis/cache.py"))
+    project_root = tmp_path / "target"
+    project_root.mkdir()
+
+    unknown = cache_module.compute_file_signatures(project_root)
+    assert unknown["__archetype_version__"] is None
+    assert not cache_module.is_cache_valid(unknown, unknown.copy())
+
+    source_root.mkdir()
+    (source_root / "pyproject.toml").write_text(
+        '[project]\nname = "archetype-py"\nversion = "1.2.3"\n', encoding="utf-8"
+    )
+    current = cache_module.compute_file_signatures(project_root)
+    assert current["__archetype_version__"] == "1.2.3"
+    assert not cache_module.is_cache_valid(unknown, current)
+
+
+def test_cache_uses_imported_checkout_version(
+    tmp_path: Path, monkeypatch, installed_analyzer
+) -> None:
+    source_root = tmp_path / "checkout"
+    monkeypatch.setattr(cache_module, "__file__", str(source_root / "archetype/analysis/cache.py"))
+
+    assert cache_module.compute_file_signatures(tmp_path)["__archetype_version__"] is None
+
+    source_root.mkdir()
+    pyproject = source_root / "pyproject.toml"
+    pyproject.write_text(
+        '[project]\nname = "archetype-py"\nversion = "1.2.4"\n', encoding="utf-8"
+    )
+    assert cache_module.compute_file_signatures(tmp_path)["__archetype_version__"] == "1.2.4"
+
+    pyproject.write_text("[project\n", encoding="utf-8")
+    assert cache_module.compute_file_signatures(tmp_path)["__archetype_version__"] is None
+
+
+@pytest.mark.parametrize("version", [None, "", "  ", KeyError("Version"), TypeError()])
+def test_cache_rejects_unusable_installed_version(
+    tmp_path: Path, installed_analyzer, version
+) -> None:
+    if isinstance(version, Exception):
+        type(installed_analyzer).version = PropertyMock(side_effect=version)
+    else:
+        installed_analyzer.version = version
+
+    signatures = cache_module.compute_file_signatures(tmp_path)
+    assert signatures["__archetype_version__"] is None
+    assert not cache_module.is_cache_valid(signatures, signatures.copy())
+
+
+def test_cache_rejects_different_graph_format(
+    tmp_path: Path, monkeypatch, versioned_signatures
+) -> None:
+    monkeypatch.setattr(cache_module, "GRAPH_FORMAT_VERSION", cache_module.GRAPH_FORMAT_VERSION + 1)
+    current = cache_module.compute_file_signatures(tmp_path)
+
+    assert not cache_module.is_cache_valid(versioned_signatures, current)
 
 
 def test_load_project_uses_cached_graph_when_files_unchanged(
