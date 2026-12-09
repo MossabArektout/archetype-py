@@ -67,11 +67,11 @@ If your pytest configuration sets `testpaths`, add the `architecture.py` files t
 With the GitHub Action, add one step per project and set `path`:
 
 ```yaml
-- uses: MossabArektout/archetype-py@v0.6.0
+- uses: MossabArektout/archetype-py@v0.7.0
   with:
     path: services/orders
 
-- uses: MossabArektout/archetype-py@v0.6.0
+- uses: MossabArektout/archetype-py@v0.7.0
   with:
     path: services/billing
     checkout: false

@@ -32,7 +32,7 @@ Check that it works:
 
 ```console
 $ archetype --version
-archetype, version 0.6.0
+archetype, version 0.7.0
 ```
 
 ## Why install it in the project

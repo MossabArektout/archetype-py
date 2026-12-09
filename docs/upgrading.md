@@ -8,7 +8,7 @@ archetype is in beta (0.x), so a minor release can change behavior. This page li
 2. Upgrade, then run `archetype check .` locally.
 3. If you use a [baseline](concepts.md#baselines) and old violations show up as new, the way a violation is located or worded has changed. Regenerate the baseline with `--write-baseline`, and review the diff before committing it.
 
-## Next release (unreleased)
+## 0.7.0
 
 - **Imports under `if TYPE_CHECKING:` are no longer checked.** They never run, so they no longer cause layer violations or import cycles. Violations that came only from type hints disappear. To keep checking them, set [`include_type_checking_imports = true`](configuration.md#include_type_checking_imports).
 - **One violation per import statement.** Rules that flag a direct import report every line that imports the target, not only the first. Baselines keep suppressing the violations they recorded, and the extra lines show up as new violations. Review them, then regenerate the baseline if they're expected.
@@ -17,6 +17,9 @@ archetype is in beta (0.x), so a minor release can change behavior. This page li
 - **pytest applies `exclude` and `cache` from your configuration**, like `archetype check`. Rules that failed only under pytest because of excluded code now pass.
 - **pytest checks each `architecture.py` against its own project.** Before, when one pytest run collected several `architecture.py` files, every rule ran against the project collected last. In a monorepo, results under pytest can change, and are now correct.
 - **Custom checks have an official contract.** Read the project with `current_project()`, and return a list of `Violation` objects or call `fail()`. Existing rules that use `assert` keep working: built-in rules now raise `ArchitectureViolation`, which subclasses `AssertionError`.
+
+- **`init.py` is an ordinary module.** Only `__init__.py` makes a package. A file named `init.py` used to be treated as its package's initializer.
+- **Minimum dependency versions are declared:** `networkx>=3.0`, `click>=8.1` and `rich>=13.0`. pip upgrades older versions of these libraries when you install archetype.
 
 New options that change nothing unless you use them: `indirect=True` on `are_ordered()` and `independent()`, and `allow_init_cycles=True` on `no_cycles()`.
 

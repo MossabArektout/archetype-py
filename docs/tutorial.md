@@ -377,7 +377,7 @@ jobs:
   archetype:
     runs-on: ubuntu-latest
     steps:
-      - uses: MossabArektout/archetype-py@v0.6.0
+      - uses: MossabArektout/archetype-py@v0.7.0
 ```
 
 Violations show up as annotations on the lines they point at, directly in the pull request. Other CI systems and pre-commit are covered in [CI and integrations](integrations.md).
