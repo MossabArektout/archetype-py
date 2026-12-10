@@ -134,7 +134,7 @@ Baselines, changed-files mode and dated escalation, so a large codebase can star
 
 The CLI, pytest, pre-commit and GitHub Actions, with annotations on the exact line.
 
-`uses: MossabArektout/archetype-py@v0.7.0`
+`uses: MossabArektout/archetype-py@v0.7.1`
 
 [CI and integrations](integrations.md){ .ax-more }
 

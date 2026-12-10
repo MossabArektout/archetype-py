@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1 - 2026-12-10
+
+### Fixed
+- The import graph cache now records the archetype version that built it,
+  and is rebuilt after an upgrade instead of reusing a graph made by an
+  older analyzer. (#129, #147, thanks @parrvchhibber54-source)
+
+### Changed
+- PyPI page: a terminal demo, a comparison with import-linter and Tach, and
+  search keywords.
+
 ## 0.7.0 - 2026-12-09
 
 ### Upgrading from 0.6.0

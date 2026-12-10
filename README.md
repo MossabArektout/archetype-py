@@ -199,7 +199,7 @@ Details in [Adopting archetype](docs/adopting.md).
 **GitHub Actions**, in one step (checkout and Python setup included):
 
 ```yaml
-- uses: MossabArektout/archetype-py@v0.7.0
+- uses: MossabArektout/archetype-py@v0.7.1
 ```
 
 Violations show up as inline annotations on the pull request. If a `CODEOWNERS` file exists, each violation is tagged with the team that owns the file.
@@ -209,7 +209,7 @@ Violations show up as inline annotations on the pull request. If a `CODEOWNERS` 
 ```yaml
 repos:
   - repo: https://github.com/MossabArektout/archetype-py
-    rev: v0.7.0
+    rev: v0.7.1
     hooks:
       - id: archetype
 ```

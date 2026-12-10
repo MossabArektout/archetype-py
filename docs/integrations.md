@@ -26,7 +26,7 @@ jobs:
   archetype:
     runs-on: ubuntu-latest
     steps:
-      - uses: MossabArektout/archetype-py@v0.7.0
+      - uses: MossabArektout/archetype-py@v0.7.1
 ```
 
 Inputs (all optional):
@@ -42,7 +42,7 @@ Inputs (all optional):
 | `fetch-depth` | `0` | Git history depth; keep full history if you use `--changed-from` or `@since`. |
 
 ```yaml
-- uses: MossabArektout/archetype-py@v0.7.0
+- uses: MossabArektout/archetype-py@v0.7.1
   with:
     path: backend/
     args: --format json
@@ -190,7 +190,7 @@ Archetype ships a [`.pre-commit-hooks.yaml`](https://github.com/MossabArektout/a
 ```yaml
 repos:
   - repo: https://github.com/MossabArektout/archetype-py
-    rev: v0.7.0 # use the latest tag
+    rev: v0.7.1 # use the latest tag
     hooks:
       - id: archetype
 ```
