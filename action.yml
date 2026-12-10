@@ -2,9 +2,13 @@ name: "Archetype Architecture Check"
 description: "Enforce architectural rules as code: catch forbidden imports, layer leaks, cycles, and boundary violations in CI."
 author: "Mossab Arektout"
 
+# GitHub Marketplace only allows a Feather icon name and a fixed color here,
+# not a custom image. "navigation-2" (an upward arrowhead) is the closest
+# shape to the archetype "A" mark, and "gray-dark" matches the site's dark
+# ink header with the white logo on it.
 branding:
-  icon: "shield"
-  color: "blue"
+  icon: "navigation-2"
+  color: "gray-dark"
 
 inputs:
   path:
