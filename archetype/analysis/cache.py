@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pickle
+import tomllib
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Iterable
 
@@ -14,6 +16,40 @@ from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_
 # older version are rebuilt instead of reused.
 GRAPH_FORMAT_VERSION = 2
 _GRAPH_FORMAT_KEY = "__archetype_graph_format__"
+_ANALYZER_VERSION_KEY = "__archetype_version__"
+_DISTRIBUTION_NAME = "archetype-py"
+
+_Signatures = dict[str, float | str | None]
+
+
+def _analyzer_version() -> str | None:
+    module_path = Path(__file__).resolve()
+    pyproject = module_path.parents[2] / "pyproject.toml"
+    # Editable and source imports can shadow an installed distribution.
+    try:
+        with pyproject.open("rb") as stream:
+            project = tomllib.load(stream).get("project")
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return None
+    else:
+        if isinstance(project, dict) and project.get("name") == _DISTRIBUTION_NAME:
+            return _version_string(project.get("version"))
+
+    try:
+        installed = distribution(_DISTRIBUTION_NAME)
+        installed_path = installed.locate_file("archetype/analysis/cache.py")
+        if Path(str(installed_path)).resolve() == module_path:
+            return _version_string(installed.version)
+    except (PackageNotFoundError, KeyError, OSError, TypeError, ValueError):
+        # Missing or unreadable metadata can fail before a version is returned.
+        pass
+    return None
+
+
+def _version_string(value: object) -> str | None:
+    return (value.strip() or None) if isinstance(value, str) else None
 
 
 def get_cache_path(project_root: Path) -> Path:
@@ -25,9 +61,9 @@ def compute_file_signatures(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
-) -> dict[str, float]:
-    """Compute mtime signatures for Python files under project_root."""
-    signatures: dict[str, float] = {}
+) -> _Signatures:
+    """Compute file mtime and cache compatibility signatures."""
+    signatures: _Signatures = {}
     root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
 
@@ -43,13 +79,14 @@ def compute_file_signatures(
     for excluded in normalized_excludes:
         signatures[f"__archetype_exclude__:{excluded}"] = -1.0
     signatures[_GRAPH_FORMAT_KEY] = float(GRAPH_FORMAT_VERSION)
+    signatures[_ANALYZER_VERSION_KEY] = _analyzer_version()
 
     return signatures
 
 
 def load_cached_graph(
     project_root: Path,
-) -> tuple[nx.DiGraph | None, dict[str, float] | None]:
+) -> tuple[nx.DiGraph | None, _Signatures | None]:
     """Load a cached graph and signatures if available and validly readable."""
     cache_path = get_cache_path(project_root)
     if not cache_path.exists():
@@ -68,11 +105,11 @@ def load_cached_graph(
 
 
 def is_cache_valid(
-    cached_signatures: dict[str, float] | None,
-    current_signatures: dict[str, float],
+    cached_signatures: _Signatures | None,
+    current_signatures: _Signatures,
 ) -> bool:
-    """Return whether cached file signatures exactly match current signatures."""
-    if cached_signatures is None:
+    """Return whether signatures match with a known analyzer version."""
+    if cached_signatures is None or current_signatures.get(_ANALYZER_VERSION_KEY) is None:
         return False
     return cached_signatures == current_signatures
 
@@ -80,7 +117,7 @@ def is_cache_valid(
 def save_cached_graph(
     project_root: Path,
     graph: nx.DiGraph,
-    signatures: dict[str, float],
+    signatures: _Signatures,
 ) -> None:
     """Persist graph/signatures cache, ignoring any write failures."""
     cache_path = get_cache_path(project_root)
