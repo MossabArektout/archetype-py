@@ -1,3 +1,9 @@
+---
+seo_title: 'Architecture Tests for a Python Monorepo | archetype'
+description: >-
+  Check several Python projects in one repository, each with its own architecture.py and its own rules, from the CLI, pytest or CI.
+---
+
 # Set up a monorepo
 
 In a repository with several Python projects, give each project its own `architecture.py`, next to its own code. Each file then describes one project, and each team owns its rules.

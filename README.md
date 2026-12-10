@@ -9,6 +9,10 @@
 
 **Architecture tests for Python.** Write rules like "the API layer must not import the database" in plain Python, and fail CI the moment someone breaks one.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MossabArektout/archetype-py/main/assets/demo-check.svg" alt="Terminal output of archetype check: two rules fail, each pointing at the file and line of the forbidden import, and the command exits 1" width="720">
+</p>
+
 Archetype builds a static import graph of your project (your code is never imported or run), checks it against the rules in `architecture.py`, and points at the exact file and line of every violation.
 
 **Documentation: [archetype-py.com](https://archetype-py.com/)**
@@ -108,6 +112,22 @@ The inferred rules pass on today's code, so the first run is green and every lat
 | Naming conventions | `classes_in("myapp.services").all_match(r"[A-Z]\w*Service")` |
 
 `imports` comes from `archetype`; the rest come from `archetype.rules`. Every check, the pattern syntax, and worked examples are in **[Writing rules](docs/rules.md)**.
+
+## How It Compares
+
+| | archetype-py | [import-linter](https://github.com/seddonym/import-linter) | [Tach](https://github.com/tach-org/tach) |
+|---|---|---|---|
+| Rules are written in | Python functions | INI / TOML contracts | TOML |
+| Forbidden imports, layers, independent packages | ✅ | ✅ | ✅ |
+| Custom checks | ✅ Plain functions next to the rules | Custom contract types | — |
+| Naming conventions, deprecated modules with a sunset date | ✅ | — | — |
+| Generate rules from your current code | ✅ `init --infer` | — | ✅ `tach sync` |
+| Gradual adoption: baselines, changed-files mode, `@since` / `@escalate` | ✅ | Per-contract ignore list | — |
+| SARIF output and inline PR annotations | ✅ | — | — |
+| Checks third-party packages | — | ✅ | ✅ `check-external` |
+| Strongest at | Readable rules, gradual rollout, CI reporting | Mature contracts, track record since 2019 | Speed on very large codebases (Rust engine) |
+
+Already using one of them? See [Coming from import-linter](docs/migrating-from-import-linter.md) and [Coming from Tach](docs/migrating-from-tach.md) for rule-by-rule translations. The tools can run side by side while you switch over.
 
 ## A Fuller Example
 
@@ -227,6 +247,8 @@ New to open source? Start with an issue labeled
 Questions are welcome on any issue.
 
 See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the development setup.
+
+If archetype caught a bad import before it merged, a ⭐ on [GitHub](https://github.com/MossabArektout/archetype-py) helps other teams find it.
 
 ## License
 

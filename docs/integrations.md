@@ -1,3 +1,9 @@
+---
+seo_title: 'Python Architecture Checks in CI, pre-commit and pytest'
+description: >-
+  Run archetype architecture checks in GitHub Actions, GitLab CI, Azure Pipelines, Jenkins, CircleCI, pre-commit hooks and pytest.
+---
+
 # CI and integrations
 
 Running Archetype in CI, in Git hooks, and in pytest.

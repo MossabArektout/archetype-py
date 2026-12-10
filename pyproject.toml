@@ -6,6 +6,20 @@ build-backend = "hatchling.build"
 name = "archetype-py"
 version = "0.7.0"
 description = "Enforce architectural rules as code. Catch structural violations before they merge."
+keywords = [
+  "architecture",
+  "architecture-testing",
+  "architecture-tests",
+  "archunit",
+  "import-linter",
+  "imports",
+  "dependencies",
+  "layers",
+  "static-analysis",
+  "linter",
+  "pytest",
+  "ci",
+]
 readme = { file = "PYPI.md", content-type = "text/markdown" }
 license = { text = "MIT" }
 authors = [

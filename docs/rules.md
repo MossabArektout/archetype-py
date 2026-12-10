@@ -1,3 +1,9 @@
+---
+seo_title: 'Writing Architecture Rules in Python | archetype'
+description: >-
+  Every architecture check in archetype: forbidden imports, layers, independent packages, import cycles, public APIs, naming rules and deprecations.
+---
+
 # Writing rules
 
 Rules live in `architecture.py` at your project root. A rule is a plain Python function registered with `@rule("name")`; inside it, you call one or more checks. A rule passes when its checks find nothing, and fails with every violation they found.

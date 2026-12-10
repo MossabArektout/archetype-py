@@ -1,3 +1,9 @@
+---
+seo_title: 'Hexagonal, Clean and Layered Architecture Rules for Python'
+description: >-
+  Ready-made architecture tests for layered, hexagonal, clean and modular monolith Python projects, plus Django, FastAPI and Flask apps.
+---
+
 # Architecture patterns
 
 Ready-to-use rule sets for common architecture styles. Pick the one closest to your project, copy it into `architecture.py`, and rename `myapp` to your package.

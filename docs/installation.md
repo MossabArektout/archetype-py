@@ -1,3 +1,9 @@
+---
+seo_title: 'Install archetype-py | Architecture Testing for Python'
+description: >-
+  Install archetype-py from PyPI with pip, uv or Poetry. Needs Python 3.11 or newer, and checks your code without importing or running it.
+---
+
 # Installation
 
 Archetype needs Python 3.11 or newer. It's published on PyPI as `archetype-py`, and installs a command called `archetype`.

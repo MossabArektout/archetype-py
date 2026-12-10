@@ -1,3 +1,9 @@
+---
+seo_title: 'Python API: Run Architecture Checks from Code | archetype'
+description: >-
+  Run archetype from your own Python code with archetype.run(), get results back as objects, and check several projects in one program.
+---
+
 # Python API
 
 Archetype can run from your own Python code, not only from `archetype check` or pytest. You get the results back as Python objects, can check several projects in one program, and can write your own checks against the import graph.

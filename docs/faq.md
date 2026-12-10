@@ -1,3 +1,9 @@
+---
+seo_title: 'FAQ: ArchUnit for Python, import-linter and more | archetype'
+description: >-
+  Answers about archetype, the architecture testing tool for Python: how it compares to ArchUnit and import-linter, speed, monorepos and troubleshooting.
+---
+
 # FAQ and troubleshooting
 
 ## Frequently asked questions
@@ -17,6 +23,12 @@ Imports inside functions are checked, because they run when the function is call
 ### Which Python versions are supported?
 
 Archetype runs on Python 3.11 and newer. It's tested on Linux and Windows. It's pure Python and should work on macOS too, but macOS isn't part of the test matrix; please [report](https://github.com/MossabArektout/archetype-py/issues) any problem you hit there. It parses your code with the Python it runs on, so run it with a Python version at least as new as the syntax your code uses.
+
+### Is there an ArchUnit for Python?
+
+Yes, that's what archetype is for. [ArchUnit](https://www.archunit.org/) lets Java teams write architecture rules as unit tests. Archetype does the same for Python: rules like "the API layer must not import the database" are plain Python functions in `architecture.py`, and they run from the command line, in CI, and as tests in your [pytest suite](integrations.md#pytest).
+
+The main difference is how the code is read. ArchUnit inspects compiled bytecode. Archetype parses your source files without importing or running them, and builds a static import graph. See [How archetype works](concepts.md).
 
 ### How is it different from a linter?
 

@@ -1,3 +1,9 @@
+---
+seo_title: 'How archetype Builds and Checks a Python Import Graph'
+description: >-
+  How archetype parses your Python code without running it, builds a static import graph, checks it against your rules and reports each violation.
+---
+
 # How archetype works
 
 This page explains what happens when you run `archetype check`, so you know what the results mean and why a rule passes or fails.

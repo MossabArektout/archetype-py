@@ -1,3 +1,9 @@
+---
+seo_title: 'Configure archetype in pyproject.toml or archetype.toml'
+description: >-
+  Set defaults for archetype check, the pytest plugin and archetype.run() in archetype.toml or a [tool.archetype] table in pyproject.toml.
+---
+
 # Configuration
 
 Archetype works without any configuration. To set defaults for `archetype check`, `archetype.run()` and the pytest plugin, add an `archetype.toml` file at the project root, or a `[tool.archetype]` table in `pyproject.toml`.

@@ -1,3 +1,9 @@
+---
+seo_title: 'archetype CLI Reference: Commands, Flags and Exit Codes'
+description: >-
+  Every archetype command and flag: check, init, graph, doctor, baselines, report formats, diagnostics and exit codes.
+---
+
 # CLI reference
 
 Every command and flag of the `archetype` command line tool. For settings you can store in a file, see [Configuration](configuration.md).

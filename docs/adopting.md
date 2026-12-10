@@ -1,3 +1,9 @@
+---
+seo_title: 'Add Architecture Tests to a Legacy Python Codebase | archetype'
+description: >-
+  Turn on architecture rules in a large Python codebase without fixing everything first: start green with baselines, check changed files, tighten over time.
+---
+
 # Adopting archetype in an existing codebase
 
 A large codebase almost never passes a new architecture rule on day one. You don't have to fix everything before turning archetype on. This guide shows a rollout that starts green and gets stricter over time.

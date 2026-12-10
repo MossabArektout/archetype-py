@@ -1,3 +1,9 @@
+---
+seo_title: 'Tutorial: Enforce a Layered Architecture in Python | archetype'
+description: >-
+  Build a complete set of architecture rules for a sample Python project, from the first forbidden import to layers, cycles and a CI check.
+---
+
 # Tutorial
 
 In this tutorial you'll add architecture rules to a small online shop, step by step: from a first rule, through layers and cycles, to running the rules in pytest and CI. Every output on this page comes from running the commands on the project shown.

@@ -1,3 +1,9 @@
+---
+seo_title: 'Python Architecture Rule Recipes: Layers, Cycles, Internals'
+description: >-
+  Copy-paste architecture rules for Python: keep layers in order, ban import cycles, protect internal modules, and keep feature packages independent.
+---
+
 # Rule recipes
 
 Copy-paste rules for the architecture checks teams reach for first. Each one

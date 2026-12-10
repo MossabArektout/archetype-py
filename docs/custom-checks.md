@@ -1,3 +1,9 @@
+---
+seo_title: 'Custom Architecture Checks on the Python Import Graph'
+description: >-
+  Write your own architecture checks in plain Python against the import graph, and run them everywhere built-in archetype rules run.
+---
+
 # Writing custom checks
 
 When no built-in check fits, write your own. A custom check is a normal `@rule` function that reads the project through `current_project()` and returns what it finds. It works everywhere built-in rules work: `archetype check`, pytest, `archetype.run()`, baselines, `@warn`, `@since`, `@escalate`, groups and `archetype.toml` policies.

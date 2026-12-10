@@ -1,5 +1,15 @@
 {% extends "base.html" %}
 
+{#- Pages can set `seo_title` in front matter for the browser tab and search
+    results, without changing the short title used in the nav and footer. -#}
+{% block htmltitle %}
+  {% if page and page.meta and page.meta.seo_title %}
+    <title>{{ page.meta.seo_title }}</title>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
 {% block extrahead %}
   {{ super() }}
   {% if page and page.is_homepage %}

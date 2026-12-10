@@ -1,3 +1,9 @@
+---
+seo_title: 'Tach Alternative: Migrating to archetype'
+description: >-
+  Translate Tach module boundaries from tach.toml into archetype rules written in Python, and see where the two tools differ.
+---
+
 # Coming from Tach
 
 [Tach](https://github.com/tach-org/tach) declares modules and their allowed dependencies in `tach.toml`, and checks them with a fast engine written in Rust. archetype declares rules as Python functions in `architecture.py`. This page translates Tach's configuration, and says where the two tools differ.

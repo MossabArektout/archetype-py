@@ -1,3 +1,9 @@
+---
+seo_title: 'import-linter Alternative: Migrating to archetype'
+description: >-
+  Translate import-linter contracts into archetype rules one by one, and see an honest comparison of where the two Python tools differ.
+---
+
 # Coming from import-linter
 
 [import-linter](https://github.com/seddonym/import-linter) and archetype solve the same problem: they check imports in a Python codebase against rules you declare. import-linter declares contracts in INI or TOML; archetype declares rules as Python functions. This page translates each contract type, and says where the two tools differ.

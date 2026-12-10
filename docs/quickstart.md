@@ -1,3 +1,9 @@
+---
+seo_title: 'Quick Start: Your First Python Architecture Test | archetype'
+description: >-
+  Write your first architecture rule in two minutes: forbid the API layer from importing the database, run archetype check, and read the violation.
+---
+
 # Quick start
 
 This page takes about two minutes. You'll write one rule, run it, and see what a violation looks like.

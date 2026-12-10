@@ -1,8 +1,10 @@
 site_name: archetype
 site_url: https://archetype-py.com/
+# No straight double quotes here: Material puts this in a meta attribute
+# without escaping it.
 site_description: >-
-  Architecture tests for Python. Write rules like "the API layer must not
-  import the database" in plain Python, and fail CI when someone breaks one.
+  Architecture tests for Python, like ArchUnit for Java. Write rules such as
+  the API layer must not import the database, and fail CI when one breaks.
 repo_url: https://github.com/MossabArektout/archetype-py
 repo_name: MossabArektout/archetype-py
 edit_uri: edit/main/docs/

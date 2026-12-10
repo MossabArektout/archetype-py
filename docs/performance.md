@@ -1,3 +1,9 @@
+---
+seo_title: 'Performance and Benchmarks | archetype'
+description: >-
+  How fast archetype checks Python architecture rules: benchmarks, what makes it fast, and how to run the benchmarks yourself.
+---
+
 # Performance
 
 archetype parses source files without importing them, builds the import graph once, and caches it. Rules only read the graph, so most of the time goes into building it.

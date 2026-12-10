@@ -1,4 +1,7 @@
 ---
+seo_title: 'archetype-py: Architecture Tests for Python, like ArchUnit'
+description: >-
+  Enforce architecture rules in Python, like ArchUnit does for Java. Forbid imports between layers, catch import cycles, and fail CI with the exact file and line.
 title: Architecture tests for Python
 hide:
   - navigation
@@ -13,7 +16,7 @@ hide:
 
 <p class="ax-hero__lead">
 Write rules like "the API layer must not import the database" in plain Python,
-and fail CI the moment someone breaks one.
+and fail CI the moment someone breaks one. Think ArchUnit, for Python.
 </p>
 
 <div class="ax-hero__actions" markdown>
@@ -236,3 +239,5 @@ Archetype reads your source files without importing or running them.
 [**Adopting archetype**<br>Turn it on in a large codebase without fixing everything first.](adopting.md)
 
 </div>
+
+If archetype caught a bad import before it merged, a ⭐ on [GitHub](https://github.com/MossabArektout/archetype-py) helps other teams find it.
