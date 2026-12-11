@@ -50,6 +50,8 @@ Archetype resolves imports the way Python does:
 | `from ..services import orders` | `shop.services.orders` |
 | `from shop.db import *` | `shop.db` |
 
+The graph records the imports as written: `import shop.db.session` is one edge to `shop.db.session`, and none to `shop.db`. Importing that submodule still runs `shop/db/__init__.py`, so the dependency checks, `must_not_depend_on()` and the `indirect=True` chains of `are_ordered()` and `independent()`, also follow the `__init__.py` of every package above an imported submodule. A module does not inherit its own package's initializer: what `shop/api/__init__.py` imports is not a dependency of `shop.api.routes`.
+
 ### Import kinds
 
 Archetype records how each import runs:
