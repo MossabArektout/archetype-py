@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Hidden folders (any name starting with a dot, such as `.github`,
+  `.semgrep` or `.claude`) are skipped when looking for modules. Scripts in
+  them were counted as a second top-level package, which stopped
+  `archetype init --infer` from finding the layers inside the real one.
+- `no_cycles()` on a graph with more than 1000 cycles reports one short
+  cycle for each group of modules that import each other, with the modules
+  that tie the group together, instead of the first 1000 chains, which
+  mostly started at the same import.
+- Cycles are shown as paths (`a → b → a`) in text output. The stored
+  message is unchanged, so baselines still match.
+- A file that fails to parse now says which Python read it, and to run
+  archetype with a newer Python when the file uses newer syntax such as
+  `def f[T]()`.
+
+### Changed
+- `archetype init --infer` says when a cycle closes only through imports
+  inside functions, and prefers a loop of module-level imports as the
+  example.
+
 ## 0.7.1 - 2026-12-10
 
 ### Fixed

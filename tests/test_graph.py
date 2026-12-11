@@ -120,6 +120,41 @@ def test_build_import_graph_reports_invalid_python_source(tmp_path: Path) -> Non
     assert f"failed to parse {invalid_file}" in message
     assert "invalid syntax" in message
     assert "line 1" in message
+    # Syntax from a newer Python is the usual cause, so the error says which
+    # Python read the file and what to do about it.
+    assert "archetype reads code with the Python it runs on" in message
+    assert "run archetype with that Python version" in message
+
+
+def test_build_import_graph_skips_hidden_directories(tmp_path: Path) -> None:
+    package = tmp_path / "myapp"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "core.py").write_text("", encoding="utf-8")
+    # Tool folders such as .semgrep or .github/scripts hold scripts, not
+    # modules: a name starting with a dot cannot be imported.
+    for hidden in (".semgrep/rules", ".github/scripts", "myapp/.cache"):
+        folder = tmp_path / hidden
+        folder.mkdir(parents=True)
+        (folder / "__init__.py").write_text("", encoding="utf-8")
+        (folder / "check.py").write_text("import myapp.core\n", encoding="utf-8")
+
+    graph = build_import_graph(tmp_path)
+
+    assert set(graph.nodes) == {"myapp", "myapp.core"}
+
+
+def test_build_import_graph_analyzes_a_project_inside_a_hidden_directory(tmp_path: Path) -> None:
+    project = tmp_path / ".local" / "project"
+    package = project / "myapp"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "api.py").write_text("from myapp import db\n", encoding="utf-8")
+    (package / "db.py").write_text("", encoding="utf-8")
+
+    graph = build_import_graph(project)
+
+    assert graph.has_edge("myapp.api", "myapp.db")
 
 
 def test_build_import_graph_reports_invalid_file_encoding(tmp_path: Path) -> None:

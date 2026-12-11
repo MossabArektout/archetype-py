@@ -30,7 +30,12 @@ from pathlib import Path
 
 import networkx as nx
 
-from archetype.analysis.imports import build_import_graph, without_type_checking_imports
+from archetype.analysis.imports import (
+    IMPORT_KIND_LAZY,
+    IMPORT_KIND_RUNTIME,
+    build_import_graph,
+    without_type_checking_imports,
+)
 from archetype.analysis.models import RuleResult, Violation
 from archetype.analysis.path_filters import normalize_exclude_patterns
 from archetype.config import load_check_config
@@ -133,6 +138,9 @@ class Inference:
     independent: list[str] = field(default_factory=list)
     protected: list[tuple[str, str, bool]] = field(default_factory=list)
     cycles: list[list[str]] = field(default_factory=list)
+    # How many of those cycles close only through imports inside functions:
+    # without those lazy imports the modules would not form a loop.
+    lazy_only_cycles: int = 0
     tangled: list[list[str]] = field(default_factory=list)
     leaks: list[ComponentEdge] = field(default_factory=list)
     rules: list[InferredRule] = field(default_factory=list)
@@ -524,7 +532,26 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
         key=lambda members: (-len(members), members),
     )
     for members in cycle_sets:
-        cycle = nx.find_cycle(scoped_graph.subgraph(members), source=members[0])
+        group = scoped_graph.subgraph(members)
+        # Prefer an example made of module-level imports: it is the loop that
+        # matters. When there is none, the loop only closes through imports
+        # inside functions, usually placed there on purpose to break it.
+        eager = group.edge_subgraph(
+            edge
+            for edge in group.edges
+            if group.edges[edge].get("kind", IMPORT_KIND_RUNTIME) != IMPORT_KIND_LAZY
+        )
+        eager_loops = [
+            sorted(component)
+            for component in nx.strongly_connected_components(eager)
+            if len(component) > 1
+        ]
+        if eager_loops:
+            loop_members = min(eager_loops, key=lambda loop: (-len(loop), loop))
+            cycle = nx.find_cycle(eager.subgraph(loop_members), source=loop_members[0])
+        else:
+            inference.lazy_only_cycles += 1
+            cycle = nx.find_cycle(group, source=members[0])
         inference.cycles.append([edge[0] for edge in cycle] + [cycle[0][0]])
     for module_name in sorted(scoped_set):
         if scoped_graph.has_edge(module_name, module_name):
@@ -670,6 +697,18 @@ def _build_rules(
         comment = [f"Modules import each other in a loop in {places} today, for example:"]
         for cycle in inference.cycles[:_MAX_EVIDENCE_LINES]:
             comment.append("  " + " -> ".join(_short(module_name, scope) for module_name in cycle))
+        if inference.lazy_only_cycles:
+            lazy = inference.lazy_only_cycles
+            if count == 1:
+                which = "This loop closes"
+            elif lazy == count:
+                which = "All of them close"
+            else:
+                which = f"{lazy} of them close"
+            comment.append(f"{which} only through imports inside functions. Those run")
+            comment.append(
+                "only when the function is called, often on purpose to avoid an import error."
+            )
         comment.append("Reported as a warning until the loops are broken; then remove @warn.")
     else:
         comment = ["There are no import cycles today. Keep it that way."]

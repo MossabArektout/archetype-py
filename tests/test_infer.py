@@ -586,8 +586,54 @@ def test_no_cycles_stops_enumerating_on_a_heavily_tangled_graph(tmp_path: Path) 
     elapsed = time.perf_counter() - started
 
     assert elapsed < 10
-    assert len(excinfo.value.violations) == MAX_REPORTED_CYCLES
-    assert "Stopped after" in excinfo.value.violation_context[0]
+    # One group of ten modules: one short cycle for it, not a thousand chains
+    # that all start at the same import.
+    violations = excinfo.value.violations
+    assert len(violations) == 1
+    assert violations[0].message.count(" imports ") == 2
+    assert f"More than {MAX_REPORTED_CYCLES} cycles" in excinfo.value.violation_context[0]
+    assert "10 modules import each other" in excinfo.value.violation_context[1]
+
+
+def test_no_cycles_reports_each_tangled_group_once(tmp_path: Path) -> None:
+    files: dict[str, str] = {}
+    for package, size in (("big", 9), ("small", 8)):
+        names = [f"m{index}" for index in range(size)]
+        for name in names:
+            files[f"{package}/{name}.py"] = "".join(
+                f"from {package} import {other}\n" for other in names if other != name
+            )
+    load_project(_project(tmp_path, files), no_cache=True)
+
+    with pytest.raises(AssertionError) as excinfo:
+        no_cycles()
+
+    violations = excinfo.value.violations
+    assert [violation.module.split(".")[0] for violation in violations] == ["big", "small"]
+    assert "in 2 group(s) of modules" in str(excinfo.value)
+
+
+# --- cycles that close only through imports inside functions ------------------
+
+
+def test_infer_says_when_a_cycle_closes_only_through_a_lazy_import(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        {
+            "shop/orders.py": "from shop import shipping\n",
+            "shop/shipping.py": "def weight():\n    from shop import orders\n",
+            "shop/billing.py": "from shop import ledger\n",
+            "shop/ledger.py": "from shop import billing\n",
+        },
+    )
+
+    inference = infer_architecture(build_import_graph(project), project)
+
+    assert len(inference.cycles) == 2
+    assert inference.lazy_only_cycles == 1
+    rule = next(rule for rule in inference.rules if rule.name == "no-import-cycles")
+    text = "\n".join(rule.comment)
+    assert "1 of them close only through imports inside functions" in text
 
 
 def test_build_import_graph_used_for_inference_matches_check(tmp_path: Path) -> None:

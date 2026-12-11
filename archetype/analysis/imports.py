@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Iterable
@@ -25,6 +26,30 @@ _IGNORED_DIRS = {
     ".tox",
     "node_modules",
 }
+
+
+def _is_ignored_dir(name: str) -> bool:
+    """Return whether a directory is skipped while looking for modules.
+
+    Besides the fixed list, every hidden directory (``.github``, ``.semgrep``,
+    ``.claude`` ...) is skipped: a name starting with a dot cannot be imported,
+    so the files inside are scripts or tool config, not modules of the project.
+    """
+    return name in _IGNORED_DIRS or name.startswith(".")
+
+
+def _in_ignored_dir(path: Path, root: Path) -> bool:
+    """Return whether any directory of path below root is ignored.
+
+    Only the parts below root count, so a project that itself lives under a
+    hidden directory (``~/.local/src/app``) is still analyzed.
+    """
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        parts = path.parts
+    directories = parts[:-1] if path.suffix == ".py" else parts
+    return any(_is_ignored_dir(part) for part in directories)
 
 
 IMPORT_KIND_RUNTIME = "runtime"
@@ -183,8 +208,12 @@ def _parse_python_file(file_path: Path) -> ast.AST:
     try:
         return ast.parse(source, filename=str(file_path))
     except SyntaxError as exc:
+        running = f"{sys.version_info.major}.{sys.version_info.minor}"
         raise ImportGraphBuildError(
-            f"failed to parse {file_path}: {_syntax_error_reason(exc)}"
+            f"failed to parse {file_path}: {_syntax_error_reason(exc)}. "
+            f"archetype reads code with the Python it runs on ({running}). "
+            "If this file is valid in a newer Python, for example generic "
+            "syntax like def f[T](), run archetype with that Python version."
         ) from exc
 
 
@@ -225,7 +254,7 @@ def _has_python_files(
     if not path.is_dir():
         return False
     for root, dirs, files in os.walk(path):
-        dirs[:] = [directory for directory in dirs if directory not in _IGNORED_DIRS]
+        dirs[:] = [directory for directory in dirs if not _is_ignored_dir(directory)]
         if normalized_excludes and is_path_excluded(
             Path(root), project_root, normalized_excludes
         ):
@@ -242,7 +271,7 @@ def _has_python_files(
 
 def _has_top_level_python_package(project_root: Path) -> bool:
     for child in project_root.iterdir():
-        if not child.is_dir() or child.name in _IGNORED_DIRS:
+        if not child.is_dir() or _is_ignored_dir(child.name):
             continue
         if (child / "__init__.py").is_file():
             return True
@@ -284,7 +313,7 @@ def discover_package_roots(
             continue
         if path == top_level_src:
             continue
-        if any(part in _IGNORED_DIRS for part in path.parts):
+        if _in_ignored_dir(path, resolved_root):
             continue
         if is_path_excluded(path, resolved_root, normalized_excludes):
             continue
@@ -335,7 +364,7 @@ def build_import_graph(
 
     for package_root in package_roots:
         for file_path in sorted(package_root.rglob("*.py")):
-            if any(part in _IGNORED_DIRS for part in file_path.parts):
+            if _in_ignored_dir(file_path, package_root):
                 continue
             if is_path_excluded(file_path, root, normalized_excludes):
                 continue

@@ -81,10 +81,10 @@ def no_cycles(module_pattern: str | None = None, *, allow_init_cycles: bool = Fa
     if allow_init_cycles:
         cycles = (cycle for cycle in cycles if not _is_init_cycle(cycle))
     raw_cycles = list(islice(cycles, MAX_REPORTED_CYCLES + 1))
-    truncated = len(raw_cycles) > MAX_REPORTED_CYCLES
-    raw_cycles = raw_cycles[:MAX_REPORTED_CYCLES]
     if not raw_cycles:
         return
+    if len(raw_cycles) > MAX_REPORTED_CYCLES:
+        _raise_for_tangles(graph, target_graph, allow_init_cycles=allow_init_cycles)
 
     seen: set[tuple[str, ...]] = set()
     violations: list[Violation] = []
@@ -94,40 +94,87 @@ def no_cycles(module_pattern: str | None = None, *, allow_init_cycles: bool = Fa
         if normalized in seen:
             continue
         seen.add(normalized)
+        violations.append(_cycle_violation(graph, list(normalized)))
 
-        chain_nodes = list(normalized) + [normalized[0]]
-        chain = " imports ".join(chain_nodes)
-        violation_file, violation_line = query_module._edge_violation_location(
-            graph,
-            chain_nodes[0],
-            chain_nodes[1],
-        )
-        violations.append(
-            Violation(
-                module=normalized[0],
-                file=violation_file,
-                line=violation_line,
-                message=chain,
-                edge_files=query_module._path_edge_files(graph, chain_nodes),
-                target=chain_nodes[1],
-            )
+    exc = ArchitectureViolation(f"Detected {len(violations)} circular import cycle(s).")
+    setattr(exc, "violations", violations)
+    raise exc
+
+
+def _cycle_violation(graph: nx.DiGraph, cycle: list[str]) -> Violation:
+    """One violation for a cycle, pointing at the import from its first module."""
+    chain_nodes = cycle + [cycle[0]]
+    violation_file, violation_line = query_module._edge_violation_location(
+        graph,
+        chain_nodes[0],
+        chain_nodes[1],
+    )
+    return Violation(
+        module=cycle[0],
+        file=violation_file,
+        line=violation_line,
+        message=" imports ".join(chain_nodes),
+        edge_files=query_module._path_edge_files(graph, chain_nodes),
+        target=chain_nodes[1],
+    )
+
+
+def _shortest_cycle_through(tangle: nx.DiGraph, hub: str) -> list[str]:
+    """The shortest cycle in tangle that passes through hub, starting at hub."""
+    best: list[str] | None = None
+    for successor in tangle.successors(hub):
+        if successor == hub:
+            return [hub]
+        try:
+            path = nx.shortest_path(tangle, source=successor, target=hub)
+        except nx.NetworkXNoPath:
+            continue
+        if best is None or len(path) < len(best):
+            best = path
+    assert best is not None, "every module of a strongly connected group is on a cycle"
+    return [hub] + best[:-1]
+
+
+def _raise_for_tangles(
+    graph: nx.DiGraph,
+    target_graph: nx.DiGraph,
+    *,
+    allow_init_cycles: bool,
+) -> None:
+    """Report a graph with too many cycles to list, one group at a time.
+
+    Listing the first cycles found would print hundreds of near-identical
+    chains through the same few modules. Instead, each group of modules that
+    import each other (a strongly connected component) is reported once: one
+    short cycle through its most connected module, plus the modules that tie
+    the group together, which are the ones worth untangling first.
+    """
+    tangles = [
+        target_graph.subgraph(component).copy()
+        for component in nx.strongly_connected_components(target_graph)
+        if len(component) > 1
+        and not (allow_init_cycles and len(component) == 2 and _is_init_cycle(sorted(component)))
+    ]
+    tangles.sort(key=lambda tangle: (-tangle.number_of_nodes(), min(tangle.nodes)))
+
+    violations: list[Violation] = []
+    context: list[str] = [
+        f"More than {MAX_REPORTED_CYCLES} cycles: showing one short cycle for each "
+        "group of modules that import each other, instead of listing them all."
+    ]
+    for tangle in tangles:
+        ranked = sorted(tangle.nodes, key=lambda node: (-tangle.degree(node), node))
+        violations.append(_cycle_violation(graph, _shortest_cycle_through(tangle, ranked[0])))
+        context.append(
+            f"{tangle.number_of_nodes()} modules import each other around {ranked[0]}. "
+            f"Most connected: {', '.join(ranked[:5])}. Breaking imports to and from "
+            "these usually removes most of the cycles."
         )
 
-    if truncated:
-        exc = ArchitectureViolation(
-            f"Detected more than {MAX_REPORTED_CYCLES} circular import cycles; "
-            f"showing the first {len(violations)}."
-        )
-        setattr(
-            exc,
-            "violation_context",
-            [
-                f"Stopped after {MAX_REPORTED_CYCLES} cycles: this graph has too many to "
-                "list. Breaking a few of the modules that appear most often usually "
-                "removes most of them."
-            ],
-        )
-    else:
-        exc = ArchitectureViolation(f"Detected {len(violations)} circular import cycle(s).")
+    exc = ArchitectureViolation(
+        f"Detected more than {MAX_REPORTED_CYCLES} circular import cycles "
+        f"in {len(tangles)} group(s) of modules."
+    )
+    setattr(exc, "violation_context", context)
     setattr(exc, "violations", violations)
     raise exc

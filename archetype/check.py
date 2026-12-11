@@ -806,6 +806,15 @@ def _echo_inference_summary(inference: Inference) -> None:
         rows.append(("Protected", ", ".join(protected)))
     if inference.cycles:
         places = "1 place" if len(inference.cycles) == 1 else f"{len(inference.cycles)} places"
+        lazy = inference.lazy_only_cycles
+        if lazy:
+            if len(inference.cycles) == 1:
+                which = ""
+            elif lazy == len(inference.cycles):
+                which = "all "
+            else:
+                which = f"{lazy} "
+            places += f", {which}only through imports inside functions"
         rows.append(("Cycles", f"found in {places} (added as a warning)"))
     else:
         rows.append(("Cycles", "none ✓"))

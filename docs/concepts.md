@@ -77,7 +77,7 @@ Archetype finds your packages in the common layouts:
 | Namespace packages | packages without `__init__.py` | the project root or `src/` |
 | Monorepo | several `*/src` folders | each `src/` folder |
 
-Folders like `.venv`, `venv`, `.tox`, `__pycache__` and `node_modules` are always skipped. To leave out other paths, such as generated code or migrations, use [exclusions](configuration.md#exclude).
+Hidden folders (any name starting with a dot, such as `.venv`, `.github` or `.tox`) and `venv`, `env`, `__pycache__` and `node_modules` are always skipped. To leave out other paths, such as generated code or migrations, use [exclusions](configuration.md#exclude).
 
 Run `archetype doctor .` to see the layout, package roots and module count archetype detected.
 

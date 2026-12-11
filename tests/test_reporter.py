@@ -18,6 +18,7 @@ from archetype.reporter import (
     format_results_json,
     format_results_sarif,
     print_results,
+    _violation_detail,
 )
 
 
@@ -477,7 +478,7 @@ def test_format_github_annotations_escapes_reserved_characters() -> None:
     assert "::rule:core,imports: invalid: one,two%25three%0Anext line" in annotations[0]
 
 
-def test_format_violation_names_the_imported_module_for_cycle_chains() -> None:
+def test_cycle_chains_are_shown_as_paths() -> None:
     violation = Violation(
         module="myapp.a",
         file=Path("myapp/a.py"),
@@ -486,9 +487,19 @@ def test_format_violation_names_the_imported_module_for_cycle_chains() -> None:
         target="myapp.b",
     )
 
-    assert format_violation(violation) == (
-        "myapp/a.py:3 myapp.a -> myapp.b: myapp.a imports myapp.b imports myapp.a"
+    assert format_violation(violation) == "myapp/a.py:3 myapp.a → myapp.b → myapp.a"
+    assert _violation_detail(violation) == "myapp.a → myapp.b → myapp.a"
+
+
+def test_messages_that_only_start_like_a_cycle_chain_are_kept() -> None:
+    violation = Violation(
+        module="myapp.a",
+        file=Path("myapp/a.py"),
+        line=3,
+        message="myapp.a imports requests, an I/O library.",
     )
+
+    assert _violation_detail(violation) == "myapp.a imports requests, an I/O library."
 
 
 @pytest.mark.parametrize("renderer", ["format", "print"])

@@ -40,10 +40,18 @@ def _extract_target(violation: Violation) -> str:
     return "<unknown>"
 
 
+_CYCLE_CHAIN = re.compile(r"[\w.]+(?: imports [\w.]+)+")
+
+
 def _dependency_path(violation: Violation) -> str | None:
+    message = violation.message
     # must_not_depend_on() records the complete path from the source module.
-    if violation.message.startswith(f"{violation.module} → "):
-        return violation.message
+    if message.startswith(f"{violation.module} → "):
+        return message
+    # no_cycles() records the chain as "a imports b imports a". Show it as a
+    # path; the stored message stays the same, so baselines still match.
+    if message.startswith(f"{violation.module} imports ") and _CYCLE_CHAIN.fullmatch(message):
+        return message.replace(" imports ", " → ")
     return None
 
 

@@ -50,7 +50,7 @@ The migration and the generated module are gone, along with their imports. The r
 
 A bare name such as `migrations` matches a file or folder with that name at any depth. A leading `/` anchors the pattern to the project root. `*`, `?` and `[...]` work as in shell globs. The full rules are in [Configuration](configuration.md#exclude).
 
-You don't need to exclude virtual environments: `.venv`, `venv`, `.tox`, `__pycache__` and `node_modules` are always skipped.
+You don't need to exclude virtual environments: hidden folders (any name starting with a dot, such as `.venv` or `.tox`) and `venv`, `env`, `__pycache__` and `node_modules` are always skipped.
 
 `archetype check`, the pytest plugin and `archetype.run()` all apply the same exclusions.
 
