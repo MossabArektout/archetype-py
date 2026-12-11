@@ -6,5 +6,5 @@
 # When raising a floor in pyproject.toml, update the pin here in the same
 # commit so CI keeps testing the new floor.
 networkx==3.0
-click==8.1.0
+click==8.5.1
 rich==13.0.0
