@@ -67,3 +67,23 @@ def test_independent_indirect_passes_when_shared_code_stays_neutral(
     load_project(tmp_path, no_cache=True)
 
     independent(["myapp.billing", "myapp.orders"], indirect=True)
+
+
+def test_independent_indirect_follows_the_package_init(write_modules, tmp_path: Path) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.billing.invoice": "from myapp.shared import helpers\n",
+            "myapp.orders.order": "",
+            "myapp.shared": "from myapp.orders import order\n",
+            "myapp.shared.helpers": "",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        independent(["myapp.billing", "myapp.orders"], indirect=True)
+
+    assert [violation.message for violation in error.value.violations] == [
+        "myapp.billing.invoice → myapp.shared → myapp.orders.order"
+    ]

@@ -214,3 +214,24 @@ def test_are_ordered_indirect_does_not_repeat_direct_violations(
         ("myapp.low.store", "myapp.mid.service"),
         ("myapp.mid.service", "myapp.high.views"),
     ]
+
+
+def test_are_ordered_indirect_follows_the_package_init(write_modules, tmp_path: Path) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.high.views": "",
+            "myapp.mid.service": "from myapp.helpers import sub\n",
+            "myapp.low.store": "",
+            "myapp.helpers": "from myapp.high import views\n",
+            "myapp.helpers.sub": "",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        layers(["myapp.high", "myapp.mid", "myapp.low"]).are_ordered(indirect=True)
+
+    assert [violation.message for violation in error.value.violations] == [
+        "myapp.mid.service → myapp.helpers → myapp.high.views"
+    ]
