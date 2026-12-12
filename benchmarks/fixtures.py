@@ -84,6 +84,7 @@ def generate_layered_project(root_dir: Path, scale_factor: int = 1) -> Path:
         2: (150, 5),
         4: (500, 8),
         10: (1000, 10),
+        100: (10000, 10),
     }
     if scale_factor in presets:
         module_count, imports_per_module = presets[scale_factor]
