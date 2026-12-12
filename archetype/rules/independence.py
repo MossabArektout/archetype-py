@@ -64,15 +64,18 @@ def independent(module_patterns: list[str], *, indirect: bool = False) -> None:
 
     if indirect:
         declared = set(node_owner)
+        # One expanded copy for the whole rule: rebuilding it per source module
+        # is quadratic, and the chain search only reads it.
+        dependencies = query_module._dependency_graph(graph)
         for source in sorted(declared):
             owner = node_owner[source]
             for path in query_module._indirect_paths(
-                graph,
+                dependencies,
                 source,
                 declared=declared,
                 is_target=lambda node, own=owner: node_owner.get(node, own) != own,
             ):
-                violations.append(query_module._indirect_violation(graph, path))
+                violations.append(query_module._indirect_violation(dependencies, path))
 
     if violations:
         exc = ArchitectureViolation(
