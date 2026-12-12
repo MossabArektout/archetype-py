@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import os
 from pathlib import Path
 import tomllib
 
@@ -235,6 +234,31 @@ _SCOPE_EXCLUDED_DIRS = {
     "benchmarks",
 }
 
+_TOOLING_MODULE_NAMES = {
+    "architecture",
+    "conftest",
+    "noxfile",
+    "setup",
+}
+
+_SCOPE_IGNORED_DIRS = {
+    "__pycache__",
+    "venv",
+    "env",
+    "node_modules",
+    "site-packages",
+}
+
+
+def _last_path_part(names: list[str]) -> list[str]:
+    """Return the import name of each package path (``lib/myapp`` -> ``myapp``)."""
+    parts: list[str] = []
+    for name in names:
+        normalized = name.strip().replace("\\", "/").rstrip("/")
+        if normalized:
+            parts.append(normalized.rsplit("/", 1)[-1])
+    return parts
+
 
 def _package_names_in_build_value(raw: object) -> list[str]:
     if isinstance(raw, str):
@@ -250,40 +274,52 @@ def _package_names_in_build_value(raw: object) -> list[str]:
     return names
 
 
-def detect_packages_from_pyproject(project_root: Path) -> list[str]:
-    """Read package names declared by hatch, setuptools, poetry or uv."""
+def _detect_packages_from_pyproject(project_root: Path) -> tuple[list[str], bool]:
+    """Return declared package names and whether detection was uncertain."""
     pyproject_path = project_root.resolve() / "pyproject.toml"
     if not pyproject_path.is_file():
-        return []
+        return [], False
     try:
         payload = _read_toml(pyproject_path)
     except ValueError:
-        return []
+        return [], False
 
     tool = payload.get("tool")
     if not isinstance(tool, dict):
-        return []
+        return [], False
 
     found: list[str] = []
+    uncertain = False
     hatch = tool.get("hatch")
     if isinstance(hatch, dict):
         build = hatch.get("build")
         if isinstance(build, dict):
             if "packages" in build:
-                found.extend(_package_names_in_build_value(build["packages"]))
+                found.extend(
+                    _last_path_part(_package_names_in_build_value(build["packages"]))
+                )
             targets = build.get("targets")
             if isinstance(targets, dict):
                 for target in targets.values():
                     if isinstance(target, dict) and "packages" in target:
-                        found.extend(_package_names_in_build_value(target["packages"]))
+                        found.extend(
+                            _last_path_part(
+                                _package_names_in_build_value(target["packages"])
+                            )
+                        )
 
     setuptools = tool.get("setuptools")
     if isinstance(setuptools, dict):
         declared = setuptools.get("packages")
         if isinstance(declared, dict):
             find = declared.get("find")
-            if isinstance(find, dict) and "include" in find:
-                found.extend(_package_names_in_build_value(find["include"]))
+            if isinstance(find, dict):
+                if "include" in find:
+                    found.extend(_package_names_in_build_value(find["include"]))
+                elif "where" in find:
+                    # Without ``include`` every package under ``where`` may be
+                    # part of the project; leave the scope unrestricted.
+                    uncertain = True
         elif declared is not None:
             found.extend(_package_names_in_build_value(declared))
 
@@ -292,52 +328,62 @@ def detect_packages_from_pyproject(project_root: Path) -> list[str]:
         found.extend(_package_names_in_build_value(poetry["packages"]))
 
     uv = tool.get("uv")
-    if isinstance(uv, dict) and "packages" in uv:
-        found.extend(_package_names_in_build_value(uv["packages"]))
+    if isinstance(uv, dict):
+        build_backend = uv.get("build-backend")
+        if isinstance(build_backend, dict) and "module-name" in build_backend:
+            found.extend(_package_names_in_build_value(build_backend["module-name"]))
 
-    return _normalize_packages(found, field="packages", source="pyproject.toml")
+    return (
+        _normalize_packages(found, field="packages", source="pyproject.toml"),
+        uncertain,
+    )
+
+
+def detect_packages_from_pyproject(project_root: Path) -> list[str]:
+    """Read package names declared by hatch, setuptools, poetry or uv."""
+    found, uncertain = _detect_packages_from_pyproject(project_root)
+    return [] if uncertain else found
 
 
 def _scope_roots(project_root: Path) -> list[Path]:
     root = project_root.resolve()
     roots = [root]
-    for current, dirs, _ in os.walk(root):
-        dirs[:] = [
-            name
-            for name in dirs
-            if not name.startswith(".")
-            and name not in {"__pycache__", "venv", "env", "node_modules"}
-        ]
-        if Path(current).name == "src":
-            resolved = Path(current).resolve()
-            if resolved not in roots:
-                roots.append(resolved)
+    src = root / "src"
+    if src.is_dir():
+        roots.append(src)
     return roots
 
 
-def _packages_with_init(root: Path) -> list[str]:
-    packages: list[str] = []
+def _scope_names(root: Path, *, project_root: Path) -> list[str]:
+    """Return the top-level package and module names under one scope root."""
+    names: list[str] = []
     try:
         children = sorted(root.iterdir())
     except OSError:
-        return packages
+        return names
     for child in children:
-        if not child.is_dir() or child.name.startswith("."):
+        if (
+            child.name.startswith(".")
+            or child.name in _SCOPE_EXCLUDED_DIRS
+            or child.name in _SCOPE_IGNORED_DIRS
+        ):
             continue
-        if child.name in _SCOPE_EXCLUDED_DIRS:
-            continue
-        if (child / "__init__.py").is_file():
-            packages.append(child.name)
-    return packages
+        if child.is_dir():
+            if child.name == "src" and root == project_root:
+                continue
+            names.append(child.name)
+        elif child.suffix == ".py" and child.stem not in _TOOLING_MODULE_NAMES:
+            names.append(child.stem)
+    return names
 
 
 def resolve_packages(project_root: Path, configured: list[str] | None = None) -> list[str]:
     """Resolve the packages that define the import-graph analysis scope.
 
     An explicit ``packages`` setting wins. Otherwise the packages declared by
-    the build backend in ``pyproject.toml`` are used, followed by directories
-    containing ``__init__.py``. An empty result leaves the scope unrestricted,
-    so projects without a package still work.
+    the build backend in ``pyproject.toml`` are used, followed by top-level
+    packages, namespace directories and modules. An empty result leaves the
+    scope unrestricted, so projects without a package still work.
     """
     if configured is None:
         try:
@@ -346,12 +392,14 @@ def resolve_packages(project_root: Path, configured: list[str] | None = None) ->
             configured = None
     if configured:
         return _normalize_packages(configured, field="packages", source="configuration")
-    detected = detect_packages_from_pyproject(project_root)
+    detected, uncertain = _detect_packages_from_pyproject(project_root)
+    if uncertain:
+        return []
     if detected:
         return detected
     packages: list[str] = []
     for root in _scope_roots(project_root):
-        for name in _packages_with_init(root):
+        for name in _scope_names(root, project_root=project_root):
             if name not in packages:
                 packages.append(name)
     return packages

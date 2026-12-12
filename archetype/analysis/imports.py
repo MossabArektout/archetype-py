@@ -358,6 +358,26 @@ def _is_scoped_module(module_name: str, packages: tuple[str, ...]) -> bool:
     )
 
 
+def _is_scoped_file(file_path: Path, root: Path, packages: tuple[str, ...]) -> bool:
+    """Return whether a file lives under a top-level directory named in scope.
+
+    Scope names usually match module names, but a monorepo can have package
+    roots nested below directories like ``services/billing/src``: the module is
+    ``acme.billing.api`` while the project directory is ``services``. Matching
+    the first path segment keeps those files in scope instead of dropping them.
+    """
+    try:
+        relative = file_path.relative_to(root)
+    except ValueError:
+        return False
+    if not relative.parts:
+        return False
+    first = relative.parts[0]
+    if first.endswith(".py"):
+        first = first[:-3]
+    return first in packages
+
+
 def build_import_graph(
     project_root: Path,
     *,
@@ -370,18 +390,20 @@ def build_import_graph(
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
     scope = tuple(packages) if packages is not None else tuple(resolve_packages(root))
     package_roots = discover_package_roots(root, exclude_patterns=normalized_excludes)
+    root_architecture = root / "architecture.py"
     python_files: list[tuple[Path, Path]] = []
 
     for package_root in package_roots:
         for file_path in sorted(package_root.rglob("*.py")):
-            if file_path.name == "architecture.py":
+            if file_path == root_architecture:
                 continue
             if _in_ignored_dir(file_path, package_root):
                 continue
             if is_path_excluded(file_path, root, normalized_excludes):
                 continue
-            if scope and not _is_scoped_module(
-                path_to_module(file_path, package_root), scope
+            if scope and not (
+                _is_scoped_module(path_to_module(file_path, package_root), scope)
+                or _is_scoped_file(file_path, root, scope)
             ):
                 continue
             python_files.append((package_root, file_path))

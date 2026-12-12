@@ -57,6 +57,40 @@ def test_architecture_py_is_never_a_module(tmp_path: Path) -> None:
     assert "tests.test_api" in graph.nodes
 
 
+def test_only_the_root_architecture_py_is_skipped(tmp_path: Path) -> None:
+    root = _flat_project(tmp_path)
+    (root / "myapp" / "architecture.py").write_text("", encoding="utf-8")
+
+    graph = build_import_graph(root)
+
+    assert "myapp.architecture" in graph.nodes
+    assert "architecture" not in graph.nodes
+
+
+def test_flat_layout_keeps_top_level_modules(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "models").mkdir(parents=True)
+    (root / "models" / "user.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("from models import user\n", encoding="utf-8")
+    (root / "setup.py").write_text("", encoding="utf-8")
+
+    graph = build_import_graph(root)
+
+    assert {"app", "models.user"} <= set(graph.nodes)
+    assert "setup" not in graph.nodes
+    assert graph.has_edge("app", "models.user")
+
+
+def test_namespace_packages_are_scanned(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "acme" / "billing").mkdir(parents=True)
+    (root / "acme" / "billing" / "api.py").write_text("", encoding="utf-8")
+
+    graph = build_import_graph(root)
+
+    assert "acme.billing.api" in graph.nodes
+
+
 def test_configured_packages_are_parsed(tmp_path: Path) -> None:
     root = _flat_project(
         tmp_path,
@@ -82,13 +116,19 @@ def test_invalid_packages_value_is_reported(tmp_path: Path) -> None:
             ["myapp"],
         ),
         ('[tool.hatch.build]\npackages = ["myapp"]\n', ["myapp"]),
+        (
+            '[tool.hatch.build.targets.wheel]\npackages = ["lib/myapp"]\n',
+            ["myapp"],
+        ),
         ('[tool.setuptools]\npackages = ["myapp"]\n', ["myapp"]),
         (
             '[tool.setuptools.packages.find]\nwhere = ["src"]\ninclude = ["myapp*"]\n',
             ["myapp"],
         ),
         ('[tool.poetry]\npackages = [{ include = "myapp" }]\n', ["myapp"]),
-        ('[tool.uv]\npackages = ["myapp"]\n', ["myapp"]),
+        ('[tool.uv.build-backend]\nmodule-name = "myapp"\n', ["myapp"]),
+        ('[tool.setuptools.packages.find]\nwhere = ["src"]\n', []),
+        ('[tool.uv]\npackages = ["myapp"]\n', []),
     ],
 )
 def test_packages_detected_from_build_config(

@@ -88,7 +88,8 @@ class Project:
         project_root = Path(path).resolve()
         analysis_root = Path(src_root).resolve() if src_root is not None else project_root
         excludes = normalize_exclude_patterns(exclude)
-        packages = resolve_packages(project_root, packages)
+        if packages is None:
+            packages = resolve_packages(project_root)
 
         if not use_cache:
             graph = build_import_graph(

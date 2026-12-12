@@ -71,7 +71,7 @@ packages = ["myapp"]
 
 Names are dotted module names. A `src/myapp` path is accepted too and is read as `myapp`.
 
-When `packages` is not set, Archetype reads the package declaration from `pyproject.toml` written by hatch (`[tool.hatch.build]` or `[tool.hatch.build.targets.wheel]`), setuptools (`[tool.setuptools]` or `[tool.setuptools.packages.find]`), poetry (`[tool.poetry]`) or uv (`[tool.uv]`). If none of those is present, it falls back to directories containing `__init__.py`. Projects without a detectable package keep the previous behavior, so the whole root is scanned.
+When `packages` is not set, Archetype reads the package declaration from `pyproject.toml` written by hatch (`[tool.hatch.build]` or `[tool.hatch.build.targets.wheel]`), setuptools (`[tool.setuptools]` or `[tool.setuptools.packages.find]`), poetry (`[tool.poetry]`) or uv (`[tool.uv.build-backend]` `module-name`). If none of those is present, it falls back to the top-level packages, namespace directories and modules, leaving out tooling such as `setup.py`, `conftest.py` and `noxfile.py`. When the layout is ambiguous (for example a setuptools `find` with `where` but no `include`), the whole root is scanned instead of risking dropped code. Projects without a detectable package keep the previous behavior, so the whole root is scanned.
 
 `archetype doctor` prints the resolved scope.
 
