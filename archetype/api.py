@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from archetype.analysis.models import RuleResult, Violation
-from archetype.config import load_check_config
+from archetype.config import load_check_config, resolve_packages
 from archetype.init import detect_project_structure
 from archetype.project import Project, using_project
 from archetype.reporter import format_results_json
@@ -163,12 +163,14 @@ def run(
 
     structure = detect_project_structure(project_root)
     src_root = project_root / "src" if structure.get("layout") == "src" else None
+    packages = resolve_packages(project_root, settings.packages if settings is not None else None)
     project = Project.load(
         project_root,
         src_root=src_root,
         use_cache=True if effective_cache is None else effective_cache,
         exclude=list(effective_exclude or []),
         include_type_checking=bool(effective_type_checking),
+        packages=packages,
     )
 
     rule_registry = RuleRegistry()

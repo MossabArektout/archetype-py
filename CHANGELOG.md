@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- `[tool.archetype] packages = ["myapp"]` defines the packages that make up
+  the project. When it is not set, the packages declared by hatch, setuptools,
+  poetry or uv in `pyproject.toml` are used, then directories containing
+  `__init__.py`. `archetype doctor` prints the resolved scope.
+
 ### Fixed
 - Hidden folders (any name starting with a dot, such as `.github`,
   `.semgrep` or `.claude`) are skipped when looking for modules. Scripts in
@@ -18,6 +24,10 @@
   `def f[T]()`.
 
 ### Changed
+- `architecture.py` is always left out of the import graph. In flat layouts,
+  root scripts and `tests/` are no longer modules unless they are explicitly
+  listed in `packages`, which removes noisy "Did you mean" suggestions and
+  false cycles through test helpers.
 - `must_not_depend_on()`, and the `indirect=True` chains of `are_ordered()`
   and `independent()`, now follow the `__init__.py` of every package above an
   imported submodule: `import pkg.child` depends on what `pkg/__init__.py`

@@ -13,6 +13,7 @@ import networkx as nx
 
 from archetype.analysis.ast_utils import read_source
 from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
+from archetype.config import resolve_packages
 
 _IGNORED_DIRS = {
     "__pycache__",
@@ -350,23 +351,38 @@ def resolve_module_file(
     return None
 
 
+def _is_scoped_module(module_name: str, packages: tuple[str, ...]) -> bool:
+    return any(
+        module_name == package or module_name.startswith(f"{package}.")
+        for package in packages
+    )
+
+
 def build_import_graph(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
 ) -> nx.DiGraph:
     """Build a directed import graph for local Python modules under project_root."""
     graph = nx.DiGraph()
     root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
+    scope = tuple(packages) if packages is not None else tuple(resolve_packages(root))
     package_roots = discover_package_roots(root, exclude_patterns=normalized_excludes)
     python_files: list[tuple[Path, Path]] = []
 
     for package_root in package_roots:
         for file_path in sorted(package_root.rglob("*.py")):
+            if file_path.name == "architecture.py":
+                continue
             if _in_ignored_dir(file_path, package_root):
                 continue
             if is_path_excluded(file_path, root, normalized_excludes):
+                continue
+            if scope and not _is_scoped_module(
+                path_to_module(file_path, package_root), scope
+            ):
                 continue
             python_files.append((package_root, file_path))
 

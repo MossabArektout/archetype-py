@@ -38,7 +38,7 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import RuleResult, Violation
 from archetype.analysis.path_filters import normalize_exclude_patterns
-from archetype.config import load_check_config
+from archetype.config import load_check_config, resolve_packages
 from archetype.init import detect_project_structure
 from archetype.project import Project, using_project
 from archetype.rule import RuleRegistry, using_registry
@@ -903,12 +903,14 @@ def build_inferred_architecture(
     analysis_root = resolved_root / "src" if structure.get("layout") == "src" else resolved_root
     config = load_check_config(resolved_root)
     excludes = normalize_exclude_patterns(config.exclude_patterns)
-    graph = build_import_graph(analysis_root, exclude_patterns=excludes)
+    packages = resolve_packages(resolved_root, config.packages)
+    graph = build_import_graph(analysis_root, exclude_patterns=excludes, packages=packages)
     # Infer from production code only, but verify against the same graph
     # `archetype check` will see.
     production_graph = build_import_graph(
         analysis_root,
         exclude_patterns=normalize_exclude_patterns([*excludes, *_IGNORED_DIRECTORIES]),
+        packages=packages,
     )
     if not config.include_type_checking_imports:
         graph = without_type_checking_imports(graph)

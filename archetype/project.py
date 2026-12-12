@@ -38,6 +38,7 @@ from archetype.analysis.imports import (
 from archetype.analysis.models import ImportSite
 from archetype.analysis.path_filters import normalize_exclude_patterns
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
+from archetype.config import resolve_packages
 
 
 @dataclass(eq=False)
@@ -73,6 +74,7 @@ class Project:
         use_cache: bool = True,
         exclude: tuple[str, ...] | list[str] | None = None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> Project:
         """Build (or read from cache) the import graph of the project at ``path``.
 
@@ -86,16 +88,23 @@ class Project:
         project_root = Path(path).resolve()
         analysis_root = Path(src_root).resolve() if src_root is not None else project_root
         excludes = normalize_exclude_patterns(exclude)
+        packages = resolve_packages(project_root, packages)
 
         if not use_cache:
-            graph = build_import_graph(analysis_root, exclude_patterns=excludes)
+            graph = build_import_graph(
+                analysis_root, exclude_patterns=excludes, packages=packages
+            )
         else:
-            current_signatures = compute_file_signatures(project_root, exclude_patterns=excludes)
+            current_signatures = compute_file_signatures(
+                project_root, exclude_patterns=excludes, packages=packages
+            )
             cached_graph, cached_signatures = load_cached_graph(project_root)
             if cached_graph is not None and is_cache_valid(cached_signatures, current_signatures):
                 graph = cached_graph
             else:
-                graph = build_import_graph(analysis_root, exclude_patterns=excludes)
+                graph = build_import_graph(
+                    analysis_root, exclude_patterns=excludes, packages=packages
+                )
                 save_cached_graph(project_root, graph, current_signatures)
                 ensure_gitignore_entry(project_root)
 

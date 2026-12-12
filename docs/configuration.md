@@ -11,6 +11,7 @@ Archetype works without any configuration. To set defaults for `archetype check`
 === "archetype.toml"
 
     ```toml
+    packages = ["myapp"]
     exclude = ["/vendor/", "migrations"]
     workers = 4
 
@@ -23,6 +24,7 @@ Archetype works without any configuration. To set defaults for `archetype check`
 
     ```toml
     [tool.archetype]
+    packages = ["myapp"]
     exclude = ["/vendor/", "migrations"]
     workers = 4
 
@@ -47,6 +49,7 @@ The settings can sit at the top of the file, as above, or inside a `[defaults]` 
 
 | Setting | Type | Default | Command line equivalent |
 |---|---|---|---|
+| [`packages`](#packages) | string or list of strings | auto-detected | none |
 | [`exclude`](#exclude) | string or list of strings | none | `--exclude` |
 | [`format`](#format) | `"text"`, `"json"` or `"sarif"` | `"text"` | `--format` |
 | [`quiet`](#quiet) | boolean | `false` | `--quiet` / `--no-quiet` |
@@ -57,6 +60,20 @@ The settings can sit at the top of the file, as above, or inside a `[defaults]` 
 | [`[rules]`](#rules) | table of policies | every rule is `"error"` | none |
 
 An invalid value stops archetype with an error that names the setting.
+
+### `packages`
+
+The packages that make up the project. Only modules inside them become part of the import graph, so root scripts (`architecture.py`, `setup.py`, `conftest.py`, `noxfile.py`) and `tests/` no longer show up as modules or produce false import cycles.
+
+```toml
+packages = ["myapp"]
+```
+
+Names are dotted module names. A `src/myapp` path is accepted too and is read as `myapp`.
+
+When `packages` is not set, Archetype reads the package declaration from `pyproject.toml` written by hatch (`[tool.hatch.build]` or `[tool.hatch.build.targets.wheel]`), setuptools (`[tool.setuptools]` or `[tool.setuptools.packages.find]`), poetry (`[tool.poetry]`) or uv (`[tool.uv]`). If none of those is present, it falls back to directories containing `__init__.py`. Projects without a detectable package keep the previous behavior, so the whole root is scanned.
+
+`archetype doctor` prints the resolved scope.
 
 ### `exclude`
 

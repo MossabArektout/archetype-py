@@ -804,6 +804,7 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -837,6 +838,7 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         _ = no_cache
@@ -901,12 +903,18 @@ def test_cli_exclude_patterns_from_pyproject_are_applied(tmp_path: Path) -> None
         encoding="utf-8",
     )
     runner = CliRunner()
+    pyproject_path = project_path / "pyproject.toml"
+    pyproject_path.write_text(
+        '[tool.archetype]\npackages = ["simple_project", "vendor"]\n',
+        encoding="utf-8",
+    )
 
     without_config = runner.invoke(cli, ["check", str(project_path)])
-    (project_path / "pyproject.toml").write_text(
+    pyproject_path.write_text(
         "\n".join(
             [
                 "[tool.archetype]",
+                'packages = ["simple_project", "vendor"]',
                 'exclude = ["/vendor/"]',
             ]
         ),
@@ -1000,6 +1008,7 @@ def test_cli_defaults_from_archetype_toml_are_applied(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -1086,6 +1095,7 @@ def test_cli_flags_override_archetype_toml_defaults(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache

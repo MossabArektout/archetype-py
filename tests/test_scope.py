@@ -1,0 +1,141 @@
+"""Tests for the resolved analysis scope (issue #131)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archetype.analysis.imports import build_import_graph
+from archetype.analysis.pattern import suggest_patterns
+from archetype.check import cli
+from archetype.config import (
+    detect_packages_from_pyproject,
+    load_check_config,
+    resolve_packages,
+)
+from archetype.project import Project
+
+
+def _flat_project(tmp_path: Path, *, pyproject: str | None = None) -> Path:
+    root = tmp_path / "project"
+    (root / "myapp").mkdir(parents=True)
+    (root / "myapp" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "myapp" / "api.py").write_text("from myapp import db\n", encoding="utf-8")
+    (root / "myapp" / "db.py").write_text("", encoding="utf-8")
+    (root / "tests").mkdir()
+    (root / "tests" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "tests" / "test_api.py").write_text(
+        "from myapp import api\n", encoding="utf-8"
+    )
+    (root / "architecture.py").write_text("from myapp import api\n", encoding="utf-8")
+    (root / "setup.py").write_text("from myapp import api\n", encoding="utf-8")
+    (root / "conftest.py").write_text("", encoding="utf-8")
+    (root / "noxfile.py").write_text("", encoding="utf-8")
+    if pyproject is not None:
+        (root / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    return root
+
+
+def test_root_scripts_and_tests_are_not_modules_by_default(tmp_path: Path) -> None:
+    root = _flat_project(tmp_path)
+
+    assert resolve_packages(root) == ["myapp"]
+    assert set(build_import_graph(root).nodes) == {"myapp", "myapp.api", "myapp.db"}
+
+
+def test_architecture_py_is_never_a_module(tmp_path: Path) -> None:
+    root = _flat_project(
+        tmp_path,
+        pyproject='[tool.archetype]\npackages = ["myapp", "tests", "architecture"]\n',
+    )
+
+    graph = build_import_graph(root)
+
+    assert "architecture" not in graph.nodes
+    assert "tests.test_api" in graph.nodes
+
+
+def test_configured_packages_are_parsed(tmp_path: Path) -> None:
+    root = _flat_project(
+        tmp_path,
+        pyproject='[tool.archetype]\npackages = ["myapp", "tests"]\n',
+    )
+
+    assert load_check_config(root).packages == ["myapp", "tests"]
+    assert resolve_packages(root) == ["myapp", "tests"]
+
+
+def test_invalid_packages_value_is_reported(tmp_path: Path) -> None:
+    root = _flat_project(tmp_path, pyproject="[tool.archetype]\npackages = 3\n")
+
+    with pytest.raises(ValueError, match="'packages'"):
+        load_check_config(root)
+
+
+@pytest.mark.parametrize(
+    ("pyproject", "expected"),
+    [
+        (
+            '[tool.hatch.build.targets.wheel]\npackages = ["src/myapp"]\n',
+            ["myapp"],
+        ),
+        ('[tool.hatch.build]\npackages = ["myapp"]\n', ["myapp"]),
+        ('[tool.setuptools]\npackages = ["myapp"]\n', ["myapp"]),
+        (
+            '[tool.setuptools.packages.find]\nwhere = ["src"]\ninclude = ["myapp*"]\n',
+            ["myapp"],
+        ),
+        ('[tool.poetry]\npackages = [{ include = "myapp" }]\n', ["myapp"]),
+        ('[tool.uv]\npackages = ["myapp"]\n', ["myapp"]),
+    ],
+)
+def test_packages_detected_from_build_config(
+    tmp_path: Path, pyproject: str, expected: list[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+
+    assert detect_packages_from_pyproject(tmp_path) == expected
+    assert resolve_packages(tmp_path) == expected
+
+
+def test_root_scripts_do_not_appear_in_suggestions(tmp_path: Path) -> None:
+    graph = build_import_graph(_flat_project(tmp_path))
+    nodes = list(graph.nodes)
+
+    assert "architecture" not in nodes
+    assert "architecture" not in suggest_patterns("architectur", nodes)
+
+
+def test_doctor_prints_resolved_scope(tmp_path: Path) -> None:
+    root = _flat_project(tmp_path)
+    result = CliRunner().invoke(cli, ["doctor", str(root)])
+
+    assert result.exit_code == 0, result.output
+    assert "Scope: myapp" in result.output
+    assert "Modules discovered: 3" in result.output
+
+
+def test_doctor_prints_configured_scope(tmp_path: Path) -> None:
+    root = _flat_project(
+        tmp_path,
+        pyproject='[tool.archetype]\npackages = ["myapp", "tests"]\n',
+    )
+    result = CliRunner().invoke(cli, ["doctor", str(root)])
+
+    assert result.exit_code == 0, result.output
+    assert "Scope: myapp, tests" in result.output
+
+
+def test_changing_scope_invalidates_the_cached_graph(tmp_path: Path) -> None:
+    root = _flat_project(tmp_path)
+
+    first = Project.load(root)
+    assert "tests.test_api" not in first.graph
+
+    (root / "pyproject.toml").write_text(
+        '[tool.archetype]\npackages = ["myapp", "tests"]\n', encoding="utf-8"
+    )
+    second = Project.load(root)
+    assert "tests.test_api" in second.graph
