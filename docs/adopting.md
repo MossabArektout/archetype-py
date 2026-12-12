@@ -46,7 +46,7 @@ Old violations are suppressed, and anything new fails with exit code `1`. As you
 
 !!! tip
 
-    A baseline matches violations by rule, module, file, line and message. Editing a file so an old violation moves to another line makes it show up as new. Regenerate the baseline when that happens.
+    Moving an import to a different line does not require a new baseline. Adding another import of the same module still counts as a new violation. See [how baselines match](concepts.md#baselines).
 
 ## 3. Run it in CI from day one
 

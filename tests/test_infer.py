@@ -634,7 +634,7 @@ def test_infer_says_when_a_cycle_closes_only_through_a_lazy_import(tmp_path: Pat
     assert inference.lazy_only_cycles == 1
     rule = next(rule for rule in inference.rules if rule.name == "no-import-cycles")
     text = "\n".join(rule.comment)
-    assert "1 of them close only through imports inside functions" in text
+    assert "1 of them closes only through imports inside functions" in text
 
 
 def test_build_import_graph_used_for_inference_matches_check(tmp_path: Path) -> None:
