@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Fixed
+- `archetype init --infer` says "1 of them closes" instead of "1 of them
+  close" when one import cycle closes only through imports inside functions.
 - Dates in `@since` and `@escalate` must use ASCII digits. A date such as
   `000١-01-01` (with an Arabic-Indic digit) was accepted and read as
   `0001-01-01`.

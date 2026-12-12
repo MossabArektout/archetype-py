@@ -704,7 +704,7 @@ def _build_rules(
             elif lazy == count:
                 which = "All of them close"
             else:
-                which = f"{lazy} of them close"
+                which = f"{lazy} of them close" if lazy > 1 else "1 of them closes"
             comment.append(f"{which} only through imports inside functions. Those run")
             comment.append(
                 "only when the function is called, often on purpose to avoid an import error."
