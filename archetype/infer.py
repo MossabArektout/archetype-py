@@ -903,7 +903,7 @@ def build_inferred_architecture(
     analysis_root = resolved_root / "src" if structure.get("layout") == "src" else resolved_root
     config = load_check_config(resolved_root)
     excludes = normalize_exclude_patterns(config.exclude_patterns)
-    packages = resolve_packages(resolved_root, config.packages)
+    packages = resolve_packages(resolved_root, config.packages or [])
     graph = build_import_graph(analysis_root, exclude_patterns=excludes, packages=packages)
     # Infer from production code only, but verify against the same graph
     # `archetype check` will see.

@@ -345,12 +345,24 @@ def detect_packages_from_pyproject(project_root: Path) -> list[str]:
     return [] if uncertain else found
 
 
+def _is_container_dir(path: Path) -> bool:
+    """Return whether ``path`` is a package-container dir like ``src/``/``lib/``.
+
+    A container holds packages but is not itself a package (no
+    ``__init__.py``), so its children are the top-level import names.
+    """
+    return path.is_dir() and not (path / "__init__.py").is_file()
+
+
 def _scope_roots(project_root: Path) -> list[Path]:
     root = project_root.resolve()
     roots = [root]
     src = root / "src"
     if src.is_dir():
         roots.append(src)
+    lib = root / "lib"
+    if _is_container_dir(lib):
+        roots.append(lib)
     return roots
 
 
@@ -369,7 +381,9 @@ def _scope_names(root: Path, *, project_root: Path) -> list[str]:
         ):
             continue
         if child.is_dir():
-            if child.name == "src" and root == project_root:
+            if root == project_root and (
+                child.name == "src" or (child.name == "lib" and _is_container_dir(child))
+            ):
                 continue
             names.append(child.name)
         elif child.suffix == ".py" and child.stem not in _TOOLING_MODULE_NAMES:
@@ -384,6 +398,11 @@ def resolve_packages(project_root: Path, configured: list[str] | None = None) ->
     the build backend in ``pyproject.toml`` are used, followed by top-level
     packages, namespace directories and modules. An empty result leaves the
     scope unrestricted, so projects without a package still work.
+
+    ``configured=None`` (the default) loads the setting from the project
+    config; pass ``[]`` when the caller has already loaded that config (or
+    deliberately disabled it) so the scope is resolved only once per command
+    and the config file is not re-read.
     """
     if configured is None:
         try:
@@ -403,3 +422,34 @@ def resolve_packages(project_root: Path, configured: list[str] | None = None) ->
             if name not in packages:
                 packages.append(name)
     return packages
+
+
+def top_level_modules_out_of_scope(project_root: Path, packages: list[str]) -> list[str]:
+    """Return top-level ``.py`` files (project-relative) left out of ``packages``.
+
+    Tooling modules (``setup.py``, ``conftest.py``, ``noxfile.py`` and the
+    root ``architecture.py``) are never reported: they are left out on
+    purpose. An unrestricted scope (empty ``packages``) leaves nothing out.
+    """
+    if not packages:
+        return []
+    root = project_root.resolve()
+    scope_names = {package.split(".", 1)[0] for package in packages if package}
+    candidates: list[Path] = [root]
+    src = root / "src"
+    if src.is_dir():
+        candidates.append(src)
+    lib = root / "lib"
+    if _is_container_dir(lib):
+        candidates.append(lib)
+    left_out: list[str] = []
+    for candidate in candidates:
+        try:
+            children = sorted(candidate.glob("*.py"))
+        except OSError:
+            continue
+        for child in children:
+            if child.stem in _TOOLING_MODULE_NAMES or child.stem in scope_names:
+                continue
+            left_out.append(child.relative_to(root).as_posix())
+    return left_out

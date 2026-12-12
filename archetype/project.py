@@ -123,9 +123,18 @@ class Project:
         """Return the sorted module names matching ``pattern``.
 
         Uses the same pattern syntax as ``imports()`` and the built-in rules.
+        Inside a rule, a pattern that matches nothing is recorded as a
+        diagnostic, so the rule is reported as a warning instead of passing
+        silently (the same as the built-in rules).
         """
         validate_pattern(pattern)
-        return sorted(find_matching_nodes(pattern, list(self.graph.nodes)))
+        nodes = list(self.graph.nodes)
+        matched = sorted(find_matching_nodes(pattern, nodes))
+        if not matched:
+            from archetype.dsl.query import _record_unmatched_pattern
+
+            _record_unmatched_pattern(pattern, nodes, role="Module")
+        return matched
 
     def imports_of(self, module: str) -> list[str]:
         """Return the sorted modules that ``module`` imports directly."""

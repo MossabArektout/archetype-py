@@ -38,8 +38,12 @@ from archetype.analysis.imports import (
     discover_package_roots,
     edge_import_sites,
 )
-from archetype.analysis.path_filters import filter_excluded_paths
-from archetype.config import load_check_config, resolve_packages
+from archetype.analysis.path_filters import filter_excluded_paths, is_path_excluded
+from archetype.config import (
+    load_check_config,
+    resolve_packages,
+    top_level_modules_out_of_scope,
+)
 from archetype.dsl.query import load_project
 from archetype.infer import Inference, build_inferred_architecture, summarize_names
 from archetype.init import (
@@ -370,7 +374,7 @@ def check(
         effective_excludes = list(exclude_patterns)
 
     use_cache = True if effective_cache is None else effective_cache
-    effective_packages = resolve_packages(project_path, config.packages)
+    effective_packages = resolve_packages(project_path, config.packages or [])
     try:
         load_project(
             project_path,
@@ -578,7 +582,7 @@ def doctor(path: Path) -> None:
         raise SystemExit(1) from exc
 
     effective_excludes = config.exclude_patterns or []
-    effective_packages = resolve_packages(project_path, config.packages)
+    effective_packages = resolve_packages(project_path, config.packages or [])
     structure = detect_project_structure(project_path)
     analysis_root = _analysis_root(project_path)
     package_roots = discover_package_roots(
@@ -618,6 +622,13 @@ def doctor(path: Path) -> None:
     click.echo(f"Config: {_config_source(project_path)}")
     scope_label = ", ".join(effective_packages) if effective_packages else "not restricted"
     click.echo(f"Scope: {scope_label}")
+    left_out = [
+        name
+        for name in top_level_modules_out_of_scope(project_path, effective_packages)
+        if not is_path_excluded(project_path / name, project_path, effective_excludes)
+    ]
+    if left_out:
+        click.echo(f"Left out of scope: {', '.join(left_out)}")
     click.echo(f"Layout: {structure.get('layout')}")
     click.echo(f"Package: {structure.get('top_level_package') or 'not detected'}")
     click.echo(f"Analysis root: {_relative_or_absolute(analysis_root, project_path)}")
@@ -730,7 +741,7 @@ def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> 
         raise SystemExit(1) from exc
 
     effective_excludes = list(exclude_patterns) or list(config.exclude_patterns or [])
-    effective_packages = resolve_packages(project_path, config.packages)
+    effective_packages = resolve_packages(project_path, config.packages or [])
     try:
         import_graph = build_import_graph(
             _analysis_root(project_path),

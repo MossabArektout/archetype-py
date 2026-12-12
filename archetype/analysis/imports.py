@@ -309,16 +309,26 @@ def discover_package_roots(
     if top_level_src.is_dir():
         add_candidate(top_level_src)
 
-    for path in sorted(resolved_root.rglob("src")):
-        if not path.is_dir():
-            continue
-        if path == top_level_src:
-            continue
-        if _in_ignored_dir(path, resolved_root):
-            continue
-        if is_path_excluded(path, resolved_root, normalized_excludes):
-            continue
-        add_candidate(path)
+    # A ``lib/`` container (``packages = ["lib/myapp"]``) holds packages the
+    # same way ``src/`` does: ``lib`` itself has no ``__init__.py``, so the
+    # packages inside it are the top-level import names.
+    top_level_lib = resolved_root / "lib"
+    if top_level_lib.is_dir() and not (top_level_lib / "__init__.py").is_file():
+        add_candidate(top_level_lib)
+
+    for container_name in ("src", "lib"):
+        for path in sorted(resolved_root.rglob(container_name)):
+            if not path.is_dir():
+                continue
+            if path in {top_level_src, top_level_lib}:
+                continue
+            if container_name == "lib" and (path / "__init__.py").is_file():
+                continue
+            if _in_ignored_dir(path, resolved_root):
+                continue
+            if is_path_excluded(path, resolved_root, normalized_excludes):
+                continue
+            add_candidate(path)
 
     if discovered:
         return discovered

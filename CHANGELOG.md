@@ -7,7 +7,7 @@
   the project. When it is not set, the packages declared by hatch, setuptools,
   poetry or uv in `pyproject.toml` are used, then the top-level packages,
   namespace directories and modules. `archetype doctor` prints the resolved
-  scope.
+  scope, including any top-level modules left out of it.
 
 ### Fixed
 - Hidden folders (any name starting with a dot, such as `.github`,
@@ -23,6 +23,12 @@
 - A file that fails to parse now says which Python read it, and to run
   archetype with a newer Python when the file uses newer syntax such as
   `def f[T]()`.
+- A rule pattern that matches no modules (for example `tests.**` when
+  `tests/` is out of scope) is now reported as a warning on every entry
+  point, including the pytest plugin and custom checks using
+  `project.modules(...)`, instead of passing silently. Hatch `lib/`
+  layouts (`packages = ["lib/myapp"]`) keep their package modules in the
+  graph.
 
 ### Changed
 - The root `architecture.py` is left out of the import graph; a module named

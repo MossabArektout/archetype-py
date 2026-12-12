@@ -163,7 +163,9 @@ def run(
 
     structure = detect_project_structure(project_root)
     src_root = project_root / "src" if structure.get("layout") == "src" else None
-    packages = resolve_packages(project_root, settings.packages if settings is not None else None)
+    packages = resolve_packages(
+        project_root, (settings.packages or []) if settings is not None else []
+    )
     project = Project.load(
         project_root,
         src_root=src_root,

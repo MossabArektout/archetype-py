@@ -148,6 +148,121 @@ def test_root_scripts_do_not_appear_in_suggestions(tmp_path: Path) -> None:
     assert "architecture" not in suggest_patterns("architectur", nodes)
 
 
+def test_hatch_lib_layout_keeps_the_package_modules(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "lib" / "myapp").mkdir(parents=True)
+    (root / "lib" / "myapp" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "lib" / "myapp" / "api.py").write_text(
+        "from myapp import db\n", encoding="utf-8"
+    )
+    (root / "lib" / "myapp" / "db.py").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        '[tool.hatch.build.targets.wheel]\npackages = ["lib/myapp"]\n',
+        encoding="utf-8",
+    )
+
+    assert resolve_packages(root) == ["myapp"]
+    graph = build_import_graph(root)
+
+    assert set(graph.nodes) == {"myapp", "myapp.api", "myapp.db"}
+    assert graph.has_edge("myapp.api", "myapp.db")
+
+
+def test_setuptools_find_without_include_scans_namespace_packages(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "project"
+    (root / "src" / "acme" / "pkg").mkdir(parents=True)
+    (root / "src" / "acme" / "pkg" / "api.py").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        '[tool.setuptools.packages.find]\nwhere = ["src"]\n', encoding="utf-8"
+    )
+
+    assert resolve_packages(root) == []
+    assert "acme.pkg.api" in build_import_graph(root).nodes
+
+
+def test_resolve_packages_without_configured_packages_does_not_reload_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _flat_project(
+        tmp_path,
+        pyproject='[tool.archetype]\npackages = ["myapp", "tests"]\n',
+    )
+
+    def _boom(_root: Path) -> None:
+        raise AssertionError("config must not be reloaded")
+
+    monkeypatch.setattr("archetype.config.load_check_config", _boom)
+
+    assert resolve_packages(root, []) == ["myapp"]
+
+
+def test_rule_targeting_excluded_tests_warns_instead_of_passing_silently(
+    tmp_path: Path,
+) -> None:
+    root = _flat_project(tmp_path)
+    (root / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('tests-rule')",
+                "def _rule() -> None:",
+                "    imports('tests.**').must_not_import('myapp.api')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(cli, ["check", str(root)])
+
+    assert result.exit_code == 0, result.output
+    assert "tests-rule" in result.output
+    assert "Source pattern 'tests.**' matched 0 modules." in result.output
+
+
+def test_custom_check_with_unmatched_modules_pattern_warns(tmp_path: Path) -> None:
+    root = _flat_project(tmp_path)
+    (root / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import current_project, rule",
+                "",
+                "@rule('tests-custom')",
+                "def _rule() -> None:",
+                "    for _module in current_project().modules('tests.**'):",
+                "        pass",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(cli, ["check", str(root)])
+
+    assert result.exit_code == 0, result.output
+    assert "Module pattern 'tests.**' matched 0 modules." in result.output
+
+
+def test_doctor_reports_top_level_modules_left_out_of_scope(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "models").mkdir(parents=True)
+    (root / "models" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "models" / "user.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("from models import user\n", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        '[tool.hatch.build]\npackages = ["models"]\n', encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(cli, ["doctor", str(root)])
+
+    assert result.exit_code == 0, result.output
+    assert "Scope: models" in result.output
+    assert "Left out of scope: app.py" in result.output
+
+
 def test_doctor_prints_resolved_scope(tmp_path: Path) -> None:
     root = _flat_project(tmp_path)
     result = CliRunner().invoke(cli, ["doctor", str(root)])
