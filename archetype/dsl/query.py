@@ -143,6 +143,38 @@ def _edge_violation_locations(
     return locations or [_edge_violation_location(graph, source, target)]
 
 
+def _dependency_graph(graph: nx.DiGraph) -> nx.DiGraph:
+    """Return ``graph`` plus an edge to every package whose ``__init__.py`` runs.
+
+    Importing a submodule runs the ``__init__.py`` of every package above it,
+    so ``import pkg.child`` depends on ``pkg`` and on everything ``pkg``
+    imports. The import graph keeps the imports as written, because that is
+    what ``must_not_import()`` and the cycle checks report; the dependency
+    checks expand it here instead of changing the graph itself.
+
+    A module never depends on a package that contains it: ``pkg/a.py`` doing
+    ``from . import b`` does not make ``pkg.a`` depend on what ``pkg``'s
+    initializer imports, because the package is the module's own scope rather
+    than something it reaches into. Only the packages above an imported
+    submodule count.
+
+    Building the copy costs one pass over the edges, so callers build it once
+    per rule evaluation and pass it to every chain search they run.
+    """
+    expanded = graph.copy()
+    for source, target, data in graph.edges(data=True):
+        parts = target.split(".")
+        for index in range(1, len(parts)):
+            ancestor = ".".join(parts[:index])
+            if ancestor == source or ancestor not in graph.nodes:
+                continue
+            if source.startswith(f"{ancestor}."):
+                continue
+            if not expanded.has_edge(source, ancestor):
+                expanded.add_edge(source, ancestor, **data)
+    return expanded
+
+
 def _indirect_paths(
     graph: nx.DiGraph,
     source: str,
@@ -157,6 +189,10 @@ def _indirect_paths(
     the rule names): a chain through a declared module is already reported
     as that module's own direct import. Direct imports from ``source`` are
     left out for the same reason. Returns one path per reachable target.
+
+    ``graph`` must already be the expanded dependency graph from
+    ``_dependency_graph()``; callers build it once and reuse it, because
+    expanding it per module is quadratic on a large project.
     """
     parents: dict[str, str] = {source: source}
     queue: deque[str] = deque([source])
@@ -177,11 +213,28 @@ def _indirect_paths(
             if successor in declared:
                 continue
             queue.append(successor)
+
+    # A package and a module inside it are one dependency: the chain that
+    # already reaches the module reports the package above it as well, so the
+    # shorter chain to the package itself would only repeat it.
+    targets = [path[-1] for path in paths]
+    paths = [
+        path
+        for path in paths
+        if not any(
+            other != path[-1] and other.startswith(f"{path[-1]}.")
+            for other in targets
+        )
+    ]
     return sorted(paths, key=lambda path: path[-1])
 
 
 def _indirect_violation(graph: nx.DiGraph, path: list[str]) -> Violation:
-    """A violation for an import chain, located at its first import."""
+    """A violation for an import chain, located at its first import.
+
+    ``graph`` must already be the expanded dependency graph from
+    ``_dependency_graph()``, the same one the path was found in.
+    """
     violation_file, violation_line = _edge_violation_location(graph, path[0], path[1])
     return Violation(
         module=path[0],
@@ -286,6 +339,10 @@ class ImportQuery:
             # Fails when target is reachable through any dependency chain.
             imports("myapp.api").must_not_depend_on("myapp.db")
             ```
+
+        A chain also follows the packages whose ``__init__.py`` runs: importing
+        a submodule runs the initializer of every package above it, so a module
+        that only imports ``pkg.child`` still depends on what ``pkg`` imports.
         """
         violations: list[Violation] = []
         graph_nodes = list(self.graph.nodes)
@@ -293,14 +350,15 @@ class ImportQuery:
         if not target_nodes:
             _record_unmatched_pattern(target_pattern, graph_nodes, role="Target")
 
+        dependencies = _dependency_graph(self.graph)
         for source in self.matched_nodes:
-            reachable = nx.descendants(self.graph, source)
+            reachable = nx.descendants(dependencies, source)
             for target in target_nodes:
                 if target not in reachable:
                     continue
-                path = nx.shortest_path(self.graph, source=source, target=target)
+                path = nx.shortest_path(dependencies, source=source, target=target)
                 violation_file, violation_line = _edge_violation_location(
-                    self.graph,
+                    dependencies,
                     path[0],
                     path[1],
                 )
@@ -310,7 +368,7 @@ class ImportQuery:
                         file=violation_file,
                         line=violation_line,
                         message=" → ".join(path),
-                        edge_files=_path_edge_files(self.graph, path),
+                        edge_files=_path_edge_files(dependencies, path),
                         target=target,
                     )
                 )

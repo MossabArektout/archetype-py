@@ -607,3 +607,16 @@ def test_resolve_module_file_distinguishes_init_from_package_initializer(
 
     assert resolve_module_file("pkg", tmp_path) == initializer
     assert resolve_module_file("pkg.init", tmp_path) == module
+
+
+def test_graph_keeps_submodule_only_imports_out_of_the_package(tmp_path: Path) -> None:
+    _write_mixed_import_project(tmp_path)
+    (tmp_path / "consumer.py").write_text("import pkg.child\n", encoding="utf-8")
+
+    graph = build_import_graph(tmp_path, packages=["pkg", "database", "consumer"])
+
+    # The graph records the imports as written; the package edge belongs to the
+    # dependency rules, which know that importing a submodule runs the parent
+    # initializers.
+    assert graph.has_edge("consumer", "pkg.child")
+    assert not graph.has_edge("consumer", "pkg")

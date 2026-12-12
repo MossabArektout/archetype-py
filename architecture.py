@@ -1,6 +1,7 @@
 """Archetype self-check rules for this repository."""
 
 from archetype import imports, rule
+from archetype.rules import independent, layers, no_cycles
 
 
 @rule("analysis must not import dsl")
@@ -16,3 +17,28 @@ def plugin_not_import_rules() -> None:
 @rule("rules must not import plugin")
 def rules_not_import_plugin() -> None:
     imports("archetype.rules").must_not_import("archetype.plugin")
+
+
+@rule("core layers are ordered")
+def core_layers_are_ordered() -> None:
+    layers(["archetype.check", "archetype.rules", "archetype.dsl", "archetype.analysis"]).are_ordered()
+
+
+@rule("no import cycles")
+def no_import_cycles() -> None:
+    no_cycles("archetype")
+
+
+@rule("rule modules are independent")
+def rule_modules_are_independent() -> None:
+    independent(
+        [
+            "archetype.rules.boundaries",
+            "archetype.rules.cycles",
+            "archetype.rules.deprecated",
+            "archetype.rules.independence",
+            "archetype.rules.layers",
+            "archetype.rules.naming",
+            "archetype.rules.public_api",
+        ]
+    )

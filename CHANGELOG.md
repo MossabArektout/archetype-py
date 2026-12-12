@@ -28,6 +28,11 @@
   root scripts and `tests/` are no longer modules unless they are explicitly
   listed in `packages`, which removes noisy "Did you mean" suggestions and
   false cycles through test helpers.
+- `must_not_depend_on()`, and the `indirect=True` chains of `are_ordered()`
+  and `independent()`, now follow the `__init__.py` of every package above an
+  imported submodule: `import pkg.child` depends on what `pkg/__init__.py`
+  imports. The import graph is unchanged, so `must_not_import()` and the cycle
+  checks still report the imports as written. (#151)
 - `archetype init --infer` says when a cycle closes only through imports
   inside functions, and prefers a loop of module-level imports as the
   example.
