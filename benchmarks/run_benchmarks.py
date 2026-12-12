@@ -186,6 +186,7 @@ if __name__ == "__main__":
         ("scale-2", 2),
         ("scale-4", 4),
         ("scale-10", 10),
+        ("scale-100", 100),
     ]
 
     benchmark_results: list[BenchmarkResult] = []

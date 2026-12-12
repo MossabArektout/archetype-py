@@ -350,6 +350,32 @@ def resolve_module_file(
     return None
 
 
+def _iter_python_files(
+    root: Path,
+    package_roots: list[Path],
+    normalized_excludes: tuple[str, ...],
+) -> list[tuple[Path, Path, Path]]:
+    """Walk every package root once, collecting (package_root, file_path, resolved_path).
+
+    Directories are pruned by name (node_modules, .venv, hidden dirs, ...) so
+    the walk never descends into them, and every path is resolved exactly
+    once instead of once per import edge.
+    """
+    python_files: list[tuple[Path, Path, Path]] = []
+    for package_root in package_roots:
+        for dirpath, dirnames, filenames in os.walk(package_root):
+            dirnames[:] = [name for name in dirnames if not _is_ignored_dir(name)]
+            for filename in filenames:
+                if not filename.endswith(".py"):
+                    continue
+                file_path = Path(dirpath) / filename
+                if is_path_excluded(file_path, root, normalized_excludes):
+                    continue
+                python_files.append((package_root, file_path, file_path.resolve()))
+    python_files.sort(key=lambda item: str(item[1]))
+    return python_files
+
+
 def build_import_graph(
     project_root: Path,
     *,
@@ -360,21 +386,18 @@ def build_import_graph(
     root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
     package_roots = discover_package_roots(root, exclude_patterns=normalized_excludes)
-    python_files: list[tuple[Path, Path]] = []
 
-    for package_root in package_roots:
-        for file_path in sorted(package_root.rglob("*.py")):
-            if _in_ignored_dir(file_path, package_root):
-                continue
-            if is_path_excluded(file_path, root, normalized_excludes):
-                continue
-            python_files.append((package_root, file_path))
+    # One walk over the tree; every path is resolved exactly once.
+    python_files = _iter_python_files(root, package_roots, normalized_excludes)
 
+    file_info: list[tuple[Path, Path, Path, str]] = []
     local_modules: set[str] = set()
-    for package_root, file_path in python_files:
-        module_name = path_to_module(file_path, package_root)
-        if module_name:
-            local_modules.add(module_name)
+    for package_root, file_path, resolved_path in python_files:
+        current_module = path_to_module(file_path, package_root)
+        if not current_module:
+            continue
+        file_info.append((package_root, file_path, resolved_path, current_module))
+        local_modules.add(current_module)
 
     local_prefixes: set[str] = set()
     for module_name in local_modules:
@@ -393,12 +416,12 @@ def build_import_graph(
         imported_module: str,
         *,
         line: int | None,
-        file_path: Path,
+        resolved_path: Path,
         kind: str,
     ) -> None:
         if imported_module and is_local_module(imported_module):
             graph.add_node(imported_module)
-            site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
+            site = {"file": str(resolved_path), "line": line or 0, "kind": kind}
             sites = edge_sites.setdefault((current_module, imported_module), [])
             # One statement can name the same target twice (``import a, a``);
             # record each statement once.
@@ -408,14 +431,14 @@ def build_import_graph(
             ):
                 sites.append(site)
 
-    for package_root, file_path in python_files:
-        current_module = path_to_module(file_path, package_root)
-        if not current_module:
-            continue
+    # Parse every source file. Parsing compiles each AST (releases the GIL
+    # briefly), but the per-file work is small so thread pools add more
+    # contention than they save; keep it sequential and predictable.
+    parsed = [_parse_python_file(info[1]) for info in file_info]
 
+    for info, tree in zip(file_info, parsed):
+        package_root, file_path, resolved_path, current_module = info
         graph.add_node(current_module)
-
-        tree = _parse_python_file(file_path)
 
         for node, kind in _iter_import_nodes(tree):
             if isinstance(node, ast.Import):
@@ -424,7 +447,7 @@ def build_import_graph(
                         current_module,
                         alias.name,
                         line=getattr(node, "lineno", 0),
-                        file_path=file_path,
+                        resolved_path=resolved_path,
                         kind=kind,
                     )
 
@@ -458,7 +481,7 @@ def build_import_graph(
                             current_module,
                             candidate,
                             line=getattr(node, "lineno", 0),
-                            file_path=file_path,
+                            resolved_path=resolved_path,
                             kind=kind,
                         )
                     else:
@@ -471,7 +494,7 @@ def build_import_graph(
                         current_module,
                         base_module,
                         line=getattr(node, "lineno", 0),
-                        file_path=file_path,
+                        resolved_path=resolved_path,
                         kind=kind,
                     )
 
