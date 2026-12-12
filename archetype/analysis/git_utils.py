@@ -16,7 +16,8 @@ _IGNORED_DIRS = {"__pycache__", "venv", ".venv", "env", ".env"}
 
 def parse_date_string(date_str: str) -> date:
     """Parse an ISO date string in YYYY-MM-DD format."""
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str):
+    # [0-9], not \d: \d also matches non-ASCII digits such as Arabic-Indic ones.
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date_str):
         raise ValueError(
             f"Invalid date '{date_str}'. Expected format: YYYY-MM-DD."
         )

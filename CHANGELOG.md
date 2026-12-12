@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixed
+- Dates in `@since` and `@escalate` must use ASCII digits. A date such as
+  `000١-01-01` (with an Arabic-Indic digit) was accepted and read as
+  `0001-01-01`.
 - Moving an import to another line no longer makes `--baseline` report it
   as new. Old baseline files still work, and an extra import of the same
   module still counts as new. (#124)
