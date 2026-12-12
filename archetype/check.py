@@ -39,7 +39,7 @@ from archetype.analysis.imports import (
     edge_import_sites,
 )
 from archetype.analysis.path_filters import filter_excluded_paths
-from archetype.config import load_check_config
+from archetype.config import load_check_config, resolve_packages
 from archetype.dsl.query import load_project
 from archetype.infer import Inference, build_inferred_architecture, summarize_names
 from archetype.init import (
@@ -370,6 +370,7 @@ def check(
         effective_excludes = list(exclude_patterns)
 
     use_cache = True if effective_cache is None else effective_cache
+    effective_packages = resolve_packages(project_path, config.packages)
     try:
         load_project(
             project_path,
@@ -377,6 +378,7 @@ def check(
             no_cache=not use_cache,
             exclude_patterns=effective_excludes,
             include_type_checking=bool(config.include_type_checking_imports),
+            packages=effective_packages,
         )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)
@@ -576,6 +578,7 @@ def doctor(path: Path) -> None:
         raise SystemExit(1) from exc
 
     effective_excludes = config.exclude_patterns or []
+    effective_packages = resolve_packages(project_path, config.packages)
     structure = detect_project_structure(project_path)
     analysis_root = _analysis_root(project_path)
     package_roots = discover_package_roots(
@@ -583,13 +586,18 @@ def doctor(path: Path) -> None:
         exclude_patterns=effective_excludes,
     )
     try:
-        graph = build_import_graph(analysis_root, exclude_patterns=effective_excludes)
+        graph = build_import_graph(
+            analysis_root,
+            exclude_patterns=effective_excludes,
+            packages=effective_packages,
+        )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
     current_signatures = compute_file_signatures(
         project_path,
         exclude_patterns=effective_excludes,
+        packages=effective_packages,
     )
     _cached_graph, cached_signatures = load_cached_graph(project_path)
     cache_path = get_cache_path(project_path)
@@ -608,6 +616,8 @@ def doctor(path: Path) -> None:
         + ("found" if (project_path / "architecture.py").is_file() else "missing")
     )
     click.echo(f"Config: {_config_source(project_path)}")
+    scope_label = ", ".join(effective_packages) if effective_packages else "not restricted"
+    click.echo(f"Scope: {scope_label}")
     click.echo(f"Layout: {structure.get('layout')}")
     click.echo(f"Package: {structure.get('top_level_package') or 'not detected'}")
     click.echo(f"Analysis root: {_relative_or_absolute(analysis_root, project_path)}")
@@ -720,10 +730,12 @@ def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> 
         raise SystemExit(1) from exc
 
     effective_excludes = list(exclude_patterns) or list(config.exclude_patterns or [])
+    effective_packages = resolve_packages(project_path, config.packages)
     try:
         import_graph = build_import_graph(
             _analysis_root(project_path),
             exclude_patterns=effective_excludes,
+            packages=effective_packages,
         )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)

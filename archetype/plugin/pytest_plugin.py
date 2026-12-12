@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from archetype.analysis.models import RuleResult
-from archetype.config import load_check_config
+from archetype.config import load_check_config, resolve_packages
 from archetype.project import Project, using_project
 from archetype.reporter import format_violation
 from archetype.rule import RuleRegistry, using_registry
@@ -39,6 +39,7 @@ class ArchetypeFile(pytest.File):
             use_cache=True if config.cache is None else config.cache,
             exclude=list(config.exclude_patterns or []),
             include_type_checking=bool(config.include_type_checking_imports),
+            packages=resolve_packages(project_root, config.packages),
         )
         rule_registry = RuleRegistry()
 

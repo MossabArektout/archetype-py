@@ -260,7 +260,7 @@ def test_must_not_depend_on_catches_mixed_from_import(tmp_path: Path) -> None:
     (tmp_path / "database.py").write_text("", encoding="utf-8")
     (tmp_path / "consumer.py").write_text("from pkg import child, VALUE\n", encoding="utf-8")
 
-    load_project(tmp_path)
+    load_project(tmp_path, packages=["pkg", "database", "consumer"])
 
     with pytest.raises(AssertionError):
         imports("consumer").must_not_depend_on("database")

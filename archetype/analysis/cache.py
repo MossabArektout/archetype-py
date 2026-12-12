@@ -61,6 +61,7 @@ def compute_file_signatures(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
 ) -> _Signatures:
     """Compute file mtime and cache compatibility signatures."""
     signatures: _Signatures = {}
@@ -78,6 +79,8 @@ def compute_file_signatures(
         signatures[str(file_path.resolve())] = file_path.stat().st_mtime
     for excluded in normalized_excludes:
         signatures[f"__archetype_exclude__:{excluded}"] = -1.0
+    for package in packages or ():
+        signatures[f"__archetype_package__:{package}"] = -1.0
     signatures[_GRAPH_FORMAT_KEY] = float(GRAPH_FORMAT_VERSION)
     signatures[_ANALYZER_VERSION_KEY] = _analyzer_version()
 

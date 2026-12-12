@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import tomllib
 
@@ -19,6 +20,7 @@ class CheckConfig:
     cache: bool | None = None
     rule_policies: dict[str, str] | None = None
     include_type_checking_imports: bool | None = None
+    packages: list[str] | None = None
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -53,6 +55,18 @@ def _ensure_str_list(raw: object, *, field: str, source: str) -> list[str]:
             f"Invalid {source} '{field}': expected a string or array of strings."
         )
     return list(raw)
+
+
+def _normalize_packages(raw: object, *, field: str, source: str) -> list[str]:
+    packages: list[str] = []
+    for name in _ensure_str_list(raw, field=field, source=source):
+        candidate = name.strip().replace("\\", "/").strip("/")
+        if candidate.startswith("src/"):
+            candidate = candidate[len("src/") :]
+        candidate = candidate.rstrip("/").rstrip("*").replace("/", ".").strip(".")
+        if candidate and candidate not in packages:
+            packages.append(candidate)
+    return packages
 
 
 def _ensure_workers(raw: object, *, source: str) -> int:
@@ -126,6 +140,7 @@ def _parse_check_config(
     workers: int | None = None
     cache: bool | None = None
     include_type_checking_imports: bool | None = None
+    packages: list[str] | None = None
     rule_policies = _parse_rule_policies(payload.get("rules"), source=scope)
 
     if "format" in check_cfg:
@@ -164,6 +179,9 @@ def _parse_check_config(
             source=scope,
         )
 
+    if "packages" in check_cfg:
+        packages = _normalize_packages(check_cfg["packages"], field="packages", source=scope)
+
     return CheckConfig(
         output_format=output_format,
         quiet=quiet,
@@ -173,6 +191,7 @@ def _parse_check_config(
         cache=cache,
         rule_policies=rule_policies,
         include_type_checking_imports=include_type_checking_imports,
+        packages=packages,
     )
 
 
@@ -202,3 +221,137 @@ def load_check_config(project_root: Path) -> CheckConfig:
 def load_exclude_patterns(project_root: Path) -> list[str]:
     """Backward-compatible helper for exclusion-only lookups."""
     return list(load_check_config(project_root).exclude_patterns or [])
+
+
+_SCOPE_EXCLUDED_DIRS = {
+    "tests",
+    "test",
+    "docs",
+    "doc",
+    "scripts",
+    "build",
+    "examples",
+    "example",
+    "benchmarks",
+}
+
+
+def _package_names_in_build_value(raw: object) -> list[str]:
+    if isinstance(raw, str):
+        return [raw]
+    if not isinstance(raw, list):
+        return []
+    names: list[str] = []
+    for item in raw:
+        if isinstance(item, str):
+            names.append(item)
+        elif isinstance(item, dict) and isinstance(item.get("include"), str):
+            names.append(item["include"])
+    return names
+
+
+def detect_packages_from_pyproject(project_root: Path) -> list[str]:
+    """Read package names declared by hatch, setuptools, poetry or uv."""
+    pyproject_path = project_root.resolve() / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return []
+    try:
+        payload = _read_toml(pyproject_path)
+    except ValueError:
+        return []
+
+    tool = payload.get("tool")
+    if not isinstance(tool, dict):
+        return []
+
+    found: list[str] = []
+    hatch = tool.get("hatch")
+    if isinstance(hatch, dict):
+        build = hatch.get("build")
+        if isinstance(build, dict):
+            if "packages" in build:
+                found.extend(_package_names_in_build_value(build["packages"]))
+            targets = build.get("targets")
+            if isinstance(targets, dict):
+                for target in targets.values():
+                    if isinstance(target, dict) and "packages" in target:
+                        found.extend(_package_names_in_build_value(target["packages"]))
+
+    setuptools = tool.get("setuptools")
+    if isinstance(setuptools, dict):
+        declared = setuptools.get("packages")
+        if isinstance(declared, dict):
+            find = declared.get("find")
+            if isinstance(find, dict) and "include" in find:
+                found.extend(_package_names_in_build_value(find["include"]))
+        elif declared is not None:
+            found.extend(_package_names_in_build_value(declared))
+
+    poetry = tool.get("poetry")
+    if isinstance(poetry, dict) and "packages" in poetry:
+        found.extend(_package_names_in_build_value(poetry["packages"]))
+
+    uv = tool.get("uv")
+    if isinstance(uv, dict) and "packages" in uv:
+        found.extend(_package_names_in_build_value(uv["packages"]))
+
+    return _normalize_packages(found, field="packages", source="pyproject.toml")
+
+
+def _scope_roots(project_root: Path) -> list[Path]:
+    root = project_root.resolve()
+    roots = [root]
+    for current, dirs, _ in os.walk(root):
+        dirs[:] = [
+            name
+            for name in dirs
+            if not name.startswith(".")
+            and name not in {"__pycache__", "venv", "env", "node_modules"}
+        ]
+        if Path(current).name == "src":
+            resolved = Path(current).resolve()
+            if resolved not in roots:
+                roots.append(resolved)
+    return roots
+
+
+def _packages_with_init(root: Path) -> list[str]:
+    packages: list[str] = []
+    try:
+        children = sorted(root.iterdir())
+    except OSError:
+        return packages
+    for child in children:
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if child.name in _SCOPE_EXCLUDED_DIRS:
+            continue
+        if (child / "__init__.py").is_file():
+            packages.append(child.name)
+    return packages
+
+
+def resolve_packages(project_root: Path, configured: list[str] | None = None) -> list[str]:
+    """Resolve the packages that define the import-graph analysis scope.
+
+    An explicit ``packages`` setting wins. Otherwise the packages declared by
+    the build backend in ``pyproject.toml`` are used, followed by directories
+    containing ``__init__.py``. An empty result leaves the scope unrestricted,
+    so projects without a package still work.
+    """
+    if configured is None:
+        try:
+            configured = load_check_config(project_root).packages
+        except ValueError:
+            configured = None
+    if configured:
+        return _normalize_packages(configured, field="packages", source="configuration")
+    detected = detect_packages_from_pyproject(project_root)
+    if detected:
+        return detected
+    packages: list[str] = []
+    for root in _scope_roots(project_root):
+        for name in _packages_with_init(root):
+            if name not in packages:
+                packages.append(name)
+    return packages

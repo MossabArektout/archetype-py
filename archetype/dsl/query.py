@@ -83,6 +83,7 @@ def load_project(
     no_cache: bool = False,
     exclude_patterns: tuple[str, ...] | list[str] | None = None,
     include_type_checking: bool = False,
+    packages: list[str] | None = None,
 ) -> Project:
     """Load a project and make it the process-wide default for rules.
 
@@ -96,6 +97,7 @@ def load_project(
         use_cache=not no_cache,
         exclude=exclude_patterns,
         include_type_checking=include_type_checking,
+        packages=packages,
     )
     set_default_project(project)
     return project
