@@ -904,13 +904,22 @@ def build_inferred_architecture(
     config = load_check_config(resolved_root)
     excludes = normalize_exclude_patterns(config.exclude_patterns)
     packages = resolve_packages(resolved_root, config.packages or [])
-    graph = build_import_graph(analysis_root, exclude_patterns=excludes, packages=packages)
+    build_kwargs: dict[str, object] = (
+        {"project_root_override": resolved_root} if analysis_root != resolved_root else {}
+    )
+    graph = build_import_graph(
+        analysis_root,
+        exclude_patterns=excludes,
+        packages=packages,
+        **build_kwargs,  # type: ignore[arg-type]
+    )
     # Infer from production code only, but verify against the same graph
     # `archetype check` will see.
     production_graph = build_import_graph(
         analysis_root,
         exclude_patterns=normalize_exclude_patterns([*excludes, *_IGNORED_DIRECTORIES]),
         packages=packages,
+        **build_kwargs,  # type: ignore[arg-type]
     )
     if not config.include_type_checking_imports:
         graph = without_type_checking_imports(graph)

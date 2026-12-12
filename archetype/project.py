@@ -94,10 +94,19 @@ class Project:
         excludes = normalize_exclude_patterns(exclude)
         if packages is None:
             packages = resolve_packages(project_root)
+        # Only a distinct analysis root (a ``src/`` layout) needs the true
+        # project root forwarded; flat loads keep the exact call shape
+        # existing ``build_import_graph`` wrappers were written against.
+        build_kwargs: dict[str, object] = (
+            {"project_root_override": project_root} if analysis_root != project_root else {}
+        )
 
         if not use_cache:
             graph = build_import_graph(
-                analysis_root, exclude_patterns=excludes, packages=packages
+                analysis_root,
+                exclude_patterns=excludes,
+                packages=packages,
+                **build_kwargs,  # type: ignore[arg-type]
             )
         else:
             current_signatures = compute_file_signatures(
@@ -108,7 +117,10 @@ class Project:
                 graph = cached_graph
             else:
                 graph = build_import_graph(
-                    analysis_root, exclude_patterns=excludes, packages=packages
+                    analysis_root,
+                    exclude_patterns=excludes,
+                    packages=packages,
+                    **build_kwargs,  # type: ignore[arg-type]
                 )
                 save_cached_graph(project_root, graph, current_signatures)
                 ensure_gitignore_entry(project_root)
@@ -190,7 +202,13 @@ class Project:
 
     def module_file(self, module: str) -> Path | None:
         """Return the source file that defines ``module``, if it is local."""
-        return resolve_module_file(module, self.root, exclude_patterns=self.exclude_patterns)
+        # Discover from the project root so modules defined there (for
+        # example a top-level ``app.py`` beside a ``src/`` layout) resolve
+        # as well as modules under the analysis root.
+        search_root = self.project_root or self.root
+        return resolve_module_file(
+            module, search_root, exclude_patterns=self.exclude_patterns
+        )
 
 
 _active_project: contextvars.ContextVar[Project | None] = contextvars.ContextVar(

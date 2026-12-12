@@ -283,6 +283,115 @@ def test_doctor_prints_configured_scope(tmp_path: Path) -> None:
     assert "Scope: myapp, tests" in result.output
 
 
+def test_src_architecture_py_is_a_real_module(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src" / "myapp").mkdir(parents=True)
+    (root / "src" / "myapp" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "src" / "myapp" / "api.py").write_text(
+        "from architecture import thing\n", encoding="utf-8"
+    )
+    (root / "src" / "architecture.py").write_text("thing = 1\n", encoding="utf-8")
+    # The project-root rules file imports myapp; if it were graphed as the
+    # ``architecture`` module instead of ``src/architecture.py``, the graph
+    # would show that edge.
+    (root / "architecture.py").write_text(
+        "from myapp import api\n", encoding="utf-8"
+    )
+
+    graph = build_import_graph(root)
+
+    assert "architecture" in graph.nodes
+    assert graph.has_edge("myapp.api", "architecture")
+    assert not graph.has_edge("architecture", "myapp.api")
+
+
+def test_src_layout_architecture_module_is_checked_via_cli(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src" / "myapp").mkdir(parents=True)
+    (root / "src" / "myapp" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "src" / "myapp" / "api.py").write_text(
+        "from architecture import thing\n", encoding="utf-8"
+    )
+    (root / "src" / "architecture.py").write_text("thing = 1\n", encoding="utf-8")
+    (root / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('no-architecture-import')",
+                "def _rule() -> None:",
+                "    imports('myapp.api').must_not_import('architecture')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(cli, ["check", str(root)])
+
+    assert result.exit_code == 1, result.output
+    assert "imports architecture" in result.output
+
+
+def test_src_layout_keeps_root_top_level_module(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src" / "models").mkdir(parents=True)
+    (root / "src" / "models" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "src" / "models" / "user.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("from models import user\n", encoding="utf-8")
+
+    assert resolve_packages(root) == ["app", "models"]
+    graph = build_import_graph(root)
+    assert {"app", "models.user"} <= set(graph.nodes)
+    assert graph.has_edge("app", "models.user")
+
+    # The CLI analyzes a src layout from ``src/``; the root module that the
+    # scope resolved must still be graphed there, not silently dropped.
+    (root / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('app-must-not-import-user')",
+                "def _rule() -> None:",
+                "    imports('app').must_not_import('models.user')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(cli, ["check", str(root)])
+
+    assert result.exit_code == 1, result.output
+    assert "imports models.user" in result.output
+
+
+def test_src_layout_naming_rule_scans_root_module(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "src" / "models").mkdir(parents=True)
+    (root / "src" / "models" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app.py").write_text("class BadName:\n    pass\n", encoding="utf-8")
+    (root / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import rule",
+                "from archetype.rules import classes_in",
+                "",
+                "@rule('app-class-names')",
+                "def _rule() -> None:",
+                "    classes_in('app').all_match('Good.*')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(cli, ["check", str(root)])
+
+    assert result.exit_code == 1, result.output
+    assert "BadName" in result.output
+
+
 def test_changing_scope_invalidates_the_cached_graph(tmp_path: Path) -> None:
     root = _flat_project(tmp_path)
 

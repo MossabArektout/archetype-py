@@ -599,14 +599,20 @@ def doctor(path: Path) -> None:
     structure = detect_project_structure(project_path)
     analysis_root = _analysis_root(project_path)
     package_roots = discover_package_roots(
-        analysis_root,
+        project_path,
         exclude_patterns=effective_excludes,
+        packages=effective_packages or None,
     )
     try:
         graph = build_import_graph(
             analysis_root,
             exclude_patterns=effective_excludes,
             packages=effective_packages,
+            **(
+                {"project_root_override": project_path}
+                if analysis_root != project_path
+                else {}
+            ),
         )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)
@@ -756,10 +762,16 @@ def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> 
     effective_excludes = list(exclude_patterns) or list(config.exclude_patterns or [])
     effective_packages = resolve_packages(project_path, config.packages or [])
     try:
+        graph_root = _analysis_root(project_path)
         import_graph = build_import_graph(
-            _analysis_root(project_path),
+            graph_root,
             exclude_patterns=effective_excludes,
             packages=effective_packages,
+            **(
+                {"project_root_override": project_path}
+                if graph_root != project_path
+                else {}
+            ),
         )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)

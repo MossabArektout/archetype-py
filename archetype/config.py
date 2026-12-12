@@ -234,8 +234,14 @@ _SCOPE_EXCLUDED_DIRS = {
     "benchmarks",
 }
 
+# Tooling modules left out of the fallback scope wherever they sit at a
+# scope root. ``architecture`` is deliberately not here: only the
+# project-root ``architecture.py`` (the rules file) is tooling, so a real
+# module such as ``myapp/architecture.py`` or ``src/architecture.py``
+# stays in scope. The root case is handled where the project root is known
+# (``_scope_names`` / ``top_level_modules_out_of_scope`` below, and the
+# project-root path check in ``build_import_graph``).
 _TOOLING_MODULE_NAMES = {
-    "architecture",
     "conftest",
     "noxfile",
     "setup",
@@ -368,6 +374,10 @@ def _scope_roots(project_root: Path) -> list[Path]:
 
 def _scope_names(root: Path, *, project_root: Path) -> list[str]:
     """Return the top-level package and module names under one scope root."""
+    # Only the project-root ``architecture.py`` is the rules file; an
+    # ``architecture.py`` under ``src/``/``lib/`` (or inside a package) is a
+    # real top-level module and belongs in the fallback scope.
+    at_project_root = root == project_root.resolve()
     names: list[str] = []
     try:
         children = sorted(root.iterdir())
@@ -386,7 +396,11 @@ def _scope_names(root: Path, *, project_root: Path) -> list[str]:
             ):
                 continue
             names.append(child.name)
-        elif child.suffix == ".py" and child.stem not in _TOOLING_MODULE_NAMES:
+        elif (
+            child.suffix == ".py"
+            and child.stem not in _TOOLING_MODULE_NAMES
+            and not (at_project_root and child.stem == "architecture")
+        ):
             names.append(child.stem)
     return names
 
@@ -444,12 +458,20 @@ def top_level_modules_out_of_scope(project_root: Path, packages: list[str]) -> l
         candidates.append(lib)
     left_out: list[str] = []
     for candidate in candidates:
+        # Only the project-root ``architecture.py`` is tooling; one under
+        # ``src/``/``lib/`` is a real module, so it is reported when the
+        # scope leaves it out instead of being silently exempted.
+        at_project_root = candidate == root
         try:
             children = sorted(candidate.glob("*.py"))
         except OSError:
             continue
         for child in children:
-            if child.stem in _TOOLING_MODULE_NAMES or child.stem in scope_names:
+            if (
+                child.stem in _TOOLING_MODULE_NAMES
+                or (at_project_root and child.stem == "architecture")
+                or child.stem in scope_names
+            ):
                 continue
             left_out.append(child.relative_to(root).as_posix())
     return left_out
