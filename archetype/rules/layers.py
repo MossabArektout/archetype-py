@@ -88,17 +88,20 @@ class LayerOrderRule:
                 node_layer_index.setdefault(node, index)
 
         declared = set(node_layer_index)
+        # One expanded copy for the whole rule: rebuilding it per source module
+        # is quadratic, and the chain search only reads it.
+        dependencies = query_module._dependency_graph(graph)
         violations: list[Violation] = []
         for source in sorted(declared):
             source_index = node_layer_index[source]
             for path in query_module._indirect_paths(
-                graph,
+                dependencies,
                 source,
                 declared=declared,
                 is_target=lambda node, limit=source_index: node_layer_index.get(node, limit)
                 < limit,
             ):
-                violations.append(query_module._indirect_violation(graph, path))
+                violations.append(query_module._indirect_violation(dependencies, path))
         return violations
 
     def are_adjacent(self) -> None:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import archetype.dsl.query as query_module
 from archetype.dsl.query import load_project
 from archetype.rules import independent
 
@@ -87,3 +88,32 @@ def test_independent_indirect_follows_the_package_init(write_modules, tmp_path: 
     assert [violation.message for violation in error.value.violations] == [
         "myapp.billing.invoice → myapp.shared → myapp.orders.order"
     ]
+
+
+def test_independent_indirect_builds_the_dependency_graph_once(
+    write_modules, tmp_path: Path, monkeypatch
+) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.billing.invoice": "from myapp.shared import helpers\n",
+            "myapp.orders.order": "",
+            "myapp.shared": "from myapp.orders import order\n",
+            "myapp.shared.helpers": "",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    calls: list[object] = []
+    build = query_module._dependency_graph
+
+    def counting_build(graph):
+        calls.append(graph)
+        return build(graph)
+
+    monkeypatch.setattr(query_module, "_dependency_graph", counting_build)
+
+    with pytest.raises(AssertionError):
+        independent(["myapp.billing", "myapp.orders"], indirect=True)
+
+    assert len(calls) == 1

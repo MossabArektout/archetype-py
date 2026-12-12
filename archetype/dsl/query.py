@@ -149,6 +149,15 @@ def _dependency_graph(graph: nx.DiGraph) -> nx.DiGraph:
     imports. The import graph keeps the imports as written, because that is
     what ``must_not_import()`` and the cycle checks report; the dependency
     checks expand it here instead of changing the graph itself.
+
+    A module never depends on a package that contains it: ``pkg/a.py`` doing
+    ``from . import b`` does not make ``pkg.a`` depend on what ``pkg``'s
+    initializer imports, because the package is the module's own scope rather
+    than something it reaches into. Only the packages above an imported
+    submodule count.
+
+    Building the copy costs one pass over the edges, so callers build it once
+    per rule evaluation and pass it to every chain search they run.
     """
     expanded = graph.copy()
     for source, target, data in graph.edges(data=True):
@@ -156,6 +165,8 @@ def _dependency_graph(graph: nx.DiGraph) -> nx.DiGraph:
         for index in range(1, len(parts)):
             ancestor = ".".join(parts[:index])
             if ancestor == source or ancestor not in graph.nodes:
+                continue
+            if source.startswith(f"{ancestor}."):
                 continue
             if not expanded.has_edge(source, ancestor):
                 expanded.add_edge(source, ancestor, **data)
@@ -176,8 +187,11 @@ def _indirect_paths(
     the rule names): a chain through a declared module is already reported
     as that module's own direct import. Direct imports from ``source`` are
     left out for the same reason. Returns one path per reachable target.
+
+    ``graph`` must already be the expanded dependency graph from
+    ``_dependency_graph()``; callers build it once and reuse it, because
+    expanding it per module is quadratic on a large project.
     """
-    graph = _dependency_graph(graph)
     parents: dict[str, str] = {source: source}
     queue: deque[str] = deque([source])
     paths: list[list[str]] = []
@@ -214,8 +228,11 @@ def _indirect_paths(
 
 
 def _indirect_violation(graph: nx.DiGraph, path: list[str]) -> Violation:
-    """A violation for an import chain, located at its first import."""
-    graph = _dependency_graph(graph)
+    """A violation for an import chain, located at its first import.
+
+    ``graph`` must already be the expanded dependency graph from
+    ``_dependency_graph()``, the same one the path was found in.
+    """
     violation_file, violation_line = _edge_violation_location(graph, path[0], path[1])
     return Violation(
         module=path[0],

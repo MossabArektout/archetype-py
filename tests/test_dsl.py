@@ -343,3 +343,27 @@ def test_must_not_depend_on_follows_every_package_above_the_submodule(
 
     violations = getattr(excinfo.value, "violations", [])
     assert [violation.message for violation in violations] == ["consumer → pkg → database"]
+
+
+def test_must_not_depend_on_ignores_the_sources_own_package(tmp_path: Path) -> None:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("import database\n", encoding="utf-8")
+    (pkg / "a.py").write_text("from . import b\n", encoding="utf-8")
+    (pkg / "b.py").write_text("thing = object()\n", encoding="utf-8")
+    (tmp_path / "database.py").write_text("", encoding="utf-8")
+    (tmp_path / "consumer.py").write_text("import pkg.b\n", encoding="utf-8")
+
+    load_project(tmp_path, no_cache=True)
+
+    # pkg.a reaches pkg only because pkg contains it, which the docs exclude:
+    # a module does not inherit the initializer of its own package.
+    imports("pkg.a").must_not_depend_on("database")
+
+    # The initializer still counts for a module outside the package.
+    with pytest.raises(AssertionError) as excinfo:
+        imports("consumer").must_not_depend_on("database")
+
+    assert [violation.message for violation in excinfo.value.violations] == [
+        "consumer → pkg → database"
+    ]
