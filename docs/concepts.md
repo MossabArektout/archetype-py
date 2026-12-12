@@ -133,19 +133,22 @@ A baseline is a snapshot of the violations that exist today, so that only new on
   "group": null,
   "since_date": null,
   "module": "shop.api.routes",
+  "target": "shop.db.session",
   "file": "shop/api/routes.py",
   "line": 1,
   "message": "Module 'shop.api.routes' must not import 'shop.db' (found import to 'shop.db.session')."
 }
 ```
 
-A violation is suppressed when all seven fields match an entry exactly. Each entry suppresses one violation, so two identical violations need two entries. A rule whose violations are all suppressed passes. Because every field takes part in the match:
+A direct import matches by rule (including group and `since_date`), source module and target module. The file, line and message are kept for reference. Moving an import to another line no longer makes it appear new.
 
-- **Moving an import to another line** makes its violation show up as new. Regenerate the baseline after large edits to files it covers.
-- **Renaming a rule or a module** makes all of its entries stop matching.
+For a cycle, dependency path or check without a single import target, `target` is null. The source module, file and message identify the finding under that rule. Older snapshots without a `target` field still work: they use this file-and-message match for every finding, also ignoring line numbers.
+
+- **Adding a second import of the same target** still counts as new. Each entry suppresses one violation, not every matching import.
+- **Renaming a rule or a module** makes its entries stop matching.
 - **Fixing a violation** leaves its entry unused. Unused entries cause no errors; regenerate the baseline from time to time so it shrinks with the code.
 
-Rules that were skipped or that crashed are not affected by a baseline. To adopt archetype with a baseline step by step, see [Adopting archetype](adopting.md#2-freeze-what-exists-with-a-baseline).
+A rule passes when all its violations are suppressed. Rules that were skipped or that crashed are not affected by a baseline. To adopt archetype with a baseline step by step, see [Adopting archetype](adopting.md#2-freeze-what-exists-with-a-baseline).
 
 ## Caching
 
