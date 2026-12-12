@@ -13,6 +13,8 @@ from archetype.analysis.models import RuleResult, Violation
 
 BASELINE_VERSION = 1
 
+_BaselineKey = tuple[str | None, ...]
+
 
 @dataclass(frozen=True)
 class ViolationCounts:
@@ -32,21 +34,18 @@ def _normalize_violation_file(file: Path, project_root: Path) -> str:
         return resolved_file.as_posix()
 
 
-def _rule_violation_key(
-    *,
-    result: RuleResult,
-    violation: Violation,
-    project_root: Path,
-) -> tuple[str | int | None, ...]:
-    return (
-        result.name,
-        result.group,
-        result.since_date,
-        violation.module,
-        _normalize_violation_file(violation.file, project_root),
-        violation.line,
-        violation.message,
-    )
+def _import_target(violation: Violation) -> str | None:
+    # A path is not identified by a single edge: two cycles can start with
+    # the same import. Keep the full diagnostic for those and for non-imports.
+    return None if violation.edge_files else violation.target
+
+
+def _violation_key(
+    prefix: _BaselineKey, target: str | None, file: str, message: str
+) -> _BaselineKey:
+    if target is not None:
+        return (*prefix, target)
+    return (*prefix, None, file, message)
 
 
 def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Mapping[str, Any]:
@@ -62,6 +61,7 @@ def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Map
                     "group": result.group,
                     "since_date": result.since_date,
                     "module": violation.module,
+                    "target": _import_target(violation),
                     "file": _normalize_violation_file(violation.file, project_root),
                     "line": violation.line,
                     "message": violation.message,
@@ -77,6 +77,7 @@ def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Map
             item["file"],
             item["line"],
             item["message"],
+            item["target"] or "",
         )
     )
     return {"version": BASELINE_VERSION, "violations": entries}
@@ -114,7 +115,7 @@ def _coerce_int(value: Any, field_name: str, index: int) -> int:
     return value
 
 
-def load_baseline(path: Path) -> Counter[tuple[str | int | None, ...]]:
+def load_baseline(path: Path) -> Counter[_BaselineKey]:
     """Load baseline JSON and return a counter keyed by normalized violations."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -130,26 +131,33 @@ def load_baseline(path: Path) -> Counter[tuple[str | int | None, ...]]:
             f"Invalid baseline format at {path}: missing or invalid 'violations' array."
         )
 
-    counter: Counter[tuple[str | int | None, ...]] = Counter()
+    counter: Counter[_BaselineKey] = Counter()
     for index, entry in enumerate(violations):
         if not isinstance(entry, Mapping):
             raise ValueError(f"Invalid baseline violation at index {index}: expected object.")
-        key = (
+        prefix = (
             _coerce_str(entry.get("rule"), "rule", index),
             _coerce_optional_str(entry.get("group"), "group", index),
             _coerce_optional_str(entry.get("since_date"), "since_date", index),
             _coerce_str(entry.get("module"), "module", index),
-            _coerce_str(entry.get("file"), "file", index),
-            _coerce_int(entry.get("line"), "line", index),
-            _coerce_str(entry.get("message"), "message", index),
         )
+        target = _coerce_optional_str(entry.get("target"), "target", index)
+        file = _coerce_str(entry.get("file"), "file", index)
+        _coerce_int(entry.get("line"), "line", index)
+        message = _coerce_str(entry.get("message"), "message", index)
+        if "target" in entry:
+            key = _violation_key(prefix, target, file, message)
+        else:
+            # Legacy snapshots make no distinction between direct imports
+            # and other diagnostics. Do not try to parse a target from prose.
+            key = (*prefix, file, message)
         counter[key] += 1
     return counter
 
 
 def apply_baseline(
     results: list[RuleResult],
-    baseline_counter: Counter[tuple[str | int | None, ...]],
+    baseline_counter: Counter[_BaselineKey],
     project_root: Path,
 ) -> ViolationCounts:
     """Suppress baseline violations in-place and return violation counts."""
@@ -167,7 +175,12 @@ def apply_baseline(
         hidden: list[Violation] = []
         for violation in result.violations:
             total += 1
-            key = _rule_violation_key(result=result, violation=violation, project_root=project_root)
+            prefix = (result.name, result.group, result.since_date, violation.module)
+            file = _normalize_violation_file(violation.file, project_root)
+            key = _violation_key(prefix, _import_target(violation), file, violation.message)
+            if not baseline_counter[key]:
+                # Only a legacy entry can match both kinds of finding.
+                key = (*prefix, file, violation.message)
             if baseline_counter[key] > 0:
                 baseline_counter[key] -= 1
                 suppressed += 1

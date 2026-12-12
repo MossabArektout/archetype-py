@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixed
+- Moving an import to another line no longer makes `--baseline` report it
+  as new. Old baseline files still work, and an extra import of the same
+  module still counts as new. (#124)
 - Hidden folders (any name starting with a dot, such as `.github`,
   `.semgrep` or `.claude`) are skipped when looking for modules. Scripts in
   them were counted as a second top-level package, which stopped
