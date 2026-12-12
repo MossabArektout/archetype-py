@@ -1388,6 +1388,46 @@ def test_cli_write_baseline_creates_valid_json_file(tmp_path: Path) -> None:
     assert violation["module"] == "simple_project.api"
     assert violation["file"] == "simple_project/api.py"
     assert violation["line"] == 7
+    assert violation["target"] == "simple_project.db"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_cli_baseline_survives_a_line_shift_but_not_an_extra_import(
+    tmp_path: Path, legacy: bool
+) -> None:
+    project = _make_project_copy(tmp_path)
+    (project / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "@rule('no-db')\n"
+        "def check():\n"
+        "    imports('simple_project.api').must_not_import('simple_project.db')\n",
+        encoding="utf-8",
+    )
+    api = project / "simple_project" / "api.py"
+    source = api.read_text(encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    runner = CliRunner()
+    args = ["check", str(project), "--format", "json"]
+    assert runner.invoke(cli, [*args, "--write-baseline", str(baseline)]).exit_code == 1
+    if legacy:
+        # Snapshots written before target was added only have the original seven fields.
+        payload = json.loads(baseline.read_text(encoding="utf-8"))
+        payload["violations"][0].pop("target", None)
+        baseline.write_text(json.dumps(payload), encoding="utf-8")
+
+    args.extend(["--baseline", str(baseline)])
+    api.write_text("\n\n" + source, encoding="utf-8")
+    shifted = runner.invoke(cli, args)
+    assert shifted.exit_code == 0
+    assert json.loads(shifted.output)["violations"] == {"total": 1, "new": 0, "suppressed": 1}
+
+    api.write_text("\n\n" + source + "\nfrom simple_project import db\n", encoding="utf-8")
+    extra = runner.invoke(cli, args)
+    assert extra.exit_code == 1
+    report = json.loads(extra.output)
+    assert report["violations"] == {"total": 2, "new": 1, "suppressed": 1}
+    new_line = len(api.read_text(encoding="utf-8").splitlines())
+    assert report["rules"][0]["violations"][0]["line"] == new_line
 
 
 def test_cli_baseline_suppresses_existing_violations_and_exits_zero(tmp_path: Path) -> None:

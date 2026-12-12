@@ -34,7 +34,7 @@ Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. 
 | Check | Fails when |
 |---|---|
 | `imports(src).must_not_import(target)` | A module in `src` directly imports a module in `target`. |
-| `imports(src).must_not_depend_on(target)` | A module in `src` reaches `target` through any chain of imports. The JSON message shows the full path, e.g. `myapp.api.users → myapp.services.auth → myapp.db.session`. |
+| `imports(src).must_not_depend_on(target)` | A module in `src` reaches `target` through any chain of imports, including the packages whose `__init__.py` runs. The JSON message shows the full path, e.g. `myapp.api.users → myapp.services.auth → myapp.db.session`. |
 | `imports(src).must_only_import_from(*allowed)` | A module in `src` imports anything outside the `allowed` patterns. |
 | `imports(src).has_no_cycles()` / `no_cycles(pattern)` | The selected modules import each other in a loop. `no_cycles(pattern, allow_init_cycles=True)` allows a package and its own submodule importing each other. See [package init cycles](#package-init-cycles). |
 | `imports(src).max_depth(n)` | An import reaches more than `n` dotted segments deep. See [depth and coupling](#import-depth-and-coupling-limits). |
@@ -263,6 +263,10 @@ Each chain is reported once, at its first import, with the full path:
 ```
 
 Only chains through modules outside the listed layers or packages are added. A chain through a listed module is already reported as that module's own direct import. For one pair of modules, `imports(src).must_not_depend_on(target)` follows every chain, whatever it passes through.
+
+These chains also follow package initializers. Importing a submodule runs the `__init__.py` of every package above it, so `import myapp.db.session` depends on `myapp.db` and on whatever `myapp/db/__init__.py` imports. A rule on `myapp.db.connection` reports `myapp.api.users → myapp.db → myapp.db.connection` for that import, even though the file writes only `import myapp.db.session`.
+
+`must_not_import()` still reports only the imports written in the code, and the graph itself is unchanged. A module does not inherit the initializer of its own package: what `myapp/db/__init__.py` imports is not a dependency of `myapp.db.session`.
 
 ## Package init cycles
 

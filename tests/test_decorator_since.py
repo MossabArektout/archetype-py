@@ -131,6 +131,11 @@ def test_parse_date_string_invalid_format_raises_clear_error() -> None:
         parse_date_string("01-01-2026")
 
 
+def test_parse_date_string_rejects_non_ascii_digits() -> None:
+    with pytest.raises(ValueError, match=r"Expected format: YYYY-MM-DD"):
+        parse_date_string("000١-01-01")
+
+
 def test_get_file_last_modified_date_falls_back_to_filesystem_time_when_git_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

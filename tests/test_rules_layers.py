@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import archetype.dsl.query as query_module
 from archetype.dsl.query import load_project
 from archetype.rules import layers
 
@@ -214,3 +215,55 @@ def test_are_ordered_indirect_does_not_repeat_direct_violations(
         ("myapp.low.store", "myapp.mid.service"),
         ("myapp.mid.service", "myapp.high.views"),
     ]
+
+
+def test_are_ordered_indirect_follows_the_package_init(write_modules, tmp_path: Path) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.high.views": "",
+            "myapp.mid.service": "from myapp.helpers import sub\n",
+            "myapp.low.store": "",
+            "myapp.helpers": "from myapp.high import views\n",
+            "myapp.helpers.sub": "",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        layers(["myapp.high", "myapp.mid", "myapp.low"]).are_ordered(indirect=True)
+
+    assert [violation.message for violation in error.value.violations] == [
+        "myapp.mid.service → myapp.helpers → myapp.high.views"
+    ]
+
+
+def test_are_ordered_indirect_builds_the_dependency_graph_once(
+    write_modules, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.high.views": "",
+            "myapp.mid.service": "",
+            "myapp.low.store": "from myapp.helpers import sub\n",
+            "myapp.helpers": "from myapp.high import views\n",
+            "myapp.helpers.sub": "",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    calls: list[object] = []
+    build = query_module._dependency_graph
+
+    def counting_build(graph):
+        calls.append(graph)
+        return build(graph)
+
+    monkeypatch.setattr(query_module, "_dependency_graph", counting_build)
+
+    with pytest.raises(AssertionError):
+        layers(["myapp.high", "myapp.mid", "myapp.low"]).are_ordered(indirect=True)
+
+    # Three layer modules are searched; the expanded graph is built once.
+    assert len(calls) == 1
