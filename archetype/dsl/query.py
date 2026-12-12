@@ -353,7 +353,7 @@ class ImportQuery:
             # Single-source shortest paths: one BFS reaches every target,
             # replacing one `descendants` call plus one `shortest_path` call
             # per target.
-            paths = nx.single_source_shortest_path(self.graph, source=source)
+            paths = nx.single_source_shortest_path(dependencies, source=source)
             for target in target_nodes:
                 path = paths.get(target)
                 if not path or len(path) < 2:
