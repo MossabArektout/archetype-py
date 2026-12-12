@@ -37,7 +37,11 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import ImportSite
 from archetype.analysis.path_filters import normalize_exclude_patterns
-from archetype.analysis.pattern import find_matching_nodes, validate_pattern
+from archetype.analysis.pattern import (
+    _record_unmatched_pattern,
+    find_matching_nodes,
+    validate_pattern,
+)
 from archetype.config import resolve_packages
 
 
@@ -131,8 +135,6 @@ class Project:
         nodes = list(self.graph.nodes)
         matched = sorted(find_matching_nodes(pattern, nodes))
         if not matched:
-            from archetype.dsl.query import _record_unmatched_pattern
-
             _record_unmatched_pattern(pattern, nodes, role="Module")
         return matched
 

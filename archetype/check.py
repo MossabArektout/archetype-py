@@ -388,6 +388,19 @@ def check(
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
 
+    # A restricted scope can silently drop top-level modules (e.g. an
+    # ``app.py`` next to a packaged ``models/``). Tooling modules such as
+    # ``setup.py``/``conftest.py``/the root ``architecture.py`` are excluded
+    # by ``top_level_modules_out_of_scope``; warn about the rest so dropped
+    # code is visible, as ``doctor`` does.
+    left_out = [
+        name
+        for name in top_level_modules_out_of_scope(project_path, effective_packages)
+        if not is_path_excluded(project_path / name, project_path, effective_excludes)
+    ]
+    if left_out:
+        click.echo(f"Warning: Left out of scope: {', '.join(left_out)}", err=True)
+
     module_name = f"_archetype_user_architecture_{uuid.uuid4().hex}"
     spec = importlib.util.spec_from_file_location(module_name, architecture_file)
     if spec is None or spec.loader is None:
