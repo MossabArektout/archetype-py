@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import difflib
+import sys
 import tomllib
 
 
@@ -20,6 +22,46 @@ class CheckConfig:
     rule_policies: dict[str, str] | None = None
     include_type_checking_imports: bool | None = None
     strict: bool | None = None
+
+
+_CHECK_KEYS = frozenset(
+    {
+        "cache",
+        "exclude",
+        "excludes",
+        "format",
+        "group",
+        "include_type_checking_imports",
+        "quiet",
+        "strict",
+        "workers",
+    }
+)
+_TOP_LEVEL_KEYS = _CHECK_KEYS | {"check", "defaults", "rules"}
+_CONTAINER_KEYS = ("defaults", "check")
+
+
+def _subtable_label(scope: str, name: str) -> str:
+    if scope.startswith("[") and scope.endswith("]"):
+        return f"{scope[:-1]}.{name}]"
+    return f"{scope} [{name}]"
+
+
+def _warn_unknown_keys(
+    mapping: dict[object, object],
+    *,
+    known: frozenset[str],
+    label: str,
+) -> None:
+    for key in mapping:
+        if key in known:
+            continue
+        key_text = str(key)
+        message = f"Warning: unknown key '{key_text}' in {label}."
+        matches = difflib.get_close_matches(key_text, sorted(known))
+        if matches:
+            message += f" Did you mean '{matches[0]}'?"
+        print(message, file=sys.stderr)
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -113,12 +155,31 @@ def _parse_check_config(
     *,
     scope: str,
 ) -> CheckConfig:
-    check_cfg: dict[str, object] = {}
+    _warn_unknown_keys(payload, known=_TOP_LEVEL_KEYS, label=scope)
+    for container in _CONTAINER_KEYS:
+        raw_container = payload.get(container)
+        if isinstance(raw_container, dict):
+            _warn_unknown_keys(
+                raw_container,
+                known=_CHECK_KEYS,
+                label=_subtable_label(scope, container),
+            )
+
     raw_defaults = payload.get("defaults")
+    raw_check = payload.get("check")
     if isinstance(raw_defaults, dict):
-        check_cfg = raw_defaults
+        check_cfg = dict(raw_defaults)
     else:
-        check_cfg = payload
+        check_cfg = dict(payload)
+
+    if raw_check is not None:
+        if not isinstance(raw_check, dict):
+            raise ValueError(f"Invalid {scope} 'check': expected a TOML table.")
+        if "exclude" in raw_check:
+            check_cfg.pop("excludes", None)
+        elif "excludes" in raw_check:
+            check_cfg.pop("exclude", None)
+        check_cfg.update(raw_check)
 
     output_format: str | None = None
     quiet: bool | None = None
@@ -168,19 +229,6 @@ def _parse_check_config(
 
     if "strict" in check_cfg:
         strict = _ensure_bool(check_cfg["strict"], field="strict", source=scope)
-
-    # `strict` may also sit in a nested `[tool.archetype.check]` table (or
-    # `[check]` in archetype.toml). The top-level/defaults value wins when
-    # both are set.
-    if strict is None:
-        nested_check = payload.get("check", check_cfg.get("check"))
-        if nested_check is not None:
-            if not isinstance(nested_check, dict):
-                raise ValueError(f"Invalid {scope} 'check': expected a TOML table.")
-            if "strict" in nested_check:
-                strict = _ensure_bool(
-                    nested_check["strict"], field="check.strict", source=scope
-                )
 
     return CheckConfig(
         output_format=output_format,
