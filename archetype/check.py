@@ -1793,3 +1793,8 @@ def completion(shell: str | None) -> None:
         raise SystemExit(1)
     complete = completion_class(cli, {}, "archetype", "_ARCHETYPE_COMPLETE")
     click.echo(complete.source())
+
+
+from archetype.ai.commands import ai as _ai_group  # noqa: E402
+
+cli.add_command(_ai_group)
