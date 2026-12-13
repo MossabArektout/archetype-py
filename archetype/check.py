@@ -787,9 +787,17 @@ def _echo_inference_summary(inference: Inference) -> None:
     )
 
     rows: list[tuple[str, str]] = []
-    rows.append(
-        ("Layers", " → ".join(short(inference.layers)) if inference.layers else "none found")
-    )
+    if inference.layers:
+        layers_text = " → ".join(short(inference.layers))
+    elif inference.rejected_layers:
+        layers_text = (
+            f"none proposed ({inference.rejected_upward} imports go against the best order found)"
+        )
+    else:
+        layers_text = "none found"
+    rows.append(("Layers", layers_text))
+    if inference.shared:
+        rows.append(("Shared", ", ".join(short(inference.shared))))
     if inference.layers_leaky and len(inference.enforced_layers) >= 2:
         rows.append(("Enforced", " → ".join(short(inference.enforced_layers))))
     rows.append(

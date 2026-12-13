@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Fixed
+- `archetype init --infer` no longer puts `settings` or `config` on top of
+  the layer order. Packages named `settings`, `config`, `conf`,
+  `configuration` or `constants` are treated as shared: every layer may
+  import them. When the best layer order still has more than 10 imports
+  going upward, no layers rule is proposed, and the generated file explains
+  why.
 - `archetype init --infer` says "1 of them closes" instead of "1 of them
   close" when one import cycle closes only through imports inside functions.
 - Dates in `@since` and `@escalate` must use ASCII digits. A date such as
