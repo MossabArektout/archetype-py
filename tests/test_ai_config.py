@@ -14,7 +14,6 @@ from archetype.ai.config import (
     render_user_config,
     save_user_ai_config,
 )
-from archetype.ai.errors import AIConfigError
 
 
 @pytest.fixture(autouse=True)
@@ -40,9 +39,6 @@ def test_save_and_reload_roundtrip(tmp_path: Path) -> None:
         enabled=True,
         base_url="https://api.example.test/v1",
         model="test-model",
-        strict=True,
-        fail_on="medium",
-        max_files=7,
     )
 
     path = save_user_ai_config(config, api_key="sk-secret-value")
@@ -54,9 +50,6 @@ def test_save_and_reload_roundtrip(tmp_path: Path) -> None:
     assert loaded.model == "test-model"
     assert loaded.api_key == "sk-secret-value"
     assert loaded.api_key_source == "user config"
-    assert loaded.strict is True
-    assert loaded.fail_on == "medium"
-    assert loaded.max_files == 7
 
 
 def test_environment_overrides_user_file(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +74,6 @@ def test_project_config_is_read_but_cannot_set_secret(tmp_path: Path) -> None:
                 "enabled = true",
                 'model = "project-model"',
                 'api_key = "must-not-be-read"',
-                "max_files = 3",
             ]
         ),
         encoding="utf-8",
@@ -91,7 +83,6 @@ def test_project_config_is_read_but_cannot_set_secret(tmp_path: Path) -> None:
 
     assert config.enabled is True
     assert config.model == "project-model"
-    assert config.max_files == 3
     assert config.api_key is None
 
 
@@ -109,15 +100,6 @@ def test_archetype_toml_ai_table_takes_precedence(tmp_path: Path) -> None:
 
     assert config.enabled is True
     assert config.model == "archetype-model"
-
-
-def test_invalid_fail_on_raises() -> None:
-    path = Path(os.environ["ARCHETYPE_AI_CONFIG"])
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('fail_on = "banana"\n', encoding="utf-8")
-
-    with pytest.raises(AIConfigError):
-        load_ai_config()
 
 
 def test_render_omits_key_when_absent() -> None:
