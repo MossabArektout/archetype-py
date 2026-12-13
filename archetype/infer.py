@@ -64,6 +64,14 @@ _IGNORED_SEGMENTS = {
     "tests",
 }
 
+# Test files left out of inference wherever they sit, including loose
+# `test_*.py` / `*_test.py` files inside production packages (some projects,
+# such as Saleor, keep a `tests/` folder inside each package instead).
+_IGNORED_TEST_FILES = (
+    "test_*.py",
+    "*_test.py",
+)
+
 # Directories whose code is left out of inference even when it sits inside a
 # discovered package root (for example `examples/*/src`).
 _IGNORED_DIRECTORIES = (
@@ -539,10 +547,14 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
             continue
         if any(_within(candidate, protected) for protected, _, _ in inference.protected):
             continue
+        # Test and other ignored modules are already left out of `modules`
+        # above; leave them out here too, since this scan reads the raw graph.
         importers = {
             source
             for source, target in graph.edges
-            if _within(target, candidate) and not _within(source, candidate)
+            if _within(target, candidate)
+            and not _within(source, candidate)
+            and not any(_is_ignored_segment(part) for part in source.split("."))
         }
         outsiders = {source for source in importers if not _within(source, parent)}
         is_internal = candidate.rsplit(".", 1)[-1] == "internal"
@@ -957,7 +969,9 @@ def build_inferred_architecture(
     # `archetype check` will see.
     production_graph = build_import_graph(
         analysis_root,
-        exclude_patterns=normalize_exclude_patterns([*excludes, *_IGNORED_DIRECTORIES]),
+        exclude_patterns=normalize_exclude_patterns(
+            [*excludes, *_IGNORED_DIRECTORIES, *_IGNORED_TEST_FILES]
+        ),
     )
     if not config.include_type_checking_imports:
         graph = without_type_checking_imports(graph)
