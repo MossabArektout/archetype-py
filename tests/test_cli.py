@@ -164,6 +164,59 @@ def test_cli_reports_invalid_python_source_without_traceback(tmp_path: Path) -> 
     assert "Error: failed to parse" in result.output
     assert str(invalid_file) in result.output
     assert "invalid syntax" in result.output
+    # A project module may use syntax from a newer Python than the one
+    # archetype runs on, so the error keeps that hint.
+    assert "archetype reads code with the Python it runs on" in result.output
+    assert "run archetype with that Python version" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_cli_reports_architecture_syntax_error_without_newer_python_hint(
+    tmp_path: Path,
+) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\ndef r(:\n    pass\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path)])
+
+    assert result.exit_code == 1
+    assert (
+        "Error: architecture.py has a syntax error on line 3, column 7: invalid syntax"
+        in result.output
+    )
+    # The rules file is written by hand: a typo there is not newer-Python
+    # syntax, so the hint given for project modules is left out.
+    assert "run archetype with that Python version" not in result.output
+    assert "archetype reads code with the Python it runs on" not in result.output
+    assert "failed to parse" not in result.output
+    assert "Traceback" not in result.output
+
+
+def test_cli_reports_architecture_syntax_error_in_src_layout(tmp_path: Path) -> None:
+    # In a src layout the graph build only parses files under src/, so the
+    # broken rules file is reported when the CLI loads it instead.
+    package = tmp_path / "src" / "app"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "main.py").write_text("", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import rule\n\ndef r(:\n    pass\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(tmp_path), "--no-cache"])
+
+    assert result.exit_code == 1
+    assert (
+        "Error: architecture.py has a syntax error on line 3, column 7: invalid syntax"
+        in result.output
+    )
+    assert "run archetype with that Python version" not in result.output
     assert "Traceback" not in result.output
 
 

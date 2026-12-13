@@ -37,6 +37,7 @@ from archetype.analysis.imports import (
     build_import_graph,
     discover_package_roots,
     edge_import_sites,
+    format_rules_syntax_error,
 )
 from archetype.analysis.path_filters import filter_excluded_paths
 from archetype.config import load_check_config
@@ -396,6 +397,23 @@ def check(
     try:
         sys.path.insert(0, str(project_path))
         spec.loader.exec_module(module)
+    except SyntaxError as exc:
+        # The graph build above usually reports a broken architecture.py
+        # first, but it never parses the rules file in a src layout (or when
+        # it is excluded), so a syntax error can still surface here. Only
+        # reformat it when it is in architecture.py itself, not in a module
+        # that architecture.py imports.
+        if (
+            exc.filename is not None
+            and Path(exc.filename).resolve() == architecture_file.resolve()
+        ):
+            click.echo(f"Error: {format_rules_syntax_error(exc)}", err=True)
+        else:
+            click.echo(
+                f"Error: failed to import architecture.py from {architecture_file}: {exc}",
+                err=True,
+            )
+        raise SystemExit(1) from exc
     except Exception as exc:  # noqa: BLE001
         click.echo(
             f"Error: failed to import architecture.py from {architecture_file}: {exc}",

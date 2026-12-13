@@ -23,6 +23,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from archetype.analysis.imports import format_rules_syntax_error
 from archetype.analysis.models import RuleResult, Violation
 from archetype.config import load_check_config
 from archetype.init import detect_project_structure
@@ -96,6 +97,18 @@ def _load_rules_file(rules_file: Path, project_root: Path) -> None:
         try:
             sys.path.insert(0, str(project_root))
             spec.loader.exec_module(module)
+        except SyntaxError as exc:
+            # As in the CLI: in a src layout the graph build never parses the
+            # rules file, so its syntax error surfaces here. Keep the
+            # SyntaxError type, but report the file the way the CLI does.
+            if (
+                exc.filename is not None
+                and Path(exc.filename).resolve() == rules_file.resolve()
+            ):
+                raise SyntaxError(
+                    format_rules_syntax_error(exc, file_name=rules_file.name)
+                ) from exc
+            raise
         finally:
             sys.path[:] = original_sys_path
 

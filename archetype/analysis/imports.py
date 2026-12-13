@@ -189,14 +189,32 @@ class ImportGraphBuildError(ValueError):
     """Raised when a Python file cannot be read or parsed for graph building."""
 
 
-def _syntax_error_reason(exc: SyntaxError) -> str:
+def _syntax_error_location(exc: SyntaxError) -> str:
     location_parts = []
     if exc.lineno is not None:
         location_parts.append(f"line {exc.lineno}")
     if exc.offset is not None:
         location_parts.append(f"column {exc.offset}")
-    location = f" ({', '.join(location_parts)})" if location_parts else ""
-    return f"{exc.msg}{location}"
+    return ", ".join(location_parts)
+
+
+def _syntax_error_reason(exc: SyntaxError) -> str:
+    location = _syntax_error_location(exc)
+    suffix = f" ({location})" if location else ""
+    return f"{exc.msg}{suffix}"
+
+
+def format_rules_syntax_error(exc: SyntaxError, file_name: str = "architecture.py") -> str:
+    """Return a syntax-error message for the rules file.
+
+    The rules file is code the user wrote by hand, so a syntax error there
+    is almost always a typo: unlike a project module, there is no point
+    suggesting a newer Python.
+    """
+    location = _syntax_error_location(exc)
+    if location:
+        return f"{file_name} has a syntax error on {location}: {exc.msg}"
+    return f"{file_name} has a syntax error: {exc.msg}"
 
 
 def _parse_python_file(file_path: Path) -> ast.AST:
@@ -208,6 +226,11 @@ def _parse_python_file(file_path: Path) -> ast.AST:
     try:
         return ast.parse(source, filename=str(file_path))
     except SyntaxError as exc:
+        # A file called architecture.py is the rules file (the pytest plugin
+        # collects rules files by that name too), so report it as one
+        # instead of suggesting a newer Python. See format_rules_syntax_error.
+        if file_path.name == "architecture.py":
+            raise ImportGraphBuildError(format_rules_syntax_error(exc)) from exc
         running = f"{sys.version_info.major}.{sys.version_info.minor}"
         raise ImportGraphBuildError(
             f"failed to parse {file_path}: {_syntax_error_reason(exc)}. "

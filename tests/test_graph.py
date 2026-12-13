@@ -126,6 +126,25 @@ def test_build_import_graph_reports_invalid_python_source(tmp_path: Path) -> Non
     assert "run archetype with that Python version" in message
 
 
+def test_build_import_graph_reports_architecture_syntax_error_without_newer_python_hint(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "architecture.py").write_text("def r(:\n    pass\n", encoding="utf-8")
+
+    try:
+        build_import_graph(tmp_path)
+    except ImportGraphBuildError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("Expected invalid architecture.py to fail graph building.")
+
+    # The rules file is written by hand, so a syntax error there is a typo,
+    # not newer-Python syntax: no hint, and no "failed to parse" prefix.
+    assert message == "architecture.py has a syntax error on line 1, column 7: invalid syntax"
+    assert "run archetype with that Python version" not in message
+    assert "archetype reads code with the Python it runs on" not in message
+
+
 def test_build_import_graph_skips_hidden_directories(tmp_path: Path) -> None:
     package = tmp_path / "myapp"
     package.mkdir()

@@ -374,6 +374,26 @@ def test_project_helpers_describe_the_graph(tmp_path: Path) -> None:
     assert project.module_file("shop.db").name == "db.py"
 
 
+def test_run_reports_architecture_syntax_error_in_src_layout(tmp_path: Path) -> None:
+    # In a src layout the graph build only parses files under src/, so the
+    # broken rules file is reported when run() loads it: same message as the
+    # CLI, without the newer-Python hint given for project modules.
+    package = tmp_path / "src" / "app"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "main.py").write_text("", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import rule\n\ndef r(:\n    pass\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        SyntaxError,
+        match=r"architecture\.py has a syntax error on line 3, column 7: invalid syntax",
+    ):
+        archetype.run(tmp_path)
+
+
 def test_load_project_still_sets_the_default_project() -> None:
     project = archetype.load_project(Path(__file__).parent / "fixtures" / "simple_project")
 
