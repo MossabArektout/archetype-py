@@ -375,6 +375,63 @@ def test_test_and_example_code_is_left_out_of_inference(tmp_path: Path) -> None:
     assert all(component.startswith("myapp.") for component in inferred.inference.components)
 
 
+def test_nested_tests_folder_importing_upward_is_not_a_layer_leak(tmp_path: Path) -> None:
+    # Some projects (Saleor, for one) keep a `tests/` folder inside each
+    # package. Test modules there import upward all the time -- a db test
+    # exercising the api -- and must not be counted as layer leaks.
+    project = _project(
+        tmp_path,
+        {
+            **LAYERED_APP,
+            "myapp/db/tests/test_session.py": "from myapp.api import routes\n",
+            "myapp/db/test_session.py": "from myapp.api import routes\n",
+            "myapp/db/session_test.py": "from myapp.api import routes\n",
+        },
+    )
+
+    inferred = _infer(project)
+    inference = inferred.inference
+
+    assert inference.layers == [
+        "myapp.api",
+        "myapp.services",
+        "myapp.repositories",
+        "myapp.db",
+    ]
+    assert inference.layer_leaks == []
+    assert inference.leaks == []
+    assert inference.components == [
+        "myapp.api",
+        "myapp.db",
+        "myapp.repositories",
+        "myapp.services",
+    ]
+    assert inference.module_count == 9
+    assert "db -> api at" not in inferred.content
+
+
+def test_loose_test_files_importing_an_internal_package_are_not_outsiders(
+    tmp_path: Path,
+) -> None:
+    # Loose `test_*.py` / `*_test.py` files sit inside production packages, so
+    # the directory exclusions alone do not leave them out of inference: they
+    # would otherwise look like outside code importing an internal package.
+    project = _project(
+        tmp_path,
+        {
+            "myapp/auth/login.py": "from myapp.auth.internal import tokens\n",
+            "myapp/auth/internal/tokens.py": "",
+            "myapp/api/routes.py": "from myapp.auth import login\n",
+            "myapp/api/test_routes.py": "from myapp.auth.internal import tokens\n",
+            "myapp/api/routes_test.py": "from myapp.auth.internal import tokens\n",
+        },
+    )
+
+    inferred = _infer(project)
+
+    assert inferred.inference.protected == [("myapp.auth.internal", "myapp.auth", False)]
+
+
 def test_src_layout_is_analyzed_from_src(tmp_path: Path) -> None:
     project = _project(tmp_path, {f"src/{path}": source for path, source in LAYERED_APP.items()})
     (project / "src" / "__init__.py").unlink(missing_ok=True)
