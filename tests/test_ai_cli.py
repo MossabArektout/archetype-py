@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import ast
-import json
 import os
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
-from archetype.ai import commands as ai_commands
 from archetype.ai.config import load_ai_config
-from archetype.ai.review import Finding, ReviewContext, ReviewReport
 from archetype.check import cli
 
 
@@ -29,8 +26,8 @@ def test_ai_help_lists_commands() -> None:
 
     assert result.exit_code == 0
     assert "setup" in result.output
-    assert "review" in result.output
     assert "interview" in result.output
+    assert "review" not in result.output
 
 
 def test_setup_show_reports_disabled_config() -> None:
@@ -55,7 +52,6 @@ def test_setup_non_interactive_persists_settings() -> None:
             "https://api.example.test/v1",
             "--model",
             "test-model",
-            "--strict",
         ],
     )
 
@@ -64,50 +60,6 @@ def test_setup_non_interactive_persists_settings() -> None:
     assert config.enabled is True
     assert config.model == "test-model"
     assert config.api_key == "sk-test-value"
-    assert config.strict is True
-
-
-def test_review_refuses_when_disabled() -> None:
-    result = CliRunner().invoke(cli, ["ai", "review", ".", "--file", "archetype/__init__.py"])
-
-    assert result.exit_code == 1
-    assert "disabled" in result.output.lower()
-
-
-def test_review_prints_findings_and_strict_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ARCHETYPE_AI_ENABLED", "true")
-    monkeypatch.setenv("ARCHETYPE_AI_API_KEY", "sk-test")
-    context = ReviewContext(
-        project_root=Path("."),
-        scope="pkg",
-        standards="",
-        graph_facts="",
-        code_blocks="",
-        targets=["pkg/api.py"],
-    )
-    report = ReviewReport(
-        summary="One concern.",
-        findings=[Finding(severity="high", summary="API imports DB", file="pkg/api.py", line=7)],
-    )
-    monkeypatch.setattr(ai_commands, "build_review_context", lambda *args, **kwargs: context)
-    monkeypatch.setattr(ai_commands, "run_review", lambda *args, **kwargs: report)
-
-    advisory = CliRunner().invoke(cli, ["ai", "review", ".", "--file", "archetype/__init__.py"])
-    strict = CliRunner().invoke(
-        cli,
-        ["ai", "review", ".", "--file", "archetype/__init__.py", "--strict", "--fail-on", "high"],
-    )
-    structured = CliRunner().invoke(
-        cli,
-        ["ai", "review", ".", "--file", "archetype/__init__.py", "--json"],
-    )
-
-    assert advisory.exit_code == 0
-    assert "API imports DB" in advisory.output
-    assert strict.exit_code == 1
-    payload = json.loads(structured.output)
-    assert payload["findings"][0]["severity"] == "high"
-    assert payload["model"]
 
 
 def test_interview_template_mentions_questions() -> None:
