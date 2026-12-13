@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +14,7 @@ from archetype.ai.config import (
     mask_api_key,
     save_user_ai_config,
     user_config_path,
+    validate_base_url,
     with_overrides,
 )
 from archetype.ai.errors import AIConfigError, AIError
@@ -54,9 +54,15 @@ def _fail(message: str, code: int = 1) -> None:
     raise SystemExit(code)
 
 
-def _load_config(project_path: Path, *, overrides: dict[str, object] | None = None):
+def _load_config(
+    *,
+    overrides: dict[str, object] | None = None,
+    include_environment: bool = True,
+):
     try:
-        return load_ai_config(project_path, overrides=overrides)
+        return load_ai_config(
+            overrides=overrides, include_environment=include_environment
+        )
     except AIConfigError as exc:
         _fail(str(exc))
 
@@ -64,13 +70,17 @@ def _load_config(project_path: Path, *, overrides: dict[str, object] | None = No
 def _require_ready(config) -> None:
     if not config.enabled:
         _fail(
-            "AI features are disabled for this project.\n"
-            "Enable them with `archetype ai setup`, or set "
-            "ARCHETYPE_AI_ENABLED=true."
+            "AI features are disabled.\n"
+            "Enable them with `archetype ai setup`."
+        )
+    if not config.base_url or not config.model:
+        _fail(
+            "AI is not fully configured.\n"
+            "Run `archetype ai setup` to choose a base URL and model."
         )
     if not config.api_key:
         _fail(
-            "No API key is configured.\n"
+            "No API key was found.\n"
             f"Run `archetype ai setup` or set {config.api_key_env} "
             "in your environment."
         )
@@ -85,9 +95,10 @@ def _scope(project_path: Path) -> str:
 def ai() -> None:
     """Optional AI-assisted architecture rule authoring.
 
-    AI is opt-in and disabled by default. Run `archetype ai setup` to choose a
-    provider, model, and API key. Archetype never sends code anywhere unless
-    you explicitly run one of these commands.
+    AI is opt-in and disabled by default. Run `archetype ai setup` to choose an
+    endpoint, a model, and the environment variable that holds your key.
+    Archetype never sends code anywhere unless you explicitly run one of these
+    commands.
     """
 
 
@@ -99,102 +110,104 @@ def ai() -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
 )
 @click.option("--show", is_flag=True, default=False, help="Show the resolved configuration.")
-@click.option("--reset", is_flag=True, default=False, help="Disable AI and remove the stored key.")
+@click.option("--reset", is_flag=True, default=False, help="Disable AI.")
 @click.option("--base-url", default=None, help="OpenAI-compatible API base URL.")
-@click.option("--model", default=None, help="Model name, e.g. gpt-4o-mini or llama3.1.")
-@click.option("--api-key", default=None, help="API key to store (prefer the interactive prompt).")
+@click.option("--model", default=None, help="Model name to use for completions.")
 @click.option("--api-key-env", default=None, help="Environment variable that holds the key.")
-@click.option("--non-interactive", is_flag=True, default=False, help="Do not prompt; use flags/env.")
-@click.option("--verify", is_flag=True, default=False, help="Make a small request to verify the key.")
+@click.option("--non-interactive", is_flag=True, default=False, help="Do not prompt; use flags only.")
+@click.option("--verify", is_flag=True, default=False, help="Make a small request to verify the configuration.")
 def setup(
     path: Path,
     show: bool,
     reset: bool,
     base_url: str | None,
     model: str | None,
-    api_key: str | None,
     api_key_env: str | None,
     non_interactive: bool,
     verify: bool,
 ) -> None:
     """Configure AI settings in a user-level file (never inside the repository)."""
-    project_path = path.resolve()
-    current = _load_config(project_path)
+    del path  # settings live in a user-level file; the repository is never read
 
     if show:
+        current = _load_config()
         click.echo("Archetype AI configuration")
         click.echo("==========================")
         click.echo(f"Config file: {current.config_path or user_config_path()}")
         click.echo(f"Enabled: {current.enabled}")
-        click.echo(f"Provider: {current.provider}")
-        click.echo(f"Base URL: {current.base_url}")
-        click.echo(f"Model: {current.model}")
+        click.echo(f"Base URL: {current.base_url or '(not set)'}")
+        click.echo(f"Model: {current.model or '(not set)'}")
         click.echo(f"API key source: {current.api_key_source}")
         click.echo(f"API key: {mask_api_key(current.api_key)}")
         click.echo(f"Timeout: {current.timeout_seconds:g}s")
         raise SystemExit(0)
 
+    current = _load_config(include_environment=False)
+
     if reset:
-        reset_config = replace(current, enabled=False, api_key=None)
-        target = save_user_ai_config(reset_config, api_key=None)
-        click.echo(f"Disabled AI and cleared the stored key in {target}.")
+        target = save_user_ai_config(replace(current, enabled=False))
+        click.echo(f"Disabled AI in {target}.")
         raise SystemExit(0)
 
     interactive = not non_interactive
-    selected_base_url = base_url
-    selected_model = model
-    selected_key_env = api_key_env
-    typed_key = api_key or ""
+    selected_base_url = base_url or current.base_url
+    selected_model = model or current.model
+    selected_key_env = api_key_env or current.api_key_env
 
     if interactive:
         click.echo(
             "This writes a user-level config file, never your repository:\n"
             f"  {user_config_path()}\n"
-            "You can also supply the key through an environment variable."
+            "The API key itself is read from an environment variable and is "
+            "never stored."
         )
         selected_base_url = click.prompt(
             "Base URL",
-            default=base_url or current.base_url,
+            default=selected_base_url or "",
+            show_default=bool(selected_base_url),
         )
-        selected_model = click.prompt("Model", default=model or current.model)
+        selected_model = click.prompt(
+            "Model",
+            default=selected_model or "",
+            show_default=bool(selected_model),
+        )
         selected_key_env = click.prompt(
             "API key environment variable",
-            default=api_key_env or current.api_key_env,
+            default=selected_key_env,
         )
-        typed_key = click.prompt(
-            "API key (leave blank to keep the existing key or use the environment)",
-            default="",
-            hide_input=True,
-            show_default=False,
+
+    if not selected_base_url or not selected_base_url.strip():
+        _fail(
+            "A base URL is required. Run `archetype ai setup --base-url ... "
+            "--model ...`."
         )
+    if not selected_model or not selected_model.strip():
+        _fail(
+            "A model is required. Run `archetype ai setup --base-url ... "
+            "--model ...`."
+        )
+    try:
+        validate_base_url(selected_base_url.strip())
+    except AIConfigError as exc:
+        _fail(str(exc))
 
     updated = with_overrides(
         current,
         enabled=True,
-        base_url=selected_base_url,
-        model=selected_model,
-        api_key_env=selected_key_env,
+        base_url=selected_base_url.strip(),
+        model=selected_model.strip(),
+        api_key_env=selected_key_env.strip(),
     )
 
-    if typed_key.strip():
-        stored_key: str | None = typed_key.strip()
-    elif current.api_key_source == "user config":
-        stored_key = current.api_key
-    else:
-        stored_key = None
-
-    save_config = replace(updated, api_key=None)
-    target = save_user_ai_config(save_config, api_key=stored_key)
+    target = save_user_ai_config(updated)
     click.echo(f"Saved AI configuration to {target}.")
-    if stored_key is None and not os.environ.get(updated.api_key_env):
-        click.echo(
-            f"Note: no key was stored. Set {updated.api_key_env} before running "
-            "AI commands."
-        )
+    click.echo("Set the API key in your environment before running AI commands:")
+    click.echo(f"  bash:       export {updated.api_key_env}='...'")
+    click.echo(f"  PowerShell: $env:{updated.api_key_env}='...'")
     click.echo("Next: archetype ai interview .")
 
     if verify:
-        verified = _load_config(project_path)
+        verified = _load_config()
         _require_ready(verified)
         try:
             reply = LLMClient(verified).complete(
@@ -267,7 +280,7 @@ def interview(
 
     extra_code: str | None = None
     if policy.strip():
-        config = _load_config(project_path, overrides={"model": model})
+        config = _load_config(overrides={"model": model})
         _require_ready(config)
         try:
             extra_code, _ = draft_rule_with_ai(

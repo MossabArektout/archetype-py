@@ -107,6 +107,10 @@ class LLMClient:
         transport: Transport | None = None,
         sleeper: Sleeper | None = None,
     ) -> None:
+        if not config.base_url:
+            raise AIConfigError("No base URL is configured. Run `archetype ai setup`.")
+        if not config.model:
+            raise AIConfigError("No model is configured. Run `archetype ai setup`.")
         if not config.api_key:
             raise AIConfigError(
                 "No API key is configured. Run `archetype ai setup` or set "
