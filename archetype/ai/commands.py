@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from dataclasses import replace
@@ -12,14 +11,13 @@ import click
 
 from archetype.ai.client import LLMClient
 from archetype.ai.config import (
-    VALID_FAIL_ON,
     load_ai_config,
     mask_api_key,
     save_user_ai_config,
     user_config_path,
     with_overrides,
 )
-from archetype.ai.errors import AIConfigError, AIError, AIRequestError, AIResponseError
+from archetype.ai.errors import AIConfigError, AIError
 from archetype.ai.interview import (
     draft_rule_with_ai,
     generate_rules,
@@ -31,14 +29,7 @@ from archetype.ai.interview import (
     summarize_validation,
     validate_generated_source,
 )
-from archetype.ai.review import (
-    build_review_context,
-    format_review_text,
-    load_standards,
-    run_review,
-    should_fail,
-)
-from archetype.config import load_check_config
+from archetype.ai.standards import load_standards
 from archetype.init import detect_project_structure
 
 _FULL_DRAFT_IMPORTS = "\n".join(
@@ -92,7 +83,7 @@ def _scope(project_path: Path) -> str:
 
 @click.group("ai", no_args_is_help=True)
 def ai() -> None:
-    """Optional AI-assisted architecture review and rule authoring.
+    """Optional AI-assisted architecture rule authoring.
 
     AI is opt-in and disabled by default. Run `archetype ai setup` to choose a
     provider, model, and API key. Archetype never sends code anywhere unless
@@ -113,13 +104,6 @@ def ai() -> None:
 @click.option("--model", default=None, help="Model name, e.g. gpt-4o-mini or llama3.1.")
 @click.option("--api-key", default=None, help="API key to store (prefer the interactive prompt).")
 @click.option("--api-key-env", default=None, help="Environment variable that holds the key.")
-@click.option("--strict/--no-strict", default=None, help="Fail runs when AI findings reach the threshold.")
-@click.option(
-    "--fail-on",
-    type=click.Choice(VALID_FAIL_ON),
-    default=None,
-    help="Severity threshold for strict mode.",
-)
 @click.option("--non-interactive", is_flag=True, default=False, help="Do not prompt; use flags/env.")
 @click.option("--verify", is_flag=True, default=False, help="Make a small request to verify the key.")
 def setup(
@@ -130,8 +114,6 @@ def setup(
     model: str | None,
     api_key: str | None,
     api_key_env: str | None,
-    strict: bool | None,
-    fail_on: str | None,
     non_interactive: bool,
     verify: bool,
 ) -> None:
@@ -150,9 +132,6 @@ def setup(
         click.echo(f"API key source: {current.api_key_source}")
         click.echo(f"API key: {mask_api_key(current.api_key)}")
         click.echo(f"Timeout: {current.timeout_seconds:g}s")
-        click.echo(f"Strict: {current.strict} (fail on: {current.fail_on})")
-        click.echo(f"Max files: {current.max_files}")
-        click.echo(f"Max snippet chars: {current.max_snippet_chars}")
         raise SystemExit(0)
 
     if reset:
@@ -165,8 +144,6 @@ def setup(
     selected_base_url = base_url
     selected_model = model
     selected_key_env = api_key_env
-    selected_strict = strict
-    selected_fail_on = fail_on
     typed_key = api_key or ""
 
     if interactive:
@@ -190,16 +167,6 @@ def setup(
             hide_input=True,
             show_default=False,
         )
-        selected_strict = click.confirm(
-            "Should AI findings fail the run in strict mode?",
-            default=current.strict if strict is None else strict,
-        )
-        if selected_strict:
-            selected_fail_on = click.prompt(
-                "Fail on severity",
-                type=click.Choice(VALID_FAIL_ON),
-                default=fail_on or current.fail_on,
-            )
 
     updated = with_overrides(
         current,
@@ -207,8 +174,6 @@ def setup(
         base_url=selected_base_url,
         model=selected_model,
         api_key_env=selected_key_env,
-        strict=selected_strict,
-        fail_on=selected_fail_on,
     )
 
     if typed_key.strip():
@@ -226,8 +191,7 @@ def setup(
             f"Note: no key was stored. Set {updated.api_key_env} before running "
             "AI commands."
         )
-    click.echo("Next: archetype ai review .")
-    click.echo("Or:   archetype ai interview .")
+    click.echo("Next: archetype ai interview .")
 
     if verify:
         verified = _load_config(project_path)
@@ -244,97 +208,6 @@ def setup(
         except AIError as exc:
             _fail(f"Verification failed: {exc}", 2)
         click.echo(f"Verified model {verified.model}: {reply.strip()[:80]}")
-    raise SystemExit(0)
-
-
-@ai.command("review")
-@click.argument(
-    "path",
-    required=False,
-    default=".",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-)
-@click.option("--file", "files", multiple=True, help="Review a specific file (repeatable).")
-@click.option("--changed-from", default=None, help="Review files changed from a git ref.")
-@click.option("--max-files", type=click.IntRange(1), default=None, help="Maximum files to review.")
-@click.option("--max-chars", type=click.IntRange(500), default=None, help="Code size budget.")
-@click.option("--question", "questions", multiple=True, help="Add a custom hard question (repeatable).")
-@click.option("--json", "as_json", is_flag=True, default=False, help="Emit structured JSON.")
-@click.option("--strict/--no-strict", default=None, help="Fail the run on findings at the threshold.")
-@click.option(
-    "--fail-on",
-    type=click.Choice(VALID_FAIL_ON),
-    default=None,
-    help="Severity threshold for strict mode.",
-)
-@click.option("--model", default=None, help="Override the configured model.")
-@click.option("--no-graph", is_flag=True, default=False, help="Do not send import-graph facts.")
-def review(
-    path: Path,
-    files: tuple[str, ...],
-    changed_from: str | None,
-    max_files: int | None,
-    max_chars: int | None,
-    questions: tuple[str, ...],
-    as_json: bool,
-    strict: bool | None,
-    fail_on: str | None,
-    model: str | None,
-    no_graph: bool,
-) -> None:
-    """Ask the configured model to review code against the declared standards."""
-    project_path = path.resolve()
-    config = _load_config(project_path, overrides={"model": model})
-    _require_ready(config)
-
-    try:
-        excludes = list(load_check_config(project_path).exclude_patterns or [])
-    except ValueError as exc:
-        _fail(str(exc))
-    try:
-        context = build_review_context(
-            project_path,
-            files=list(files) or None,
-            changed_from=changed_from,
-            excludes=excludes,
-            max_files=max_files or config.max_files,
-            max_snippet_chars=max_chars or config.max_snippet_chars,
-            include_graph=not no_graph,
-        )
-    except ValueError as exc:
-        _fail(str(exc))
-
-    if not context.targets:
-        _fail(
-            "No Python files were selected for review. Pass --file, "
-            "--changed-from, or check the project path."
-        )
-
-    try:
-        report = run_review(config, context, extra_questions=questions)
-    except AIRequestError as exc:
-        _fail(f"AI request failed: {exc}", 2)
-    except AIResponseError as exc:
-        _fail(f"AI response could not be parsed: {exc}", 2)
-    except AIConfigError as exc:
-        _fail(str(exc))
-
-    if as_json:
-        payload = {
-            "model": config.model,
-            "reviewed": list(context.targets),
-            "truncated": context.truncated,
-            "discovered": context.discovered,
-            **report.to_dict(),
-        }
-        click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
-    else:
-        click.echo(format_review_text(report, context))
-
-    effective_strict = config.strict if strict is None else strict
-    effective_fail_on = fail_on or config.fail_on
-    if effective_strict and should_fail(report, effective_fail_on):
-        raise SystemExit(1)
     raise SystemExit(0)
 
 
