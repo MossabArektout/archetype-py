@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+- `archetype check --strict` (or `strict = true` in the config file) exits
+  `1` when any rule warns, including patterns that match no modules. Use it
+  in CI so a typo'd pattern cannot pass silently. (#168)
+
 ### Fixed
 - `archetype init --infer` says "1 of them closes" instead of "1 of them
   close" when one import cycle closes only through imports inside functions.

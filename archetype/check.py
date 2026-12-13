@@ -239,6 +239,20 @@ def cli() -> None:
     help="Show full output including passing and skipped rules.",
 )
 @click.option(
+    "--strict",
+    "strict",
+    flag_value=True,
+    default=None,
+    help="Exit 1 when any rule warns, including patterns that match no modules.",
+)
+@click.option(
+    "--no-strict",
+    "strict",
+    flag_value=False,
+    default=None,
+    help="Do not fail the run for warnings (overrides 'strict = true' in the config file).",
+)
+@click.option(
     "--format",
     "output_format",
     type=click.Choice(["text", "json", "sarif"]),
@@ -316,6 +330,7 @@ def check(
     path: Path,
     group_filter: str | None,
     quiet: bool | None,
+    strict: bool | None,
     output_format: str,
     cache: bool | None,
     write_baseline_path: Path | None,
@@ -356,6 +371,7 @@ def check(
 
     effective_output_format = _resolved_value("output_format", output_format, config.output_format)
     effective_quiet = _resolved_value("quiet", quiet, config.quiet)
+    effective_strict = _resolved_value("strict", strict, config.strict)
     effective_group_filter = _resolved_value("group_filter", group_filter, config.group_filter)
     effective_cache = _resolved_value("cache", cache, config.cache)
     effective_workers = _resolved_value("workers", workers, config.workers)
@@ -473,6 +489,7 @@ def check(
         for result in results
         if (not result.passed and not result.warned) or result.timed_out
     )
+    warned = sum(1 for result in results if result.warned)
     codeowners = load_codeowners(project_path)
     if record_trend_path is not None:
         entry = build_trend_entry(results, violation_counts)
@@ -522,7 +539,7 @@ def check(
             results, project_root=project_path, codeowners=codeowners
         ):
             click.echo(annotation, err=True)
-    raise SystemExit(0 if failed == 0 else 1)
+    raise SystemExit(1 if failed or (effective_strict and warned) else 0)
 
 
 def _config_source(project_path: Path) -> str:
