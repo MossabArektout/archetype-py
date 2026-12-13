@@ -56,6 +56,8 @@ dev = [
   "pytest-cov",
   "hypothesis",
   "hatch",
+  "mypy",
+  "types-networkx",
 ]
 # Benchmarks are run with `python benchmarks/run_benchmarks.py`
 # and regression tests with `pytest -m benchmark`.
@@ -100,3 +102,11 @@ exclude_lines = [
     "raise NotImplementedError",
     "if TYPE_CHECKING:",
 ]
+
+[tool.mypy]
+# networkx ships no inline types; the types-networkx stub package (in the
+# dev extra) covers it when installed. The override keeps a bare mypy
+# install (without the stub package) from failing on the import.
+[[tool.mypy.overrides]]
+module = ["networkx", "networkx.*"]
+ignore_missing_imports = true

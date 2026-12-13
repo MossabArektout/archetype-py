@@ -56,10 +56,13 @@ git checkout -b fix/import-graph-relative-resolution
 # 3) Run the full test suite
 pytest
 
-# 4) Run Archetype checks against this codebase
+# 4) Run mypy on the public API (mypy is in the dev extra installed above)
+mypy --strict archetype/api.py archetype/project.py
+
+# 5) Run Archetype checks against this codebase
 archetype check .
 
-# 5) Commit and push your branch
+# 6) Commit and push your branch
 git add -A
 git commit -m "Fix relative import resolution in graph builder"
 git push -u origin fix/import-graph-relative-resolution
@@ -69,6 +72,7 @@ Open a pull request from your branch to `main`.
 ## Pull request guidelines
 - The PR description explains what changed and why.
 - All tests pass.
+- `mypy --strict archetype/api.py archetype/project.py` passes.
 - `archetype check .` passes.
 - New features include tests.
 - Commit messages are clear and descriptive.
@@ -93,6 +97,7 @@ AI-assisted contributions are welcome. If you use them:
 
 ## How to test
 - [ ] Ran full test suite: `pytest`
+- [ ] Ran type checks: `mypy --strict archetype/api.py archetype/project.py`
 - [ ] Ran architecture checks: `archetype check .`
 
 ## Related issue
@@ -101,6 +106,7 @@ Closes #
 ## Checklist
 - [ ] PR description explains what changed and why
 - [ ] All tests pass
+- [ ] `mypy --strict archetype/api.py archetype/project.py` passes
 - [ ] `archetype check .` passes
 - [ ] New features include tests
 - [ ] Commit messages are clear and descriptive
