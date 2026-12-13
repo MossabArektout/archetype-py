@@ -208,6 +208,22 @@ def test_cli_reports_rules_file_syntax_error_in_src_layout(tmp_path: Path) -> No
     assert "Traceback" not in result.output
 
 
+def test_cli_reports_syntax_error_in_imported_helper(tmp_path: Path) -> None:
+    package = tmp_path / "src" / "myapp"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text("import broken_helper\n", encoding="utf-8")
+    (tmp_path / "broken_helper.py").write_text("\n\n\ndef broken(:\n", encoding="utf-8")
+
+    result = CliRunner().invoke(cli, ["check", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "Error: failed to import architecture.py from" in result.output
+    assert "broken_helper.py, line 4" in result.output
+    assert "architecture.py has a syntax error" not in result.output
+    assert "Traceback" not in result.output
+
+
 def test_cli_reports_invalid_file_encoding_without_traceback(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     unreadable_file = project_path / "simple_project" / "bad_encoding.py"
