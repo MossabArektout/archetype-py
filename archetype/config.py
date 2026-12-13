@@ -20,6 +20,7 @@ class CheckConfig:
     rule_policies: dict[str, str] | None = None
     include_type_checking_imports: bool | None = None
     packages: list[str] | None = None
+    strict: bool | None = None
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -60,8 +61,10 @@ def _normalize_packages(raw: object, *, field: str, source: str) -> list[str]:
     packages: list[str] = []
     for name in _ensure_str_list(raw, field=field, source=source):
         candidate = name.strip().replace("\\", "/").strip("/")
-        if candidate.startswith("src/"):
-            candidate = candidate[len("src/") :]
+        for prefix in ("src/", "lib/"):
+            if candidate.startswith(prefix):
+                candidate = candidate[len(prefix) :]
+                break
         candidate = candidate.rstrip("/").rstrip("*").replace("/", ".").strip(".")
         if candidate and candidate not in packages:
             packages.append(candidate)
@@ -140,6 +143,7 @@ def _parse_check_config(
     cache: bool | None = None
     include_type_checking_imports: bool | None = None
     packages: list[str] | None = None
+    strict: bool | None = None
     rule_policies = _parse_rule_policies(payload.get("rules"), source=scope)
 
     if "format" in check_cfg:
@@ -180,6 +184,21 @@ def _parse_check_config(
 
     if "packages" in check_cfg:
         packages = _normalize_packages(check_cfg["packages"], field="packages", source=scope)
+    if "strict" in check_cfg:
+        strict = _ensure_bool(check_cfg["strict"], field="strict", source=scope)
+
+    # `strict` may also sit in a nested `[tool.archetype.check]` table (or
+    # `[check]` in archetype.toml). The top-level/defaults value wins when
+    # both are set.
+    if strict is None:
+        nested_check = payload.get("check", check_cfg.get("check"))
+        if nested_check is not None:
+            if not isinstance(nested_check, dict):
+                raise ValueError(f"Invalid {scope} 'check': expected a TOML table.")
+            if "strict" in nested_check:
+                strict = _ensure_bool(
+                    nested_check["strict"], field="check.strict", source=scope
+                )
 
     return CheckConfig(
         output_format=output_format,
@@ -191,6 +210,7 @@ def _parse_check_config(
         rule_policies=rule_policies,
         include_type_checking_imports=include_type_checking_imports,
         packages=packages,
+        strict=strict,
     )
 
 

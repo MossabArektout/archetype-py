@@ -403,3 +403,18 @@ def test_changing_scope_invalidates_the_cached_graph(tmp_path: Path) -> None:
     )
     second = Project.load(root)
     assert "tests.test_api" in second.graph
+
+
+def test_explicit_lib_prefixed_packages_strip_lib_prefix(tmp_path: Path) -> None:
+    (tmp_path / "lib" / "myapp").mkdir(parents=True)
+    (tmp_path / "lib" / "myapp" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "lib" / "myapp" / "core.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.archetype]\npackages = ["lib/myapp"]\n',
+        encoding="utf-8",
+    )
+
+    cfg = load_check_config(tmp_path)
+    assert cfg.packages == ["myapp"]
+    graph = build_import_graph(tmp_path / "lib", packages=cfg.packages)
+    assert "myapp.core" in graph.nodes
