@@ -37,6 +37,7 @@ from archetype.analysis.imports import (
     build_import_graph,
     discover_package_roots,
     edge_import_sites,
+    format_rules_syntax_error,
 )
 from archetype.analysis.path_filters import filter_excluded_paths
 from archetype.config import load_check_config
@@ -189,6 +190,15 @@ def _count_violations(results: list[RuleResult]) -> ViolationCounts:
         total += len(result.violations) + len(result.suppressed_violations)
         suppressed += len(result.suppressed_violations)
     return ViolationCounts(total=total, new=total - suppressed, suppressed=suppressed)
+
+
+def _is_rules_file_error(exc: SyntaxError, architecture_file: Path) -> bool:
+    if not exc.filename:
+        return False
+    try:
+        return architecture_file.samefile(exc.filename)
+    except (OSError, ValueError):
+        return False
 
 
 @click.group()
@@ -423,10 +433,11 @@ def check(
         sys.path.insert(0, str(project_path))
         spec.loader.exec_module(module)
     except Exception as exc:  # noqa: BLE001
-        click.echo(
-            f"Error: failed to import architecture.py from {architecture_file}: {exc}",
-            err=True,
-        )
+        if isinstance(exc, SyntaxError) and _is_rules_file_error(exc, architecture_file):
+            message = format_rules_syntax_error(architecture_file, exc)
+        else:
+            message = f"failed to import architecture.py from {architecture_file}: {exc}"
+        click.echo(f"Error: {message}", err=True)
         raise SystemExit(1) from exc
     finally:
         sys.path = original_sys_path

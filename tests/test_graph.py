@@ -126,6 +126,50 @@ def test_build_import_graph_reports_invalid_python_source(tmp_path: Path) -> Non
     assert "run archetype with that Python version" in message
 
 
+def test_build_import_graph_reports_rules_file_syntax_error_without_version_hint(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import rule\n\ndef r(:\n    pass\n",
+        encoding="utf-8",
+    )
+
+    try:
+        build_import_graph(tmp_path)
+    except ImportGraphBuildError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("Expected rules file syntax error to fail graph building.")
+
+    assert message == "architecture.py has a syntax error on line 3, column 7: invalid syntax"
+    assert "archetype reads code with the Python it runs on" not in message
+    assert "newer Python" not in message
+
+
+def test_build_import_graph_keeps_version_hint_for_package_module_named_architecture(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    module_file = package / "architecture.py"
+    module_file.write_text("def broken(:\n    pass\n", encoding="utf-8")
+
+    try:
+        build_import_graph(tmp_path)
+    except ImportGraphBuildError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("Expected invalid package module to fail graph building.")
+
+    assert f"failed to parse {module_file}" in message
+    assert "archetype reads code with the Python it runs on" in message
+    assert "run archetype with that Python version" in message
+
+
 def test_build_import_graph_skips_hidden_directories(tmp_path: Path) -> None:
     package = tmp_path / "myapp"
     package.mkdir()
