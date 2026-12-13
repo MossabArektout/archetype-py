@@ -139,6 +139,19 @@ def test_cli_exits_one_when_architecture_file_missing(tmp_path: Path) -> None:
     assert str(project_path / "architecture.py") in result.output
 
 
+def test_cli_exits_one_when_architecture_file_defines_no_rules(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n", encoding="utf-8"
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path)])
+
+    assert result.exit_code == 1
+    assert "Warning: architecture.py defines no rules." in result.output
+
+
 def test_cli_reports_invalid_python_source_without_traceback(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     invalid_file = project_path / "simple_project" / "broken.py"
@@ -794,7 +807,10 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
 
     captured: dict[str, object | None] = {"no_cache": None, "exclude_patterns": None}
 
@@ -827,7 +843,10 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
 
     captured: dict[str, object | None] = {"exclude_patterns": None}
 
@@ -968,7 +987,10 @@ def test_cli_defaults_from_archetype_toml_are_applied(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
     (project_path / "archetype.toml").write_text(
         "\n".join(
             [
@@ -1037,7 +1059,7 @@ def test_cli_defaults_from_archetype_toml_accept_sarif_format(
 ) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
-        "from archetype import rule\n",
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
         encoding="utf-8",
     )
     (project_path / "archetype.toml").write_text(
@@ -1058,7 +1080,10 @@ def test_cli_flags_override_archetype_toml_defaults(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
     (project_path / "archetype.toml").write_text(
         "\n".join(
             [

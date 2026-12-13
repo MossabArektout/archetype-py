@@ -410,6 +410,11 @@ def check(
         workers=effective_workers or 1,
         rule_policies=config.rule_policies,
     )
+    # Fail rather than pass vacuously when architecture.py registered no
+    # rules. A group filter keeps its own no-match message below instead.
+    if effective_group_filter is None and not registry.rules and not results:
+        click.echo("Warning: architecture.py defines no rules.", err=True)
+        raise SystemExit(1)
     violation_counts = _count_violations(results)
 
     if write_baseline_path is not None:
