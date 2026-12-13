@@ -50,6 +50,7 @@ The settings can sit at the top of the file, as above, or inside a `[defaults]` 
 | [`exclude`](#exclude) | string or list of strings | none | `--exclude` |
 | [`format`](#format) | `"text"`, `"json"` or `"sarif"` | `"text"` | `--format` |
 | [`quiet`](#quiet) | boolean | `false` | `--quiet` / `--no-quiet` |
+| [`strict`](#strict) | boolean | `false` | `--strict` / `--no-strict` |
 | [`group`](#group) | string | all groups | `--group` |
 | [`workers`](#workers) | integer, 1 or more | `1` | `--workers` |
 | [`cache`](#cache) | boolean | `true` | `--cache` / `--no-cache` |
@@ -85,6 +86,25 @@ The report format of `archetype check`: `"text"` for people, `"json"` for script
 ### `quiet`
 
 When `true`, text output shows only failing and warning rules.
+
+### `strict`
+
+When `true`, `archetype check` exits `1` when any rule warns, not only when a rule fails. That covers `@warn` rules, rules set to the `"warning"` policy, and patterns that match no modules (usually a typo or a stale name after a rename). Set it in CI so a rule that checks nothing cannot pass silently:
+
+=== "pyproject.toml"
+
+    ```toml
+    [tool.archetype.check]
+    strict = true
+    ```
+
+=== "archetype.toml"
+
+    ```toml
+    strict = true
+    ```
+
+`strict = true` at the top level of `[tool.archetype]` (or in a `[defaults]` table) means the same thing. The `--strict` flag turns it on for one run, and `--no-strict` turns it off again when the config file enables it. See [Exit codes](usage.md#exit-codes).
 
 ### `group`
 

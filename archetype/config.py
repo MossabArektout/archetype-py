@@ -19,6 +19,7 @@ class CheckConfig:
     cache: bool | None = None
     rule_policies: dict[str, str] | None = None
     include_type_checking_imports: bool | None = None
+    strict: bool | None = None
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -126,6 +127,7 @@ def _parse_check_config(
     workers: int | None = None
     cache: bool | None = None
     include_type_checking_imports: bool | None = None
+    strict: bool | None = None
     rule_policies = _parse_rule_policies(payload.get("rules"), source=scope)
 
     if "format" in check_cfg:
@@ -164,6 +166,22 @@ def _parse_check_config(
             source=scope,
         )
 
+    if "strict" in check_cfg:
+        strict = _ensure_bool(check_cfg["strict"], field="strict", source=scope)
+
+    # `strict` may also sit in a nested `[tool.archetype.check]` table (or
+    # `[check]` in archetype.toml). The top-level/defaults value wins when
+    # both are set.
+    if strict is None:
+        nested_check = payload.get("check", check_cfg.get("check"))
+        if nested_check is not None:
+            if not isinstance(nested_check, dict):
+                raise ValueError(f"Invalid {scope} 'check': expected a TOML table.")
+            if "strict" in nested_check:
+                strict = _ensure_bool(
+                    nested_check["strict"], field="check.strict", source=scope
+                )
+
     return CheckConfig(
         output_format=output_format,
         quiet=quiet,
@@ -173,6 +191,7 @@ def _parse_check_config(
         cache=cache,
         rule_policies=rule_policies,
         include_type_checking_imports=include_type_checking_imports,
+        strict=strict,
     )
 
 

@@ -189,17 +189,29 @@ class ImportGraphBuildError(ValueError):
     """Raised when a Python file cannot be read or parsed for graph building."""
 
 
-def _syntax_error_reason(exc: SyntaxError) -> str:
+def _syntax_error_location_parts(exc: SyntaxError) -> list[str]:
     location_parts = []
     if exc.lineno is not None:
         location_parts.append(f"line {exc.lineno}")
     if exc.offset is not None:
         location_parts.append(f"column {exc.offset}")
+    return location_parts
+
+
+def _syntax_error_reason(exc: SyntaxError) -> str:
+    location_parts = _syntax_error_location_parts(exc)
     location = f" ({', '.join(location_parts)})" if location_parts else ""
     return f"{exc.msg}{location}"
 
 
-def _parse_python_file(file_path: Path) -> ast.AST:
+def format_rules_syntax_error(file_path: Path, exc: SyntaxError) -> str:
+    """Format a syntax error in a rules file without the newer-Python hint."""
+    location_parts = _syntax_error_location_parts(exc)
+    location = f" on {', '.join(location_parts)}" if location_parts else ""
+    return f"{file_path.name} has a syntax error{location}: {exc.msg}"
+
+
+def _parse_python_file(file_path: Path, *, is_rules_file: bool = False) -> ast.AST:
     """Read and parse a Python file, raising ImportGraphBuildError on failure."""
     try:
         source = read_source(file_path)
@@ -208,6 +220,8 @@ def _parse_python_file(file_path: Path) -> ast.AST:
     try:
         return ast.parse(source, filename=str(file_path))
     except SyntaxError as exc:
+        if is_rules_file:
+            raise ImportGraphBuildError(format_rules_syntax_error(file_path, exc)) from exc
         running = f"{sys.version_info.major}.{sys.version_info.minor}"
         raise ImportGraphBuildError(
             f"failed to parse {file_path}: {_syntax_error_reason(exc)}. "
@@ -431,10 +445,14 @@ def build_import_graph(
             ):
                 sites.append(site)
 
+    rules_file = root / "architecture.py"
     # Parse every source file. Parsing compiles each AST (releases the GIL
     # briefly), but the per-file work is small so thread pools add more
     # contention than they save; keep it sequential and predictable.
-    parsed = [_parse_python_file(info[1]) for info in file_info]
+    parsed = [
+        _parse_python_file(info[1], is_rules_file=(info[2] == rules_file))
+        for info in file_info
+    ]
 
     for info, tree in zip(file_info, parsed):
         package_root, file_path, resolved_path, current_module = info

@@ -139,6 +139,19 @@ def test_cli_exits_one_when_architecture_file_missing(tmp_path: Path) -> None:
     assert str(project_path / "architecture.py") in result.output
 
 
+def test_cli_exits_one_when_architecture_file_defines_no_rules(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n", encoding="utf-8"
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path)])
+
+    assert result.exit_code == 1
+    assert "Warning: architecture.py defines no rules." in result.output
+
+
 def test_cli_reports_invalid_python_source_without_traceback(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     invalid_file = project_path / "simple_project" / "broken.py"
@@ -164,6 +177,63 @@ def test_cli_reports_invalid_python_source_without_traceback(tmp_path: Path) -> 
     assert "Error: failed to parse" in result.output
     assert str(invalid_file) in result.output
     assert "invalid syntax" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_cli_reports_rules_file_syntax_error_without_version_hint(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\ndef r(:\n    pass\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path)])
+
+    assert result.exit_code == 1
+    assert (
+        "Error: architecture.py has a syntax error on line 3, column 7: invalid syntax"
+        in result.output
+    )
+    assert "archetype reads code with the Python it runs on" not in result.output
+    assert "newer Python" not in result.output
+    assert "Traceback" not in result.output
+
+
+def test_cli_reports_rules_file_syntax_error_in_src_layout(tmp_path: Path) -> None:
+    package = tmp_path / "src" / "myapp"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "core.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import rule\n\ndef r(:\n    pass\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert (
+        "Error: architecture.py has a syntax error on line 3, column 7: invalid syntax"
+        in result.output
+    )
+    assert "Traceback" not in result.output
+
+
+def test_cli_reports_syntax_error_in_imported_helper(tmp_path: Path) -> None:
+    package = tmp_path / "src" / "myapp"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text("import broken_helper\n", encoding="utf-8")
+    (tmp_path / "broken_helper.py").write_text("\n\n\ndef broken(:\n", encoding="utf-8")
+
+    result = CliRunner().invoke(cli, ["check", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "Error: failed to import architecture.py from" in result.output
+    assert "broken_helper.py, line 4" in result.output
+    assert "architecture.py has a syntax error" not in result.output
     assert "Traceback" not in result.output
 
 
@@ -341,6 +411,141 @@ def test_cli_warns_when_rule_pattern_matches_no_modules(tmp_path: Path) -> None:
     assert "⚠ misspelled-source" in result.output
     assert "Source pattern 'simple_project.mian' matched 0 modules." in result.output
     assert "simple_project.main" in result.output
+
+
+def _write_misspelled_source_rule(project_path: Path) -> None:
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('misspelled-source')",
+                "def _rule_misspelled_source() -> None:",
+                "    imports('simple_project.mian').must_not_import('simple_project.db')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_cli_strict_exits_one_when_rule_pattern_matches_no_modules(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_misspelled_source_rule(project_path)
+    runner = CliRunner()
+
+    without_strict = runner.invoke(cli, ["check", str(project_path)])
+    with_strict = runner.invoke(cli, ["check", str(project_path), "--strict"])
+
+    assert without_strict.exit_code == 0
+    assert with_strict.exit_code == 1
+    assert "⚠ misspelled-source" in with_strict.output
+    assert "Source pattern 'simple_project.mian' matched 0 modules." in with_strict.output
+    assert "Summary: 0 passed, 0 failed, 1 warned, 0 skipped, 1 total rules." in with_strict.output
+
+
+def test_cli_strict_exits_zero_when_all_rules_pass(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('main-does-not-import-db')",
+                "def _rule_main_not_db() -> None:",
+                "    imports('simple_project.main').must_not_import('simple_project.db')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path), "--strict"])
+
+    assert result.exit_code == 0
+    assert "Summary: 1 passed, 0 failed, 0 warned, 0 skipped, 1 total rules." in result.output
+
+
+def test_cli_strict_exits_one_when_warn_rule_has_violations(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule, warn",
+                "",
+                "@rule('warn-only-rule')",
+                "@warn",
+                "def _warn_only_rule() -> None:",
+                "    imports('simple_project.api').must_not_import('simple_project.db')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    without_strict = runner.invoke(cli, ["check", str(project_path)])
+    with_strict = runner.invoke(cli, ["check", str(project_path), "--strict"])
+
+    assert without_strict.exit_code == 0
+    assert with_strict.exit_code == 1
+    assert "⚠ warn-only-rule" in with_strict.output
+
+
+def test_cli_strict_from_archetype_toml_exits_one_on_warning(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_misspelled_source_rule(project_path)
+    (project_path / "archetype.toml").write_text("strict = true\n", encoding="utf-8")
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path)])
+
+    assert result.exit_code == 1
+    assert "⚠ misspelled-source" in result.output
+
+
+def test_cli_strict_from_pyproject_check_table_exits_one_on_warning(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_misspelled_source_rule(project_path)
+    (project_path / "pyproject.toml").write_text(
+        "[tool.archetype.check]\nstrict = true\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path)])
+
+    assert result.exit_code == 1
+    assert "⚠ misspelled-source" in result.output
+
+
+def test_cli_no_strict_overrides_config_strict_true(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_misspelled_source_rule(project_path)
+    (project_path / "archetype.toml").write_text("strict = true\n", encoding="utf-8")
+    runner = CliRunner()
+
+    from_config = runner.invoke(cli, ["check", str(project_path)])
+    overridden = runner.invoke(cli, ["check", str(project_path), "--no-strict"])
+
+    assert from_config.exit_code == 1
+    assert overridden.exit_code == 0
+    assert "⚠ misspelled-source" in overridden.output
+
+
+def test_cli_strict_json_still_reports_warned_and_exits_one(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_misspelled_source_rule(project_path)
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path), "--strict", "--format", "json"])
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    assert payload["summary"]["failed"] == 0
+    assert payload["summary"]["warned"] == 1
+    assert payload["rules"][0]["status"] == "warned"
 
 
 def test_cli_shows_allowed_set_once_for_must_only_import_from(tmp_path: Path) -> None:
@@ -794,7 +999,10 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
 
     captured: dict[str, object | None] = {"no_cache": None, "exclude_patterns": None}
 
@@ -827,7 +1035,10 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
 
     captured: dict[str, object | None] = {"exclude_patterns": None}
 
@@ -968,7 +1179,10 @@ def test_cli_defaults_from_archetype_toml_are_applied(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
     (project_path / "archetype.toml").write_text(
         "\n".join(
             [
@@ -1037,7 +1251,7 @@ def test_cli_defaults_from_archetype_toml_accept_sarif_format(
 ) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
-        "from archetype import rule\n",
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
         encoding="utf-8",
     )
     (project_path / "archetype.toml").write_text(
@@ -1058,7 +1272,10 @@ def test_cli_flags_override_archetype_toml_defaults(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
-    (project_path / "architecture.py").write_text("from archetype import rule\n", encoding="utf-8")
+    (project_path / "architecture.py").write_text(
+        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        encoding="utf-8",
+    )
     (project_path / "archetype.toml").write_text(
         "\n".join(
             [

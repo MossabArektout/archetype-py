@@ -4,6 +4,19 @@ on:
   push:
     branches:
       - main
+    # Deploy only when something the site shows can change: the pages, the
+    # site's code, the API reference (built from archetype/ docstrings) and
+    # the root files the pages include with --8<--.
+    paths:
+      - "docs/**"
+      - "website/**"
+      - "archetype/**"
+      - "CHANGELOG.md"
+      - "CONTRIBUTING.md"
+      - "CODE_OF_CONDUCT.md"
+      - "SECURITY.md"
+      - "LICENSE"
+      - ".github/workflows/docs.yml"
   pull_request:
   workflow_dispatch:
 

@@ -37,6 +37,7 @@ from archetype.analysis.imports import (
     build_import_graph,
     discover_package_roots,
     edge_import_sites,
+    format_rules_syntax_error,
 )
 from archetype.analysis.path_filters import filter_excluded_paths
 from archetype.config import load_check_config
@@ -191,10 +192,26 @@ def _count_violations(results: list[RuleResult]) -> ViolationCounts:
     return ViolationCounts(total=total, new=total - suppressed, suppressed=suppressed)
 
 
+def _is_rules_file_error(exc: SyntaxError, architecture_file: Path) -> bool:
+    if not exc.filename:
+        return False
+    try:
+        return architecture_file.samefile(exc.filename)
+    except (OSError, ValueError):
+        return False
+
+
 @click.group()
 @click.version_option(package_name="archetype-py", prog_name="archetype")
 def cli() -> None:
-    """Archetype CLI."""
+    """Enforce architectural rules as code in Python projects.
+
+    \b
+    Examples:
+      archetype init --infer             Generate rules from your existing imports
+      archetype check                    Run architecture rules
+      archetype check --format sarif     Write results in SARIF format for CI tools
+    """
     if sys.platform == "win32":
         # Windows can default stdout/stderr to a legacy codepage (e.g. cp1252)
         # when not attached to a real console, such as under pre-commit or a
@@ -237,6 +254,20 @@ def cli() -> None:
     flag_value=False,
     default=None,
     help="Show full output including passing and skipped rules.",
+)
+@click.option(
+    "--strict",
+    "strict",
+    flag_value=True,
+    default=None,
+    help="Exit 1 when any rule warns, including patterns that match no modules.",
+)
+@click.option(
+    "--no-strict",
+    "strict",
+    flag_value=False,
+    default=None,
+    help="Do not fail the run for warnings (overrides 'strict = true' in the config file).",
 )
 @click.option(
     "--format",
@@ -316,6 +347,7 @@ def check(
     path: Path,
     group_filter: str | None,
     quiet: bool | None,
+    strict: bool | None,
     output_format: str,
     cache: bool | None,
     write_baseline_path: Path | None,
@@ -326,7 +358,10 @@ def check(
     github_annotations: bool,
     record_trend_path: Path | None,
 ) -> None:
-    """Run architecture rules against a Python project."""
+    """Run architecture rules on a project.
+
+    Checks the project's import graph against the rules in architecture.py.
+    """
     project_path = path.resolve()
     architecture_file = project_path / "architecture.py"
 
@@ -356,6 +391,7 @@ def check(
 
     effective_output_format = _resolved_value("output_format", output_format, config.output_format)
     effective_quiet = _resolved_value("quiet", quiet, config.quiet)
+    effective_strict = _resolved_value("strict", strict, config.strict)
     effective_group_filter = _resolved_value("group_filter", group_filter, config.group_filter)
     effective_cache = _resolved_value("cache", cache, config.cache)
     effective_workers = _resolved_value("workers", workers, config.workers)
@@ -397,10 +433,11 @@ def check(
         sys.path.insert(0, str(project_path))
         spec.loader.exec_module(module)
     except Exception as exc:  # noqa: BLE001
-        click.echo(
-            f"Error: failed to import architecture.py from {architecture_file}: {exc}",
-            err=True,
-        )
+        if isinstance(exc, SyntaxError) and _is_rules_file_error(exc, architecture_file):
+            message = format_rules_syntax_error(architecture_file, exc)
+        else:
+            message = f"failed to import architecture.py from {architecture_file}: {exc}"
+        click.echo(f"Error: {message}", err=True)
         raise SystemExit(1) from exc
     finally:
         sys.path = original_sys_path
@@ -410,6 +447,11 @@ def check(
         workers=effective_workers or 1,
         rule_policies=config.rule_policies,
     )
+    # Fail rather than pass vacuously when architecture.py registered no
+    # rules. A group filter keeps its own no-match message below instead.
+    if effective_group_filter is None and not registry.rules and not results:
+        click.echo("Warning: architecture.py defines no rules.", err=True)
+        raise SystemExit(1)
     violation_counts = _count_violations(results)
 
     if write_baseline_path is not None:
@@ -473,6 +515,7 @@ def check(
         for result in results
         if (not result.passed and not result.warned) or result.timed_out
     )
+    warned = sum(1 for result in results if result.warned)
     codeowners = load_codeowners(project_path)
     if record_trend_path is not None:
         entry = build_trend_entry(results, violation_counts)
@@ -522,7 +565,7 @@ def check(
             results, project_root=project_path, codeowners=codeowners
         ):
             click.echo(annotation, err=True)
-    raise SystemExit(0 if failed == 0 else 1)
+    raise SystemExit(1 if failed or (effective_strict and warned) else 0)
 
 
 def _config_source(project_path: Path) -> str:
@@ -567,7 +610,11 @@ def _relative_or_absolute(path: Path, root: Path) -> str:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
 )
 def doctor(path: Path) -> None:
-    """Inspect what Archetype can detect about a project."""
+    """Inspect detected project structure.
+
+    Reports the layout, packages, config, and cache Archetype detects
+    about a project.
+    """
     project_path = path.resolve()
     try:
         config = load_check_config(project_path)
@@ -751,7 +798,10 @@ def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> 
     help="Trend report output format.",
 )
 def trend(path: Path, output_format: str) -> None:
-    """Show violation counts recorded over time by `check --record-trend`."""
+    """Show violation counts recorded over time.
+
+    Counts are recorded by `archetype check --record-trend`.
+    """
     try:
         entries = load_trend_entries(path.resolve())
     except ValueError as exc:
@@ -787,9 +837,17 @@ def _echo_inference_summary(inference: Inference) -> None:
     )
 
     rows: list[tuple[str, str]] = []
-    rows.append(
-        ("Layers", " → ".join(short(inference.layers)) if inference.layers else "none found")
-    )
+    if inference.layers:
+        layers_text = " → ".join(short(inference.layers))
+    elif inference.rejected_layers:
+        layers_text = (
+            f"none proposed ({inference.rejected_upward} imports go against the best order found)"
+        )
+    else:
+        layers_text = "none found"
+    rows.append(("Layers", layers_text))
+    if inference.shared:
+        rows.append(("Shared", ", ".join(short(inference.shared))))
     if inference.layers_leaky and len(inference.enforced_layers) >= 2:
         rows.append(("Enforced", " → ".join(short(inference.enforced_layers))))
     rows.append(
@@ -868,7 +926,11 @@ def _echo_inference_summary(inference: Inference) -> None:
     help="Print the generated architecture.py to stdout instead of writing it.",
 )
 def init(path: Path, infer: bool, dry_run: bool) -> None:
-    """Detect project structure and generate a starter architecture.py file."""
+    """Generate a starter architecture.py file.
+
+    Detects the project structure, or infers rules from the existing
+    import graph with --infer.
+    """
     project_path = path.resolve()
     display_path = str(path)
     display_arch_path = (
@@ -987,7 +1049,10 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
 )
 def install_hook(path: Path) -> None:
-    """Install an Archetype-managed git pre-commit hook."""
+    """Install a git pre-commit hook.
+
+    Installs an Archetype-managed hook that runs `archetype check`.
+    """
     target = path.resolve()
     try:
         repo_root, hook_path = _resolve_git_hook_paths(target)
@@ -1042,7 +1107,9 @@ def _detect_shell() -> str | None:
 @cli.command("completion")
 @click.argument("shell", required=False, type=click.Choice(["bash", "zsh", "fish"]))
 def completion(shell: str | None) -> None:
-    """Print a shell completion script for SHELL (auto-detected if omitted).
+    """Print a shell completion script.
+
+    Prints a script for SHELL, auto-detected if omitted.
 
     \b
     Enable it by evaluating the script in your shell's startup file:

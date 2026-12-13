@@ -64,6 +64,14 @@ _IGNORED_SEGMENTS = {
     "tests",
 }
 
+# Test files left out of inference wherever they sit, including loose
+# `test_*.py` / `*_test.py` files inside production packages (some projects,
+# such as Saleor, keep a `tests/` folder inside each package instead).
+_IGNORED_TEST_FILES = (
+    "test_*.py",
+    "*_test.py",
+)
+
 # Directories whose code is left out of inference even when it sits inside a
 # discovered package root (for example `examples/*/src`).
 _IGNORED_DIRECTORIES = (
@@ -88,6 +96,12 @@ _MAX_EVIDENCE_LINES = 3
 # them removes at most a quarter of the imports inside that loop; otherwise the
 # packages are genuinely intertwined and are reported as tangled instead.
 _LEAK_RATIO = 3
+# Packages every layer may import (and that often import back, as Django
+# settings do). They are left out of the layer, leak and tangle analysis.
+_SHARED_COMPONENT_NAMES = {"conf", "config", "configuration", "constants", "settings"}
+# A few upward imports in a layer order are likely accidents. More than this
+# means the order itself is probably wrong, so no layers rule is proposed.
+_MAX_UPWARD_IMPORTS = 10
 
 
 @dataclass
@@ -132,6 +146,12 @@ class Inference:
     enforced_layers: list[str] = field(default_factory=list)
     # Suspected leaks that point upward inside the layer chain.
     layer_leaks: list[ComponentEdge] = field(default_factory=list)
+    # Set when the best layer order had too many upward imports to propose:
+    # the order and how many imports went upward.
+    rejected_layers: list[str] = field(default_factory=list)
+    rejected_upward: int = 0
+    # Packages such as settings or config, importable from every layer.
+    shared: list[str] = field(default_factory=list)
     # Modules that import the scope package itself (`import myapp`), which
     # hides the parts of it they actually use.
     facade_importers: list[str] = field(default_factory=list)
@@ -421,21 +441,31 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
         components=sorted(component_graph.nodes),
     )
 
-    connected = [
+    # Shared packages (settings, config) may be imported from anywhere, so
+    # imports to or from them say nothing about layering.
+    inference.shared = sorted(
         component
         for component in component_graph.nodes
-        if component_graph.degree(component) > 0
+        if component.rsplit(".", 1)[-1] in _SHARED_COMPONENT_NAMES
+    )
+    layering_graph = component_graph.copy()
+    layering_graph.remove_nodes_from(inference.shared)
+
+    connected = [
+        component
+        for component in layering_graph.nodes
+        if layering_graph.degree(component) > 0
     ]
     # Loops between packages: a few rare imports are suspected leaks and are
     # set aside for the layering analysis; anything else is genuinely tangled.
-    leak_edges, inference.tangled = _break_tangles(component_graph)
+    leak_edges, inference.tangled = _break_tangles(layering_graph)
     tangled_members = {member for members in inference.tangled for member in members}
-    clean_graph = component_graph.copy()
+    clean_graph = layering_graph.copy()
     clean_graph.remove_edges_from(leak_edges)
     for source_component, target_component in leak_edges:
         leak = component_edges[(source_component, target_component)]
         # The edge sat inside a loop, so a path back exists without it.
-        without_leak = component_graph.copy()
+        without_leak = layering_graph.copy()
         without_leak.remove_edge(source_component, target_component)
         leak.closes = nx.shortest_path(without_leak, target_component, source_component)
         inference.leaks.append(leak)
@@ -449,14 +479,22 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
         component for component in connected if component not in tangled_members
     ).copy()
     chain = _longest_chain(layered) if layered.number_of_edges() else []
+    layer_leaks: list[ComponentEdge] = []
     if len(chain) >= 2:
         position = {component: index for index, component in enumerate(chain)}
-        inference.layers = chain
-        inference.layer_leaks = [
+        layer_leaks = [
             component_edges[(source, target)]
             for source, target in leak_edges
             if source in position and target in position and position[target] < position[source]
         ]
+        upward = sum(leak.count for leak in layer_leaks)
+        if upward > _MAX_UPWARD_IMPORTS:
+            inference.rejected_layers = chain
+            inference.rejected_upward = upward
+            chain = []
+    if len(chain) >= 2:
+        inference.layers = chain
+        inference.layer_leaks = layer_leaks
         inference.layers_leaky = bool(inference.layer_leaks)
         inference.layers_adjacent = (
             len(chain) >= 3
@@ -474,6 +512,7 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
         for component in connected
         if component not in tangled_members
         and component not in facade_components
+        and component in clean_graph
         and clean_graph.out_degree(component) > 0
     ]
     inference.independent = _independent_group(component_graph, consumers)
@@ -508,10 +547,14 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
             continue
         if any(_within(candidate, protected) for protected, _, _ in inference.protected):
             continue
+        # Test and other ignored modules are already left out of `modules`
+        # above; leave them out here too, since this scan reads the raw graph.
         importers = {
             source
             for source, target in graph.edges
-            if _within(target, candidate) and not _within(source, candidate)
+            if _within(target, candidate)
+            and not _within(source, candidate)
+            and not any(_is_ignored_segment(part) for part in source.split("."))
         }
         outsiders = {source for source in importers if not _within(source, parent)}
         is_internal = candidate.rsplit(".", 1)[-1] == "internal"
@@ -799,6 +842,24 @@ def render_architecture_py(inference: Inference, *, today: date | None = None) -
                 for members in inference.tangled
             ],
         ]
+    if inference.shared:
+        names = summarize_names([_short(name, inference.scope) for name in inference.shared], ", ")
+        docstring += [
+            "",
+            f"Shared packages ({names}) can be imported from every layer,",
+            "so they are left out of the layer rules.",
+        ]
+    if inference.rejected_layers:
+        order = summarize_names(
+            [_short(name, inference.scope) for name in inference.rejected_layers], " -> "
+        )
+        docstring += [
+            "",
+            "No layer rule is proposed. The best layer order found was",
+            f"  {order}",
+            f"but {inference.rejected_upward} imports go upward against it, too many to be",
+            "accidents. Write a layers() rule by hand if the code has an intended order.",
+        ]
     if inference.facade_importers:
         count = len(inference.facade_importers)
         noun = "module imports" if count == 1 else "modules import"
@@ -908,7 +969,9 @@ def build_inferred_architecture(
     # `archetype check` will see.
     production_graph = build_import_graph(
         analysis_root,
-        exclude_patterns=normalize_exclude_patterns([*excludes, *_IGNORED_DIRECTORIES]),
+        exclude_patterns=normalize_exclude_patterns(
+            [*excludes, *_IGNORED_DIRECTORIES, *_IGNORED_TEST_FILES]
+        ),
     )
     if not config.include_type_checking_imports:
         graph = without_type_checking_imports(graph)
