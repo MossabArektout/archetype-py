@@ -30,7 +30,6 @@ from archetype.ai.errors import AIConfigError
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_API_KEY_ENV = "ARCHETYPE_AI_API_KEY"
-VALID_FAIL_ON = ("off", "low", "medium", "high")
 VALID_PROVIDERS = ("openai-compatible",)
 
 _ENV_PREFIX = "ARCHETYPE_AI_"
@@ -51,10 +50,6 @@ class AIConfig:
     max_output_tokens: int = 1500
     temperature: float = 0.0
     max_retries: int = 2
-    strict: bool = False
-    fail_on: str = "high"
-    max_snippet_chars: int = 16000
-    max_files: int = 20
     config_path: Path | None = None
 
     @property
@@ -232,27 +227,6 @@ def _apply_table(
         values["max_retries"] = _as_int(
             table["max_retries"], field_name="max_retries", source=source
         )
-    if "strict" in table:
-        values["strict"] = _as_bool(table["strict"], field_name="strict", source=source)
-    if "fail_on" in table:
-        fail_on = _as_str(table["fail_on"], field_name="fail_on", source=source)
-        if fail_on not in VALID_FAIL_ON:
-            raise AIConfigError(
-                f"Invalid {source} 'fail_on': expected one of "
-                f"{', '.join(VALID_FAIL_ON)}."
-            )
-        values["fail_on"] = fail_on
-    if "max_snippet_chars" in table:
-        values["max_snippet_chars"] = _as_int(
-            table["max_snippet_chars"],
-            field_name="max_snippet_chars",
-            source=source,
-            minimum=500,
-        )
-    if "max_files" in table:
-        values["max_files"] = _as_int(
-            table["max_files"], field_name="max_files", source=source, minimum=1
-        )
 
 
 def _apply_environment(values: dict[str, object]) -> None:
@@ -267,10 +241,6 @@ def _apply_environment(values: dict[str, object]) -> None:
         "MAX_OUTPUT_TOKENS": ("max_output_tokens", _as_int),
         "TEMPERATURE": ("temperature", _as_float),
         "MAX_RETRIES": ("max_retries", _as_int),
-        "STRICT": ("strict", _as_bool),
-        "FAIL_ON": ("fail_on", _as_str),
-        "MAX_SNIPPET_CHARS": ("max_snippet_chars", _as_int),
-        "MAX_FILES": ("max_files", _as_int),
     }
 
     for env_suffix, (field_name, parser) in mapping.items():
@@ -283,11 +253,6 @@ def _apply_environment(values: dict[str, object]) -> None:
             raise AIConfigError(
                 f"Invalid environment '{env_name}': expected one of "
                 f"{', '.join(VALID_PROVIDERS)}."
-            )
-        if field_name == "fail_on" and parsed not in VALID_FAIL_ON:
-            raise AIConfigError(
-                f"Invalid environment '{env_name}': expected one of "
-                f"{', '.join(VALID_FAIL_ON)}."
             )
         values[field_name] = parsed
 
@@ -309,10 +274,6 @@ def load_ai_config(
         "max_output_tokens": 1500,
         "temperature": 0.0,
         "max_retries": 2,
-        "strict": False,
-        "fail_on": "high",
-        "max_snippet_chars": 16000,
-        "max_files": 20,
     }
 
     config_path = user_config_path()
@@ -367,10 +328,6 @@ def load_ai_config(
         max_output_tokens=int(values["max_output_tokens"]),
         temperature=float(values["temperature"]),
         max_retries=int(values["max_retries"]),
-        strict=bool(values["strict"]),
-        fail_on=str(values["fail_on"]),
-        max_snippet_chars=int(values["max_snippet_chars"]),
-        max_files=int(values["max_files"]),
         config_path=config_path,
     )
 
@@ -394,10 +351,6 @@ def render_user_config(config: AIConfig, *, api_key: str | None = None) -> str:
         f"max_output_tokens = {config.max_output_tokens}",
         f"temperature = {config.temperature!r}",
         f"max_retries = {config.max_retries}",
-        f"strict = {'true' if config.strict else 'false'}",
-        f"fail_on = {_toml_string(config.fail_on)}",
-        f"max_snippet_chars = {config.max_snippet_chars}",
-        f"max_files = {config.max_files}",
     ]
     if key:
         lines.append(f"api_key = {_toml_string(key)}")
