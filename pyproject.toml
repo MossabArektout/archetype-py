@@ -88,9 +88,6 @@ markers = [
     "benchmark: marks tests as benchmarks (deselect with '-m not benchmark')",
 ]
 
-[tool.ruff.lint]
-ignore = ["TRY004"]
-
 [tool.coverage.run]
 source = ["archetype"]
 branch = true

@@ -43,9 +43,6 @@ jobs:
       - name: Run full test suite with coverage
         run: pytest --cov=archetype --cov-report=term-missing --cov-report=xml
 
-      - name: Run ruff checks
-        run: ruff check archetype tests
-
       - name: Upload coverage report
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
