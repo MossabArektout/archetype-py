@@ -194,7 +194,14 @@ def _count_violations(results: list[RuleResult]) -> ViolationCounts:
 @click.group()
 @click.version_option(package_name="archetype-py", prog_name="archetype")
 def cli() -> None:
-    """Archetype CLI."""
+    """Enforce architectural rules as code in Python projects.
+
+    \b
+    Examples:
+      archetype init --infer             Generate rules from your existing imports
+      archetype check                    Run architecture rules
+      archetype check --format sarif     Write results in SARIF format for CI tools
+    """
     if sys.platform == "win32":
         # Windows can default stdout/stderr to a legacy codepage (e.g. cp1252)
         # when not attached to a real console, such as under pre-commit or a
@@ -341,7 +348,10 @@ def check(
     github_annotations: bool,
     record_trend_path: Path | None,
 ) -> None:
-    """Run architecture rules against a Python project."""
+    """Run architecture rules on a project.
+
+    Checks the project's import graph against the rules in architecture.py.
+    """
     project_path = path.resolve()
     architecture_file = project_path / "architecture.py"
 
@@ -589,7 +599,11 @@ def _relative_or_absolute(path: Path, root: Path) -> str:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
 )
 def doctor(path: Path) -> None:
-    """Inspect what Archetype can detect about a project."""
+    """Inspect detected project structure.
+
+    Reports the layout, packages, config, and cache Archetype detects
+    about a project.
+    """
     project_path = path.resolve()
     try:
         config = load_check_config(project_path)
@@ -773,7 +787,10 @@ def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> 
     help="Trend report output format.",
 )
 def trend(path: Path, output_format: str) -> None:
-    """Show violation counts recorded over time by `check --record-trend`."""
+    """Show violation counts recorded over time.
+
+    Counts are recorded by `archetype check --record-trend`.
+    """
     try:
         entries = load_trend_entries(path.resolve())
     except ValueError as exc:
@@ -898,7 +915,11 @@ def _echo_inference_summary(inference: Inference) -> None:
     help="Print the generated architecture.py to stdout instead of writing it.",
 )
 def init(path: Path, infer: bool, dry_run: bool) -> None:
-    """Detect project structure and generate a starter architecture.py file."""
+    """Generate a starter architecture.py file.
+
+    Detects the project structure, or infers rules from the existing
+    import graph with --infer.
+    """
     project_path = path.resolve()
     display_path = str(path)
     display_arch_path = (
@@ -1017,7 +1038,10 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
     type=click.Path(exists=True, file_okay=False, path_type=Path),
 )
 def install_hook(path: Path) -> None:
-    """Install an Archetype-managed git pre-commit hook."""
+    """Install a git pre-commit hook.
+
+    Installs an Archetype-managed hook that runs `archetype check`.
+    """
     target = path.resolve()
     try:
         repo_root, hook_path = _resolve_git_hook_paths(target)
@@ -1072,7 +1096,9 @@ def _detect_shell() -> str | None:
 @cli.command("completion")
 @click.argument("shell", required=False, type=click.Choice(["bash", "zsh", "fish"]))
 def completion(shell: str | None) -> None:
-    """Print a shell completion script for SHELL (auto-detected if omitted).
+    """Print a shell completion script.
+
+    Prints a script for SHELL, auto-detected if omitted.
 
     \b
     Enable it by evaluating the script in your shell's startup file:
