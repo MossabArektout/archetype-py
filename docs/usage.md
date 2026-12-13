@@ -21,6 +21,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype check [path] --format json` | Emit machine-readable JSON report output. |
 | `archetype check [path] --format sarif` | Emit SARIF 2.1.0 output for code scanning integrations. |
 | `archetype check [path] --quiet` (or `-q`) | Show only failures and warnings (`--no-quiet` overrides `quiet = true` in the config file). |
+| `archetype check [path] --strict` | Exit `1` when any rule warns, including patterns that match no modules (`--no-strict` overrides `strict = true` in the config file). |
 | `archetype check [path] --no-cache` | Force a fresh import graph rebuild (`--cache` turns the cache back on when the config file disables it). |
 | `archetype check [path] --workers <n>` | Run rules on `n` threads at once. |
 | `archetype check [path] --exclude <pattern>` | Exclude paths from analysis and reporting. |
@@ -49,6 +50,9 @@ archetype check . --format sarif > archetype.sarif
 
 # Show only failures and warnings
 archetype check . --quiet
+
+# Fail on warnings too (recommended in CI)
+archetype check . --strict
 
 # Ignore the import graph cache and rebuild from source
 archetype check . --no-cache
@@ -127,8 +131,10 @@ Boundaries
 Summary: 0 passed, 0 failed, 1 warned, 0 skipped, 1 total rules.
 ```
 
-Warnings do not fail the run — this example exits `0`. See
-[Diagnostics](#diagnostics) for the patterns that are checked, and
+Warnings do not fail the run by default — this example exits `0`. With
+`--strict` (or `strict = true` in the config file) the same run exits `1`,
+which is what you want in CI so a rule that matches nothing cannot pass
+silently. See [Diagnostics](#diagnostics) for the patterns that are checked, and
 [Exit codes](#exit-codes) for the full list.
 
 ## Diagnostics
@@ -206,8 +212,10 @@ single job per run if that matters for your setup.
 
 | Code | Meaning |
 |---|---|
-| `0` | No rule failed. Rules that only warned (`@warn`, `"warning"` policy, unmatched patterns) or were skipped don't change this. |
-| `1` | At least one rule failed, or archetype couldn't run. |
+| `0` | No rule failed, and no rule warned when `--strict` is on. Rules that only warned (`@warn`, `"warning"` policy, unmatched patterns) or were skipped don't change this by default. |
+| `1` | At least one rule failed, at least one rule warned under `--strict`, or archetype couldn't run. |
+
+Use `--strict` (or set `strict = true` in the config file, see [Configuration](configuration.md#strict)) in CI. Without it, a rule whose pattern matches no modules because of a typo only warns and still exits `0`, so CI stays green while the rule checks nothing.
 
 A rule fails when it finds violations, and also when it raises an exception: the report shows `Rule error: <message>` under the rule. With `--baseline`, only violations missing from the baseline count.
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+- `archetype check --strict` (or `strict = true` in the config file) exits
+  `1` when any rule warns, including patterns that match no modules. Use it
+  in CI so a typo'd pattern cannot pass silently. (#168)
+
 ### Fixed
 - `archetype init --infer` no longer puts `settings` or `config` on top of
   the layer order. Packages named `settings`, `config`, `conf`,
