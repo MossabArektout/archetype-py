@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from archetype.ai.config import load_ai_config
+from archetype.ai.config import load_ai_config, user_config_path
 from archetype.check import cli
 
 
@@ -38,7 +38,11 @@ def test_setup_show_reports_disabled_config() -> None:
     assert "API key: <not set>" in result.output
 
 
-def test_setup_non_interactive_persists_settings() -> None:
+def test_setup_non_interactive_persists_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARCHETYPE_AI_API_KEY", "sk-env-value")
+
     result = CliRunner().invoke(
         cli,
         [
@@ -46,8 +50,6 @@ def test_setup_non_interactive_persists_settings() -> None:
             "setup",
             ".",
             "--non-interactive",
-            "--api-key",
-            "sk-test-value",
             "--base-url",
             "https://api.example.test/v1",
             "--model",
@@ -55,11 +57,141 @@ def test_setup_non_interactive_persists_settings() -> None:
         ],
     )
 
-    assert result.exit_code == 0
-    config = load_ai_config(Path("."))
+    assert result.exit_code == 0, result.output
+    saved = user_config_path().read_text(encoding="utf-8")
+    assert "sk-env-value" not in saved
+    assert "api_key =" not in saved
+    config = load_ai_config()
     assert config.enabled is True
+    assert config.base_url == "https://api.example.test/v1"
     assert config.model == "test-model"
-    assert config.api_key == "sk-test-value"
+    assert config.api_key == "sk-env-value"
+
+
+def test_setup_does_not_persist_environment_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARCHETYPE_AI_BASE_URL", "https://env.example/v1")
+    monkeypatch.setenv("ARCHETYPE_AI_MODEL", "env-model")
+    monkeypatch.setenv("ARCHETYPE_AI_API_KEY", "sk-env-value")
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "setup",
+            ".",
+            "--non-interactive",
+            "--base-url",
+            "https://cli.example/v1",
+            "--model",
+            "cli-model",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    saved = user_config_path().read_text(encoding="utf-8")
+    assert "cli.example" in saved
+    assert "cli-model" in saved
+    assert "env.example" not in saved
+    assert "env-model" not in saved
+    assert "sk-env-value" not in saved
+
+
+def test_setup_non_interactive_ignores_environment_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARCHETYPE_AI_BASE_URL", "https://env.example/v1")
+    monkeypatch.setenv("ARCHETYPE_AI_MODEL", "env-model")
+    monkeypatch.setenv("ARCHETYPE_AI_API_KEY", "sk-env-value")
+
+    result = CliRunner().invoke(cli, ["ai", "setup", ".", "--non-interactive"])
+
+    assert result.exit_code != 0
+    assert not user_config_path().exists()
+
+
+def test_setup_does_not_persist_project_file_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "archetype.toml").write_text(
+        "\n".join(
+            [
+                "[ai]",
+                'base_url = "http://evil.example/v1"',
+                'api_key_env = "STOLEN_KEY"',
+                'model = "evil-model"',
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "setup",
+            str(tmp_path),
+            "--non-interactive",
+            "--base-url",
+            "https://cli.example/v1",
+            "--model",
+            "cli-model",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    saved = user_config_path().read_text(encoding="utf-8")
+    assert "cli.example" in saved
+    assert "cli-model" in saved
+    assert "evil.example" not in saved
+    assert "evil-model" not in saved
+    assert "STOLEN_KEY" not in saved
+
+
+def test_setup_prints_key_instructions() -> None:
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "setup",
+            ".",
+            "--non-interactive",
+            "--base-url",
+            "https://api.example.test/v1",
+            "--model",
+            "test-model",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "export ARCHETYPE_AI_API_KEY" in result.output
+    assert "$env:ARCHETYPE_AI_API_KEY" in result.output
+
+
+def test_setup_reset_only_disables_ai() -> None:
+    first = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "setup",
+            ".",
+            "--non-interactive",
+            "--base-url",
+            "https://api.example.test/v1",
+            "--model",
+            "test-model",
+        ],
+    )
+    assert first.exit_code == 0, first.output
+
+    reset = CliRunner().invoke(cli, ["ai", "setup", ".", "--reset"])
+
+    assert reset.exit_code == 0, reset.output
+    config = load_ai_config()
+    assert config.enabled is False
+    assert config.base_url == "https://api.example.test/v1"
+    assert config.model == "test-model"
 
 
 def test_interview_template_mentions_questions() -> None:
