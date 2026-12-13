@@ -167,10 +167,17 @@ def _parse_check_config(
 
     raw_defaults = payload.get("defaults")
     raw_check = payload.get("check")
+    # Merge, lowest precedence first: top-level keys, then [defaults],
+    # then [check]. No layer replaces the ones below it, so e.g. a
+    # top-level `format` still applies when `[check]` only sets `strict`
+    # (and a [defaults] workers value still applies alongside both).
+    check_cfg = dict(payload)
     if isinstance(raw_defaults, dict):
-        check_cfg = dict(raw_defaults)
-    else:
-        check_cfg = dict(payload)
+        if "exclude" in raw_defaults:
+            check_cfg.pop("excludes", None)
+        elif "excludes" in raw_defaults:
+            check_cfg.pop("exclude", None)
+        check_cfg.update(raw_defaults)
 
     if raw_check is not None:
         if not isinstance(raw_check, dict):

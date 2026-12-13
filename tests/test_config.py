@@ -196,6 +196,41 @@ def test_tool_archetype_check_top_level_format_and_check_strict_both_apply(
     assert config.strict is True
 
 
+def test_tool_archetype_check_merges_over_top_level_and_defaults(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "\n".join(
+            [
+                "[tool.archetype]",
+                'format = "json"',
+                "workers = 2",
+                "",
+                "[tool.archetype.defaults]",
+                "quiet = true",
+                "workers = 3",
+                "",
+                "[tool.archetype.check]",
+                "strict = true",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_check_config(tmp_path)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    # Top-level format survives both subtables; defaults override the
+    # top-level workers value; [check] adds strict without dropping either.
+    assert config.output_format == "json"
+    assert config.quiet is True
+    assert config.workers == 3
+    assert config.strict is True
+
+
 def test_cli_check_warns_about_unknown_key(tmp_path: Path) -> None:
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
