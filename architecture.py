@@ -19,6 +19,15 @@ def rules_not_import_plugin() -> None:
     imports("archetype.rules").must_not_import("archetype.plugin")
 
 
+@rule("core must not import ai")
+def core_not_import_ai() -> None:
+    imports("archetype.analysis").must_not_import("archetype.ai")
+    imports("archetype.dsl").must_not_import("archetype.ai")
+    imports("archetype.rules").must_not_import("archetype.ai")
+    imports("archetype.plugin").must_not_import("archetype.ai")
+    imports("archetype.api").must_not_import("archetype.ai")
+
+
 @rule("core layers are ordered")
 def core_layers_are_ordered() -> None:
     layers(["archetype.check", "archetype.rules", "archetype.dsl", "archetype.analysis"]).are_ordered()

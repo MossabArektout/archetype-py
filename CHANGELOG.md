@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Opt-in `archetype ai setup` and `archetype ai interview` (issue #150),
+  available through the optional `archetype-py[ai]` extra (`httpx`). The API
+  key is read from an environment variable and never stored, project files
+  cannot configure the endpoint, and generated rules are checked against the
+  real import graph before they are written.
 - `archetype check --strict` (or `strict = true` in the config file) exits
   `1` when any rule warns, including patterns that match no modules. Use it
   in CI so a typo'd pattern cannot pass silently. (#168)
