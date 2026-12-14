@@ -79,7 +79,7 @@ In Tach, a module may import lower layers without declaring them. With `must_onl
 |---|---|
 | `tach check` | `archetype check .` |
 | `tach init`, `tach mod`, `tach sync` | `archetype init . --infer` writes rules from your current imports |
-| `tach show` | `archetype graph .` (Mermaid or JSON) |
+| `tach show` | `archetype graph .` (Mermaid, JSON, DOT or HTML; `--focus` and `--collapse-to` for large graphs) |
 | `tach install pre-commit` | `archetype install-hook .`, or the [pre-commit hook](integrations.md#pre-commit-hook) |
 | `tach check-external` | No equivalent |
 | `tach test` | No equivalent |

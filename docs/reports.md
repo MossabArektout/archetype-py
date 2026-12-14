@@ -119,4 +119,51 @@ JSON output is useful for integrations:
 archetype graph . --format json
 ```
 
-The graph export includes `nodes` and `edges`; each edge includes `source`, `target`, `file`, and `line`.
+The graph export includes `nodes` and `edges`. Each edge has `source`, `target`, `file`, `line`, `kind`, `count` (how many module imports it stands for, see `--collapse-to`) and `sites` (every import statement behind it). File paths are relative to the project folder, so the export is the same on every machine and does not show where CI checked out the code. With `--highlight-violations`, each edge also has `violation: true` or `false`.
+
+Graphviz DOT output works with `dot` and any tool that reads DOT:
+
+```bash
+archetype graph . --format dot | dot -Tsvg > graph.svg
+```
+
+HTML output is one page that works offline: it loads nothing from the network, so you can attach it to a CI run or open it from disk. Click a module to show only its imports, type in the search box to find one, drag to pan and scroll to zoom.
+
+```bash
+archetype graph . --format html > graph.html
+```
+
+### Large graphs
+
+A whole-project graph becomes hard to read beyond about 50 modules. Two options cut it down, and they work with every format.
+
+`--focus PATTERN` keeps the modules matching `PATTERN` and the modules within `--depth` imports of them, in both directions: what they import and what imports them. `--depth` defaults to 1. Patterns are the same as in rules, so `--focus "myapp.api.*"` works, and `--focus` can be repeated.
+
+```bash
+archetype graph . --focus myapp.billing --depth 2 --format html > billing.html
+```
+
+`--collapse-to N` merges modules into packages `N` names deep. With `--collapse-to 2`, `myapp.api.views` and `myapp.api.forms` become one `myapp.api` node, labelled with how many modules it holds. Each edge shows how many module imports it stands for, and imports inside one package disappear.
+
+```bash
+archetype graph . --collapse-to 2
+```
+
+```mermaid
+graph LR
+  m_myapp_api["myapp.api (6 modules)"]
+  m_myapp_db["myapp.db (3 modules)"]
+  m_myapp_services["myapp.services (4 modules)"]
+  m_myapp_api -->|5| m_myapp_services
+  m_myapp_services -->|7| m_myapp_db
+```
+
+When both are given, `--focus` is applied first, to module names.
+
+### Showing violations
+
+`--highlight-violations` runs the rules in `architecture.py` and colours red the imports that break them. For a violation along a chain of imports, such as a cycle or a `must_not_depend_on()` path, every import in the chain is coloured. The command still exits `0`: use `archetype check` to fail a build.
+
+```bash
+archetype graph . --highlight-violations --format html > graph.html
+```
