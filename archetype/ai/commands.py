@@ -54,6 +54,16 @@ def _fail(message: str, code: int = 1) -> None:
     raise SystemExit(code)
 
 
+def _require_httpx() -> None:
+    try:
+        import httpx
+    except ImportError:
+        raise click.ClickException(
+            "AI commands require the optional 'ai' extra. "
+            'Install it with: pip install "archetype-py[ai]"'
+        ) from None
+
+
 def _load_config(
     *,
     overrides: dict[str, object] | None = None,
@@ -127,6 +137,7 @@ def setup(
     verify: bool,
 ) -> None:
     """Configure AI settings in a user-level file (never inside the repository)."""
+    _require_httpx()
     del path  # settings live in a user-level file; the repository is never read
 
     if show:
@@ -253,6 +264,7 @@ def interview(
     model: str | None,
 ) -> None:
     """Answer senior questions and generate ready-to-run architecture rules."""
+    _require_httpx()
     if template:
         click.echo(render_answers_template(), nl=False)
         raise SystemExit(0)
