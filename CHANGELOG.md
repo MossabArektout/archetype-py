@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Opt-in `archetype ai setup` and `archetype ai interview` (issue #150),
+  available through the optional `archetype-py[ai]` extra (`httpx`). The API
+  key is read from an environment variable and never stored, project files
+  cannot configure the endpoint, and generated rules are checked against the
+  real import graph before they are written.
 - Rules can target standard library and third-party packages (#127):
   - `imports("myapp.domain").must_not_import("sqlalchemy")` reports
     `from sqlalchemy.orm import Session` in the domain.

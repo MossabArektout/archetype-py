@@ -191,6 +191,36 @@ You don't have to fix everything before turning it on:
 
 Details in [Adopting archetype](https://github.com/MossabArektout/archetype-py/blob/main/docs/adopting.md).
 
+## Optional AI Setup and Interview (Opt-In)
+
+AI is **off by default** and only runs when you explicitly invoke an `archetype ai` command. It needs the optional extra:
+
+```bash
+pip install "archetype-py[ai]"
+```
+
+Configure your own OpenAI-compatible endpoint and model in a user-level file:
+
+```bash
+archetype ai setup          # writes %APPDATA%\archetype\ai.toml on Windows, ~/.config/archetype/ai.toml elsewhere
+archetype ai setup --show   # resolved configuration, key masked
+archetype ai setup --reset  # disable AI
+```
+
+No API key is stored. Export it in the environment variable named by `api_key_env` (`ARCHETYPE_AI_API_KEY` by default); `archetype ai setup` prints both the bash (`export`) and PowerShell (`$env:`) forms. Project files cannot configure AI: `archetype.toml` and `pyproject.toml` are ignored, so a hostile repository cannot redirect requests or receive your key.
+
+Ask the model to turn senior policy into rules:
+
+```bash
+archetype ai interview .                      # guided questions
+archetype ai interview . --template           # print a fillable answers.toml
+archetype ai interview . --answers answers.toml --dry-run
+archetype ai interview . --answers answers.toml --append
+archetype ai interview . --ai-draft "the api layer must never import the db layer"
+```
+
+Generated rules use only the public API and are executed against the project's real import graph before anything is written. Rules that raise errors are refused. Rules that name missing modules or already fail are flagged: writing them needs confirmation, or `--allow-flagged` when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule, rejects unsafe drafts before they run, and validates it the same way.
+
 ## Run It Everywhere
 
 **GitHub Actions**, in one step (checkout and Python setup included):
@@ -233,7 +263,7 @@ The full documentation, with a tutorial, guides, architecture patterns and an AP
 
 ## Security
 
-Archetype makes no network calls and sends no telemetry. Note that `architecture.py` is ordinary Python and is executed when you run `archetype check`, so don't run it on untrusted changes (for example, from a fork's pull request) in a CI job that has secrets or write access. See [`SECURITY.md`](https://github.com/MossabArektout/archetype-py/blob/main/SECURITY.md).
+Archetype's core `check` pipeline makes no network calls and sends no telemetry. The optional `archetype ai` commands are the only code that performs network I/O, and only when you explicitly run them. AI is disabled by default, the key is read only from the environment variable you name, nothing is stored in the repository, and no key is ever printed. Note that `architecture.py` is ordinary Python and is executed when you run `archetype check`, so don't run it on untrusted changes (for example, from a fork's pull request) in a CI job that has secrets or write access. See [`SECURITY.md`](https://github.com/MossabArektout/archetype-py/blob/main/SECURITY.md).
 
 ## Contributing
 
