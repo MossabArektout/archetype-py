@@ -1,4 +1,4 @@
-"""A dependency-free client for OpenAI-compatible chat completion endpoints.
+"""A client for OpenAI-compatible chat completion endpoints.
 
 Archetype does not depend on a vendor SDK. The client speaks the small,
 widely-implemented subset used by OpenAI, Azure OpenAI, Groq, Together,
@@ -6,16 +6,15 @@ OpenRouter, Ollama, LM Studio, vLLM, and similar servers:
 
     POST {base_url}/chat/completions
 
-Only the standard library is used, so installing Archetype never pulls in an
-HTTP stack or a provider SDK.
+``httpx`` is imported lazily, so the core package stays dependency-free.
+Install the optional extra with ``pip install "archetype-py[ai]"`` to use
+these commands.
 """
 
 from __future__ import annotations
 
 import json
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -35,16 +34,19 @@ def _default_transport(
     headers: Mapping[str, str],
     timeout: float,
 ) -> tuple[int, bytes]:
-    request = urllib.request.Request(url, data=data, headers=dict(headers), method="POST")
+    import httpx
+
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return int(response.status), response.read()
-    except urllib.error.HTTPError as exc:
-        return int(exc.code), exc.read()
-    except urllib.error.URLError as exc:
-        raise AIRequestError(f"Unable to reach the model endpoint: {exc.reason}") from exc
-    except OSError as exc:
+        with httpx.Client(follow_redirects=False) as client:
+            response = client.post(
+                url,
+                content=data,
+                headers=dict(headers),
+                timeout=timeout,
+            )
+    except httpx.HTTPError as exc:
         raise AIRequestError(f"Unable to reach the model endpoint: {exc}") from exc
+    return int(response.status_code), response.content
 
 
 def extract_json_object(text: str) -> dict[str, Any]:
