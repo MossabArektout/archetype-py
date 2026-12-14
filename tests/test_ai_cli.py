@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,51 @@ def test_ai_help_lists_commands() -> None:
     assert "setup" in result.output
     assert "interview" in result.output
     assert "review" not in result.output
+
+
+def test_ai_help_works_without_httpx(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "httpx", None)
+
+    result = CliRunner().invoke(cli, ["ai", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert "setup" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [
+            "ai",
+            "setup",
+            ".",
+            "--non-interactive",
+            "--base-url",
+            "https://api.example.test/v1",
+            "--model",
+            "test-model",
+        ],
+        ["ai", "interview", ".", "--template"],
+    ],
+)
+def test_ai_commands_require_httpx(
+    monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "httpx", None)
+
+    result = CliRunner().invoke(cli, args)
+
+    assert result.exit_code != 0
+    assert 'pip install "archetype-py[ai]"' in result.output
+
+
+def test_check_works_without_httpx(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "httpx", None)
+    repo_root = Path(__file__).resolve().parents[1]
+
+    result = CliRunner().invoke(cli, ["check", str(repo_root)])
+
+    assert result.exit_code == 0, result.output
 
 
 def test_setup_show_reports_disabled_config() -> None:
