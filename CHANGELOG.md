@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- `examples/django/`: a runnable Django project with 14 rules for layered
+  apps, a domain layer free of Django, and app boundaries, each explained in
+  its README. The archetype test suite checks that every rule passes and
+  catches the import it is meant to stop. (#72)
 - `archetype check --strict` (or `strict = true` in the config file) exits
   `1` when any rule warns, including patterns that match no modules. Use it
   in CI so a typo'd pattern cannot pass silently. (#168)
