@@ -12,7 +12,6 @@ executed before it is accepted.
 
 from __future__ import annotations
 
-import ast
 import keyword
 import re
 import tomllib
@@ -26,6 +25,7 @@ from archetype.ai.client import LLMClient
 from archetype.ai.config import AIConfig
 from archetype.ai.errors import AIResponseError
 from archetype.ai.prompts import build_rule_draft_messages
+from archetype.ai.safety import validate_rule_source
 from archetype.analysis.git_utils import parse_date_string
 from archetype.analysis.imports import build_import_graph
 from archetype.analysis.models import RuleResult
@@ -36,7 +36,7 @@ from archetype.init import detect_project_structure
 
 _FULL_IMPORTS = "\n".join(
     [
-        "from archetype import escalate, group, imports, rule, since, skip, warn",
+        "from archetype import group, imports, rule",
         "from archetype.rules import (",
         "    classes_in,",
         "    deprecated,",
@@ -635,11 +635,9 @@ def draft_rule_with_ai(
         raise AIResponseError("The model returned an empty rule draft.")
 
     try:
-        tree = ast.parse(code)
-    except SyntaxError as exc:
-        raise AIResponseError(f"The drafted rule is not valid Python: {exc}") from exc
-    if not any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in tree.body):
-        raise AIResponseError("The drafted response did not contain a rule function.")
+        validate_rule_source(code)
+    except ValueError as exc:
+        raise AIResponseError(f"The drafted rule was rejected: {exc}") from exc
 
     validation_source = f"{_FULL_IMPORTS}\n\n{code}\n"
     results = validate_generated_source(project_root, validation_source)

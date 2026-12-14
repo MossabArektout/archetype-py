@@ -32,7 +32,7 @@ def build_rule_draft_messages(
             "```",
             "",
             "AVAILABLE ARCHETYPE API",
-            "from archetype import imports, rule, group, warn, skip, since, escalate",
+            "from archetype import imports, rule, group",
             "from archetype.rules import layers, module, independent, no_cycles, public_api, deprecated, classes_in, functions_in",
             "",
             "imports(pattern).must_not_import(target)",
