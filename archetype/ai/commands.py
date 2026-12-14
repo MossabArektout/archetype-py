@@ -19,10 +19,13 @@ from archetype.ai.config import (
 )
 from archetype.ai.errors import AIConfigError, AIError
 from archetype.ai.interview import (
+    VALIDATION_ERROR,
     draft_rule_with_ai,
     generate_rules,
     interactive_answers,
+    is_flagged,
     load_answers,
+    overall_validation_status,
     render_answers_template,
     render_architecture,
     render_fragment,
@@ -247,9 +250,9 @@ def setup(
 @click.option("--output", type=click.Path(dir_okay=False, path_type=Path), default=None, help="Output path (default: architecture.py).")
 @click.option("--append", is_flag=True, default=False, help="Append rules to an existing file.")
 @click.option("--force", is_flag=True, default=False, help="Overwrite an existing output file.")
-@click.option("--dry-run", is_flag=True, default=False, help="Print the generated source without writing.")
+@click.option("--dry-run", is_flag=True, default=False, help="Print the generated source without writing; validation still runs.")
 @click.option("--ai-draft", default=None, help="Draft one extra rule from plain-English policy.")
-@click.option("--validate/--no-validate", "validate", default=True, help="Execute rules against the current graph.")
+@click.option("--allow-flagged", is_flag=True, default=False, help="Write rules even when validation is flagged (MISSING patterns or existing violations).")
 @click.option("--model", default=None, help="Override the configured model for --ai-draft.")
 def interview(
     path: Path,
@@ -260,7 +263,7 @@ def interview(
     force: bool,
     dry_run: bool,
     ai_draft: str | None,
-    validate: bool,
+    allow_flagged: bool,
     model: str | None,
 ) -> None:
     """Answer senior questions and generate ready-to-run architecture rules."""
@@ -347,24 +350,45 @@ def interview(
     else:
         content = full_source
 
-    if dry_run:
-        click.echo(content, nl=False)
-        raise SystemExit(0)
+    try:
+        results = validate_generated_source(project_path, content)
+    except ValueError as exc:
+        _fail(str(exc))
 
-    if validate:
-        try:
-            results = validate_generated_source(project_path, content)
-        except ValueError as exc:
-            _fail(str(exc))
-        errors = [result for result in results if result.error is not None]
-        click.echo("Validation against the current import graph:")
-        for line in summarize_validation(results):
-            click.echo(line)
-        if errors:
+    status = overall_validation_status(results)
+    report = summarize_validation(results)
+
+    if dry_run:
+        click.echo("# Validation against the current import graph:")
+        for line in report:
+            click.echo(f"# {line}")
+        click.echo(content, nl=False)
+        raise SystemExit(1 if status == VALIDATION_ERROR else 0)
+
+    click.echo("Validation against the current import graph:")
+    for line in report:
+        click.echo(line)
+
+    if status == VALIDATION_ERROR:
+        _fail(
+            "Refusing to write rules that raise errors. Fix the answers or "
+            "use --dry-run to inspect the generated source."
+        )
+
+    if is_flagged(results) and not allow_flagged:
+        if answers_path is not None or not sys.stdin.isatty():
             _fail(
-                "Refusing to write rules that raise errors. Fix the answers or "
-                "use --dry-run to inspect the generated source."
+                "Validation flagged the generated rules (MISSING patterns or "
+                "existing violations). Re-run with --allow-flagged to write "
+                "them anyway."
             )
+        if not click.confirm("Write flagged rules anyway?", default=False):
+            click.echo(
+                "Existing file kept unchanged."
+                if existing_text is not None
+                else "No file written."
+            )
+            raise SystemExit(0)
 
     try:
         target.parent.mkdir(parents=True, exist_ok=True)

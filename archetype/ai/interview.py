@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import keyword
 import re
+import tempfile
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -21,18 +22,15 @@ from pathlib import Path
 
 import click
 
+import archetype
 from archetype.ai.client import LLMClient
 from archetype.ai.config import AIConfig
 from archetype.ai.errors import AIResponseError
 from archetype.ai.prompts import build_rule_draft_messages
 from archetype.ai.safety import validate_rule_source
 from archetype.analysis.git_utils import parse_date_string
-from archetype.analysis.imports import build_import_graph
 from archetype.analysis.models import RuleResult
-from archetype.analysis.path_filters import normalize_exclude_patterns
 from archetype.config import load_check_config
-from archetype.infer import run_architecture_source
-from archetype.init import detect_project_structure
 
 _FULL_IMPORTS = "\n".join(
     [
@@ -573,35 +571,102 @@ def interactive_answers() -> dict[str, object]:
     return answers
 
 
+VALIDATION_OK = "OK"
+VALIDATION_FAILS = "FAILS"
+VALIDATION_MISSING = "MISSING"
+VALIDATION_ERROR = "ERROR"
+_FLAGGED_STATUSES = frozenset({VALIDATION_MISSING, VALIDATION_FAILS})
+_MISSING_MARKER = "matched 0 modules"
+
+
 def validate_generated_source(project_root: Path, source: str) -> list[RuleResult]:
-    """Execute generated source against the project's current import graph."""
+    """Execute generated source against the project's current import graph.
+
+    The source is written to a throwaway file outside the project and loaded
+    through the public runner, so generated rules see the same import graph,
+    exclude patterns, and src-layout handling as ``archetype check``.
+    """
     root = project_root.resolve()
-    structure = detect_project_structure(root)
-    analysis = root / "src" if structure.get("layout") == "src" else root
-    excludes = normalize_exclude_patterns(load_check_config(root).exclude_patterns)
-    graph = build_import_graph(analysis, exclude_patterns=excludes)
-    return run_architecture_source(
-        source,
-        graph,
-        analysis_root=analysis,
-        project_root=root,
-    )
+    settings = load_check_config(root)
+    with tempfile.TemporaryDirectory(prefix="archetype-ai-") as tmpdir:
+        rules_file = Path(tmpdir) / "architecture.py"
+        rules_file.write_text(source, encoding="utf-8")
+        try:
+            report = archetype.run(
+                root,
+                rules=rules_file,
+                use_cache=False,
+                config=False,
+                exclude=settings.exclude_patterns,
+                include_type_checking=settings.include_type_checking_imports,
+            )
+        except Exception as exc:
+            raise ValueError(f"Unable to load the generated rules: {exc}") from exc
+    return report.results
+
+
+def classify_result(result: RuleResult) -> str:
+    """Classify a validation result as ERROR, MISSING, FAILS or OK.
+
+    ``MISSING`` means a rule's import pattern matched no modules in the graph,
+    which usually signals a typo or a stale reference. The DSL reports that as
+    a warning, so it has to be detected from ``violation_context`` rather than
+    from the pass/fail flag alone.
+    """
+    if result.error is not None:
+        return VALIDATION_ERROR
+    if any(_MISSING_MARKER in message for message in result.violation_context):
+        return VALIDATION_MISSING
+    if result.violations:
+        return VALIDATION_FAILS
+    return VALIDATION_OK
+
+
+def overall_validation_status(results: Sequence[RuleResult]) -> str:
+    """Return the most severe status across all results."""
+    statuses = {classify_result(result) for result in results}
+    for status in (VALIDATION_ERROR, VALIDATION_MISSING, VALIDATION_FAILS):
+        if status in statuses:
+            return status
+    return VALIDATION_OK
+
+
+def is_flagged(results: Sequence[RuleResult]) -> bool:
+    """True when validation produced anything but clean passes."""
+    return overall_validation_status(results) in _FLAGGED_STATUSES
 
 
 def summarize_validation(results: Sequence[RuleResult]) -> list[str]:
     """Summarize validation results for CLI output."""
     lines: list[str] = []
     for result in results:
+        status = classify_result(result)
         if result.skipped:
             lines.append(f"  - {result.name}: skipped")
-        elif result.error is not None:
+        elif status == VALIDATION_ERROR:
             lines.append(f"  - {result.name}: ERROR {result.error}")
-        elif not result.passed and not result.warned:
+        elif status == VALIDATION_MISSING:
+            lines.append(f"  - {result.name}: MISSING")
+            for message in result.violation_context:
+                if _MISSING_MARKER in message:
+                    lines.append(f"      {message}")
+        elif status == VALIDATION_FAILS:
             count = len(result.violations)
             lines.append(f"  - {result.name}: {count} existing violation(s)")
         else:
             lines.append(f"  - {result.name}: ok")
     return lines
+
+
+def _rejection_detail(result: RuleResult) -> str:
+    if result.error is not None:
+        return f"{result.name}: ERROR {result.error}"
+    messages = [
+        message
+        for message in result.violation_context
+        if _MISSING_MARKER in message
+    ]
+    return f"{result.name}: MISSING {'; '.join(messages)}"
 
 
 def _strip_code_fences(text: str) -> str:
@@ -641,8 +706,12 @@ def draft_rule_with_ai(
 
     validation_source = f"{_FULL_IMPORTS}\n\n{code}\n"
     results = validate_generated_source(project_root, validation_source)
-    errors = [result for result in results if result.error is not None]
-    if errors:
-        details = "; ".join(f"{result.name}: {result.error}" for result in errors)
+    rejected = [
+        result
+        for result in results
+        if classify_result(result) in (VALIDATION_ERROR, VALIDATION_MISSING)
+    ]
+    if rejected:
+        details = "; ".join(_rejection_detail(result) for result in rejected)
         raise AIResponseError(f"The drafted rule failed validation: {details}")
     return code, results

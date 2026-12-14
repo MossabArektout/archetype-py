@@ -290,3 +290,252 @@ def test_interview_writes_validated_architecture(tmp_path: Path) -> None:
     generated = project / "architecture.py"
     assert generated.is_file()
     assert "no_cycles" in generated.read_text(encoding="utf-8")
+
+
+def _write_project(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    package = root / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "api.py").write_text("from pkg import db\n", encoding="utf-8")
+    (package / "db.py").write_text("VALUE = 1\n", encoding="utf-8")
+    return root
+
+
+def _answers(tmp_path: Path, *lines: str) -> Path:
+    path = tmp_path / "answers.toml"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_interview_missing_patterns_require_allow_flagged(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project")
+    answers = _answers(tmp_path, 'forbidden = ["pkg.api -> pkg.ghost"]')
+    target = project / "architecture.py"
+
+    result = CliRunner().invoke(
+        cli, ["ai", "interview", str(project), "--answers", str(answers)]
+    )
+
+    assert result.exit_code != 0
+    assert "--allow-flagged" in result.output
+    assert not target.exists()
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "interview",
+            str(project),
+            "--answers",
+            str(answers),
+            "--allow-flagged",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "MISSING" in result.output
+    assert target.is_file()
+
+
+def test_interview_existing_violations_require_allow_flagged(
+    tmp_path: Path,
+) -> None:
+    project = _write_project(tmp_path / "project")
+    answers = _answers(tmp_path, 'forbidden = ["pkg.api -> pkg.db"]')
+    target = project / "architecture.py"
+
+    result = CliRunner().invoke(
+        cli, ["ai", "interview", str(project), "--answers", str(answers)]
+    )
+
+    assert result.exit_code != 0
+    assert "--allow-flagged" in result.output
+    assert not target.exists()
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "interview",
+            str(project),
+            "--answers",
+            str(answers),
+            "--allow-flagged",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "existing violation(s)" in result.output
+    assert target.is_file()
+
+
+def test_interview_dry_run_reports_flags_as_comments(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project")
+    answers = _answers(tmp_path, 'forbidden = ["pkg.api -> pkg.db"]')
+
+    result = CliRunner().invoke(
+        cli,
+        ["ai", "interview", str(project), "--answers", str(answers), "--dry-run"],
+    )
+
+    assert result.exit_code == 0
+    ast.parse(result.output)
+    assert "# Validation against the current import graph:" in result.output
+    assert "existing violation(s)" in result.output
+    assert not (project / "architecture.py").exists()
+
+
+def test_interview_dry_run_error_exits_nonzero(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project")
+    target = project / "architecture.py"
+    original = (
+        "from archetype import rule\n\n"
+        '@rule("boom")\n'
+        "def boom() -> None:\n"
+        '    raise RuntimeError("boom")\n'
+    )
+    target.write_text(original, encoding="utf-8")
+    answers = _answers(tmp_path, "no_cycles = true")
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "interview",
+            str(project),
+            "--answers",
+            str(answers),
+            "--append",
+            "--dry-run",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "ERROR" in result.output
+    ast.parse(result.output)
+    assert target.read_text(encoding="utf-8") == original
+
+
+def test_interview_error_refuses_to_write(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project")
+    target = project / "architecture.py"
+    original = (
+        "from archetype import rule\n\n"
+        '@rule("boom")\n'
+        "def boom() -> None:\n"
+        '    raise RuntimeError("boom")\n'
+    )
+    target.write_text(original, encoding="utf-8")
+    answers = _answers(tmp_path, "no_cycles = true")
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "interview",
+            str(project),
+            "--answers",
+            str(answers),
+            "--append",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "Refusing to write rules that raise errors" in result.output
+    assert target.read_text(encoding="utf-8") == original
+
+
+def test_interview_refuses_to_overwrite_without_force(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project")
+    target = project / "architecture.py"
+    target.write_text("# existing\n", encoding="utf-8")
+    answers = _answers(tmp_path, "no_cycles = true")
+
+    result = CliRunner().invoke(
+        cli, ["ai", "interview", str(project), "--answers", str(answers)]
+    )
+
+    assert result.exit_code != 0
+    assert target.read_text(encoding="utf-8") == "# existing\n"
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "interview",
+            str(project),
+            "--answers",
+            str(answers),
+            "--force",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "no_cycles" in target.read_text(encoding="utf-8")
+
+
+def test_interview_append_validates_merged_file_with_local_helper(
+    tmp_path: Path,
+) -> None:
+    project = _write_project(tmp_path / "project")
+    (project / "local_rule_helper.py").write_text(
+        'TARGET = "pkg.api"\n', encoding="utf-8"
+    )
+    target = project / "architecture.py"
+    target.write_text(
+        "from archetype import imports, rule\n"
+        "from local_rule_helper import TARGET\n\n"
+        '@rule("existing-db-independent")\n'
+        "def existing_db_independent() -> None:\n"
+        '    imports("pkg.db").must_not_import(TARGET)\n',
+        encoding="utf-8",
+    )
+    answers = _answers(tmp_path, "no_cycles = true")
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "interview",
+            str(project),
+            "--answers",
+            str(answers),
+            "--append",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    content = target.read_text(encoding="utf-8")
+    assert "existing-db-independent" in content
+    assert "no_cycles" in content
+    assert ": ok" in result.output
+
+
+def test_interview_append_rejects_duplicate_rule_name(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project")
+    target = project / "architecture.py"
+    original = (
+        "from archetype import rule\n\n"
+        '@rule("no-import-cycles")\n'
+        "def existing() -> None:\n"
+        "    pass\n"
+    )
+    target.write_text(original, encoding="utf-8")
+    answers = _answers(tmp_path, "no_cycles = true")
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "ai",
+            "interview",
+            str(project),
+            "--answers",
+            str(answers),
+            "--append",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "already registered" in result.output
+    assert target.read_text(encoding="utf-8") == original
