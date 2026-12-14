@@ -185,3 +185,25 @@ def test_draft_rule_with_ai_rejects_invalid_python(tmp_path: Path) -> None:
             project_root=tmp_path,
             client=fake,
         )
+
+
+def test_draft_rule_with_ai_never_executes_unsafe_code(tmp_path: Path) -> None:
+    _make_project(tmp_path)
+    target = tmp_path / "created.txt"
+    fake = FakeDrafter(
+        '@rule("write-file")\n'
+        "def write_file() -> None:\n"
+        f"    open({str(target)!r}, 'w').write('created')\n"
+    )
+
+    with pytest.raises(AIResponseError):
+        draft_rule_with_ai(
+            "Write a file.",
+            config=AIConfig(enabled=True, api_key="key"),
+            standards="",
+            scope="pkg",
+            project_root=tmp_path,
+            client=fake,
+        )
+
+    assert not target.exists()

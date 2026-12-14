@@ -34,7 +34,7 @@ from archetype.init import detect_project_structure
 
 _FULL_DRAFT_IMPORTS = "\n".join(
     [
-        "from archetype import escalate, group, imports, rule, since, skip, warn",
+        "from archetype import group, imports, rule",
         "from archetype.rules import (",
         "    classes_in,",
         "    deprecated,",
