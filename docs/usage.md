@@ -49,6 +49,8 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype trend <file> --format text\|json` | Show violation counts recorded over time. See [Trend reporting](#trend-reporting). |
 | `archetype install-hook [path]` | Install or update a managed Git pre-commit hook. See [Pre-commit hook](integrations.md#pre-commit-hook). |
 | `archetype completion [bash\|zsh\|fish]` | Print a shell completion script (auto-detects your shell if omitted). See [Shell completion](integrations.md#shell-completion). |
+| `archetype ai setup [path]` | Configure the optional AI endpoint and model in a user-level file. |
+| `archetype ai interview [path]` | Answer senior questions and generate validated architecture rules. |
 
 Common check flag examples:
 
@@ -227,6 +229,36 @@ independent JSON object per line — so a CI job can append to it without
 ever reading the existing history first. Concurrent writes from parallel
 CI jobs aren't guaranteed to interleave safely; record trend data from a
 single job per run if that matters for your setup.
+
+## AI Setup and Interview (Opt-In)
+
+AI is disabled by default and only contacts the network when you run an `archetype ai` command. Install the optional extra first:
+
+```bash
+pip install "archetype-py[ai]"
+```
+
+Configure it once; settings live in a user-level file (`%APPDATA%\archetype\ai.toml` on Windows, `~/.config/archetype/ai.toml` elsewhere):
+
+```bash
+archetype ai setup
+archetype ai setup --show
+archetype ai setup --reset
+```
+
+No API key is stored. Export the key in the environment variable named by `api_key_env` (`ARCHETYPE_AI_API_KEY` by default); `archetype ai setup` prints the bash (`export`) and PowerShell (`$env:`) forms. Project files (`archetype.toml` or `pyproject.toml`) are not read for AI settings, so a repository cannot redirect requests or capture the key. Any OpenAI-compatible endpoint works; set `base_url`, `model`, and optionally `timeout_seconds`.
+
+Generate rules from senior policy:
+
+```bash
+archetype ai interview .
+archetype ai interview . --template > answers.toml
+archetype ai interview . --answers answers.toml --dry-run
+archetype ai interview . --answers answers.toml --append
+archetype ai interview . --ai-draft "the api layer must never import the db layer"
+```
+
+Generated rules use the public API and are executed against the project's real import graph before they are written. Rules that raise errors are refused. Rules that name missing modules or already fail are flagged: `--dry-run` still exits `0` for them, but writing them asks for confirmation, and `--allow-flagged` is required when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule; unsafe drafts are rejected before execution, and the rule is validated the same way.
 
 ## Exit codes
 
