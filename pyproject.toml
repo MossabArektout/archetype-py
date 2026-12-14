@@ -56,7 +56,9 @@ dev = [
   "pytest-cov",
   "hypothesis",
   "hatch",
+  "httpx>=0.27",
 ]
+ai = ["httpx>=0.27"]
 # Benchmarks are run with `python benchmarks/run_benchmarks.py`
 # and regression tests with `pytest -m benchmark`.
 benchmarks = []

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import sys
+import types
 
 import pytest
 
-from archetype.ai.client import LLMClient, extract_json_object
+from archetype.ai.client import LLMClient, _default_transport, extract_json_object
 from archetype.ai.config import AIConfig
 from archetype.ai.errors import AIConfigError, AIRequestError, AIResponseError
 
@@ -133,3 +135,49 @@ def test_empty_choices_raise_response_error() -> None:
 def test_extract_json_object_rejects_non_json() -> None:
     with pytest.raises(AIResponseError):
         extract_json_object("not json at all")
+
+
+def test_default_transport_uses_httpx_without_following_redirects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, object] = {}
+
+    class FakeResponse:
+        status_code = 201
+        content = b"ok"
+
+    class FakeClient:
+        def __init__(self, **kwargs: object) -> None:
+            calls["client"] = kwargs
+
+        def __enter__(self) -> "FakeClient":
+            return self
+
+        def __exit__(self, *exc_info: object) -> bool:
+            return False
+
+        def post(
+            self,
+            url: str,
+            content: bytes,
+            headers: dict[str, str],
+            timeout: float,
+        ) -> FakeResponse:
+            calls["post"] = (url, content, headers, timeout)
+            return FakeResponse()
+
+    fake_httpx = types.SimpleNamespace(Client=FakeClient, HTTPError=Exception)
+    monkeypatch.setitem(sys.modules, "httpx", fake_httpx)
+
+    status, body = _default_transport(
+        "https://api.example.test/v1/chat/completions",
+        b"{}",
+        {"Authorization": "Bearer test"},
+        5.0,
+    )
+
+    assert (status, body) == (201, b"ok")
+    assert isinstance(calls["client"], dict)
+    assert calls["client"]["follow_redirects"] is False
+    assert isinstance(calls["post"], tuple)
+    assert calls["post"][0] == "https://api.example.test/v1/chat/completions"
