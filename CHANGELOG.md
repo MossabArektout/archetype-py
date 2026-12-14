@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- Opt-in `archetype ai setup` and `archetype ai interview` (issue #150),
+  available through the optional `archetype-py[ai]` extra (`httpx`). The API
+  key is read from an environment variable and never stored, project files
+  cannot configure the endpoint, and generated rules are checked against the
+  real import graph before they are written.
 - `archetype check` marks violations that come from an import inside a function
   with "(inside a function)", in the terminal and in pytest output (#213). For
   a chain or a cycle, the mark is about its first import.
