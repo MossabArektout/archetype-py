@@ -8,3 +8,6 @@
 networkx==3.0
 click==8.1.0
 rich==13.0.0
+
+# Optional AI extra (`archetype-py[ai]`); also installed through the dev extra.
+httpx==0.27.0
