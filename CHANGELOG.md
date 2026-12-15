@@ -73,7 +73,7 @@
   only `strict`, and wins over the same setting at the top level or in
   `[defaults]`. Before, a top-level `strict` won over `[check]`. Top-level
   settings now also apply alongside a `[defaults]` table instead of being
-  ignored. See [Where settings come from](docs/configuration.md). (#166)
+  ignored. See "Where settings come from" in the configuration docs. (#166)
 - `must_not_depend_on()`, and the `indirect=True` chains of `are_ordered()`
   and `independent()`, now follow the `__init__.py` of every package above an
   imported submodule: `import pkg.child` depends on what `pkg/__init__.py`
