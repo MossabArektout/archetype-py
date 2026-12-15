@@ -220,7 +220,7 @@ AI is **off by default** and only runs when you explicitly invoke an `archetype 
 pip install "archetype-py[ai]"
 ```
 
-Configure your own OpenAI-compatible endpoint and model in a user-level file:
+Configure your own OpenAI-compatible endpoint and model in a user-level file (`ARCHETYPE_AI_CONFIG` overrides its path):
 
 ```bash
 archetype ai setup          # writes %APPDATA%\archetype\ai.toml on Windows, ~/.config/archetype/ai.toml elsewhere
@@ -230,17 +230,19 @@ archetype ai setup --reset  # disable AI
 
 No API key is stored. Export it in the environment variable named by `api_key_env` (`ARCHETYPE_AI_API_KEY` by default); `archetype ai setup` prints both the bash (`export`) and PowerShell (`$env:`) forms. Project files cannot configure AI: `archetype.toml` and `pyproject.toml` are ignored, so a hostile repository cannot redirect requests or receive your key.
 
-Ask the model to turn senior policy into rules:
+The questionnaire and `--answers` use no model and send nothing; only `--ai-draft` contacts the configured endpoint:
 
 ```bash
 archetype ai interview .                      # guided questions
-archetype ai interview . --template           # print a fillable answers.toml
+archetype ai interview . --template > answers.toml  # print a fillable answers.toml
 archetype ai interview . --answers answers.toml --dry-run
 archetype ai interview . --answers answers.toml --append
 archetype ai interview . --ai-draft "the api layer must never import the db layer"
 ```
 
-Generated rules use only the public API and are executed against the project's real import graph before anything is written. Rules that raise errors are refused. Rules that name missing modules or already fail are flagged: writing them needs confirmation, or `--allow-flagged` when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule, rejects unsafe drafts before they run, and validates it the same way.
+`--ai-draft` sends the policy text plus the contents of `architecture.py` and `ARCHITECTURE.md` (if present) to the configured endpoint.
+
+Generated rules use only the public API and are executed against the project's real import graph before anything is written. Rules that raise errors are refused. Rules that name missing modules or already fail are flagged: writing them needs confirmation, or `--allow-flagged` when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule and rejects unsafe drafts before they run. A questionnaire rule that names a missing module is flagged (writable with confirmation or `--allow-flagged`), while an AI-drafted rule that names a missing module is rejected, not flagged.
 
 ## Run It Everywhere
 
@@ -284,7 +286,7 @@ The full documentation, with a tutorial, guides, architecture patterns and an AP
 
 ## Security
 
-Archetype's core `check` pipeline makes no network calls and sends no telemetry. The optional `archetype ai` commands are the only code that performs network I/O, and only when you explicitly run them. AI is disabled by default, the key is read only from the environment variable you name, nothing is stored in the repository, and no key is ever printed. Note that `architecture.py` is ordinary Python and is executed when you run `archetype check`, so don't run it on untrusted changes (for example, from a fork's pull request) in a CI job that has secrets or write access. See [`SECURITY.md`](./SECURITY.md).
+Archetype's core `check` pipeline makes no network calls and sends no telemetry. The optional `archetype ai` commands are the only code that performs network I/O, and only when you explicitly run them. `--ai-draft` sends the policy text plus the contents of `architecture.py` and `ARCHITECTURE.md` (if present) to the endpoint the user configured. AI is disabled by default, the key is read only from the environment variable you name, nothing is stored in the repository, and no key is ever printed. Note that `architecture.py` is ordinary Python and is executed when you run `archetype check`, so don't run it on untrusted changes (for example, from a fork's pull request) in a CI job that has secrets or write access. See [`SECURITY.md`](./SECURITY.md).
 
 ## Contributing
 
