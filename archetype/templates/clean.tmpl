@@ -1,0 +1,69 @@
+# Clean architecture: dependencies point inward, through four rings.
+#
+#   myapp/
+#     entities/             enterprise business rules, plain Python
+#     use_cases/            application business rules
+#     interface_adapters/   controllers, presenters, gateways
+#     frameworks/           web framework, database, external services
+#
+# The composition root (main.py) wires the rings together and may import
+# anything, so no rule covers it.
+from archetype import group, imports, rule
+from archetype.rules import layers, no_cycles
+
+with group("Dependency rule"):
+
+    @rule("clean-dependencies-point-inward")
+    def clean_dependencies_point_inward() -> None:
+        """Each ring imports only rings inside it: frameworks, interface adapters, use cases, entities."""
+        layers(
+            [
+                "myapp.frameworks",
+                "myapp.interface_adapters",
+                "myapp.use_cases",
+                "myapp.entities",
+            ]
+        ).are_ordered()
+
+    @rule("clean-entities-depend-on-nothing")
+    def clean_entities_depend_on_nothing() -> None:
+        """Entities import only themselves and the standard library."""
+        # Add pure libraries your entities rely on, such as "attrs".
+        imports("myapp.entities").must_only_import_from(
+            "myapp.entities",
+            allow_external=["stdlib", "typing_extensions"],
+        )
+
+    @rule("clean-use-cases-depend-only-on-entities")
+    def clean_use_cases_depend_only_on_entities() -> None:
+        """Use cases import entities, never an adapter or a framework module of this project."""
+        imports("myapp.use_cases").must_only_import_from(
+            "myapp.use_cases",
+            "myapp.entities",
+        )
+
+    @rule("clean-use-cases-are-framework-free")
+    def clean_use_cases_are_framework_free() -> None:
+        """Use cases never import web frameworks, ORMs or service clients; they reach them through interfaces."""
+        for framework in (
+            "django",
+            "fastapi",
+            "flask",
+            "starlette",
+            "sqlalchemy",
+            "sqlmodel",
+            "celery",
+            "requests",
+            "httpx",
+            "boto3",
+            "redis",
+        ):
+            imports("myapp.use_cases").must_not_import(framework)
+
+
+with group("Cycles"):
+
+    @rule("clean-no-import-cycles")
+    def clean_no_import_cycles() -> None:
+        """No module imports itself back through a chain of imports."""
+        no_cycles("myapp")

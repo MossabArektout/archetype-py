@@ -1,0 +1,49 @@
+# Layered architecture: each layer depends only on the layers below it.
+#
+#   myapp/
+#     api/            presentation: routes, CLI commands, request schemas
+#     services/       business logic and use cases
+#     repositories/   data access
+#     db/             engine, session and ORM models
+#     domain/         optional: business objects every layer may use
+#
+# Code outside these layers (settings, utilities, main.py) is not checked.
+from archetype import group, imports, rule
+from archetype.rules import layers, no_cycles
+
+with group("Layers"):
+
+    @rule("layered-layers-point-down")
+    def layered_layers_point_down() -> None:
+        """A layer imports only layers below it, never one above."""
+        layers(
+            [
+                "myapp.api",
+                "myapp.services",
+                "myapp.repositories",
+                "myapp.db",
+                "myapp.domain",
+            ]
+        ).are_ordered()
+
+    @rule("layered-api-goes-through-services")
+    def layered_api_goes_through_services() -> None:
+        """The presentation layer reaches data only through services, never by skipping to repositories or the database."""
+        for data in (
+            "myapp.repositories",
+            "myapp.db",
+        ):
+            imports("myapp.api").must_not_import(data)
+
+    @rule("layered-domain-depends-on-nothing")
+    def layered_domain_depends_on_nothing() -> None:
+        """The domain imports only itself, so every layer can use it."""
+        for domain in (
+            "myapp.domain",
+        ):
+            imports(domain).must_only_import_from(domain)
+
+    @rule("layered-no-import-cycles")
+    def layered_no_import_cycles() -> None:
+        """No module imports itself back through a chain of imports."""
+        no_cycles("myapp")

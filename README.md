@@ -94,6 +94,15 @@ Wrote ./architecture.py: 5 rules, no failures today, 3 warnings pointing at prob
 
 The inferred rules pass on today's code, so the first run is green and every later run catches new drift. Problems that already exist are added as warnings, with the evidence in comments, so nothing is hidden. See [how inference works](docs/rules.md#inferring-rules-from-your-code).
 
+Or start from a curated rule set for your framework or architecture style:
+
+```bash
+archetype add --list                  # django, fastapi, flask, celery, layered, hexagonal, clean
+archetype add django-best-practices   # thin views, services and selectors, private app internals
+```
+
+See [rule templates](docs/templates.md).
+
 ## What You Can Check
 
 | Rule | Example |

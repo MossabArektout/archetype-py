@@ -1,0 +1,87 @@
+# FastAPI best practices: routers, services, repositories, schemas.
+#
+#   myapp/
+#     main.py          creates FastAPI() and includes the routers
+#     dependencies.py  Depends() providers such as get_db()
+#     routers/ or api/ path operations
+#     schemas/         Pydantic request and response models
+#     services/        business logic
+#     repositories/    data access
+#     models/          ORM models
+#     domain/          optional: business objects in plain Python
+#     db/, core/       engine and session, settings
+from archetype import group, imports, rule
+from archetype.rules import layers, no_cycles
+
+with group("FastAPI"):
+
+    @rule("fastapi-layers-point-down")
+    def fastapi_layers_point_down() -> None:
+        """Routers call services, services call repositories, repositories use the ORM models."""
+        layers(
+            [
+                "myapp.routers",
+                "myapp.api",
+                "myapp.services",
+                "myapp.repositories",
+                "myapp.models",
+            ]
+        ).are_ordered()
+
+    @rule("fastapi-routers-do-not-touch-persistence")
+    def fastapi_routers_do_not_touch_persistence() -> None:
+        """Routers reach the database through services, never through repositories or ORM models."""
+        for routers in (
+            "myapp.routers",
+            "myapp.api",
+        ):
+            for persistence in (
+                "myapp.repositories",
+                "myapp.models",
+            ):
+                imports(routers).must_not_import(persistence)
+
+    @rule("fastapi-services-are-http-free")
+    def fastapi_services_are_http_free() -> None:
+        """Services and repositories never import FastAPI or Starlette: raise your own errors and let routers map them to HTTP."""
+        for core in (
+            "myapp.services",
+            "myapp.repositories",
+        ):
+            for framework in (
+                "fastapi",
+                "starlette",
+            ):
+                imports(core).must_not_import(framework)
+
+    @rule("fastapi-schemas-stay-plain")
+    def fastapi_schemas_stay_plain() -> None:
+        """Schemas describe requests and responses; they never import routers, services, repositories or models."""
+        for schemas in (
+            "myapp.schemas",
+        ):
+            imports(schemas).must_only_import_from(
+                schemas,
+                "myapp.domain",
+                "myapp.core",
+            )
+
+    @rule("fastapi-domain-is-framework-free")
+    def fastapi_domain_is_framework_free() -> None:
+        """The domain imports only itself: no other layer, no web framework, no ORM."""
+        for domain in (
+            "myapp.domain",
+        ):
+            imports(domain).must_only_import_from(domain)
+            for framework in (
+                "fastapi",
+                "starlette",
+                "sqlalchemy",
+                "sqlmodel",
+            ):
+                imports(domain).must_not_import(framework)
+
+    @rule("fastapi-no-import-cycles")
+    def fastapi_no_import_cycles() -> None:
+        """No module imports itself back through a chain of imports."""
+        no_cycles("myapp")

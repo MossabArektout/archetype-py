@@ -16,6 +16,13 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype init [path]` | Generate a starter `architecture.py`. |
 | `archetype init [path] --infer` | Generate rules that already pass from the current import graph. See [Inferring rules from your code](rules.md#inferring-rules-from-your-code). |
 | `archetype init [path] --dry-run` | Print the generated `architecture.py` instead of writing it. |
+| `archetype add --list` | List the curated rule templates. See [Rule templates](templates.md). |
+| `archetype add <template> --info` | Show the layout a template expects and each rule it adds. |
+| `archetype add <template> [path]` | Add a template's rules to `architecture.py`, creating it if needed. Existing rules are kept. |
+| `archetype add <template> [path] --package <name>` | Apply the rules to `<name>` instead of the detected package. |
+| `archetype add <template> [path] --dry-run` | Print the rules that would be added instead of writing them. |
+| `archetype add <template> [path] --force` | Replace an installed template's block with a fresh copy. |
+| `archetype add <template> [path] --keep-missing` | Keep patterns that match no module yet instead of commenting them out. |
 | `archetype check [path]` | Load `architecture.py` and run all registered rules. |
 | `archetype check [path] --group <name>` | Run only rules in one group. |
 | `archetype check [path] --format json` | Emit machine-readable JSON report output. |

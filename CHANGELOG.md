@@ -3,6 +3,20 @@
 ## Unreleased
 
 ### Added
+- `archetype add` installs curated rule sets into `architecture.py` (#36):
+  `django-best-practices`, `fastapi-best-practices`, `flask-best-practices`,
+  `celery-best-practices`, `layered-architecture`, `hexagonal-architecture`
+  and `clean-architecture`. `archetype add --list` shows them and
+  `archetype add <template> --info` explains each rule.
+  - The rules are written for your package (detected, or `--package`), and
+    patterns for modules the project doesn't have yet are commented out, so
+    the first run has no "matched 0 modules" warnings.
+  - The template goes in its own marked block at the end of the file. Rules
+    already there are never changed; installing twice changes nothing,
+    `--force` replaces only the template's block, and name clashes are
+    refused.
+  - After installing, the new rules run once and the command reports which
+    pass and which fail on today's code.
 - Rules can target standard library and third-party packages (#127):
   - `imports("myapp.domain").must_not_import("sqlalchemy")` reports
     `from sqlalchemy.orm import Session` in the domain.

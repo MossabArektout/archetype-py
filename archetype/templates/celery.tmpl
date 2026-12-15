@@ -1,0 +1,51 @@
+# Celery best practices: tasks are thin entry points into your services.
+#
+# A task module (tasks.py, or a tasks/ package, at any depth in myapp)
+# unpacks its arguments and calls a service. The services hold the logic, so
+# the same code runs from a worker, a request or a test. Combine this
+# template with a framework template such as django-best-practices.
+from archetype import group, imports, rule
+
+with group("Celery"):
+
+    @rule("celery-tasks-delegate-to-services")
+    def celery_tasks_delegate_to_services() -> None:
+        """Tasks call services; they never query repositories or reuse views, routers, serializers or forms."""
+        for target in (
+            "myapp.**.repositories.**",
+            "myapp.**.views.**",
+            "myapp.**.apis.**",
+            "myapp.**.routers.**",
+            "myapp.**.routes.**",
+            "myapp.**.urls.**",
+            "myapp.**.serializers.**",
+            "myapp.**.forms.**",
+        ):
+            imports("myapp.**.tasks.**").must_not_import(target)
+
+    @rule("celery-lower-layers-do-not-enqueue-tasks")
+    def celery_lower_layers_do_not_enqueue_tasks() -> None:
+        """Models, repositories, selectors and the domain never import tasks: enqueue work from a service, once the data it needs is saved."""
+        for core in (
+            "myapp.**.models.**",
+            "myapp.**.repositories.**",
+            "myapp.**.selectors.**",
+            "myapp.domain",
+        ):
+            imports(core).must_not_import("myapp.**.tasks.**")
+
+    @rule("celery-stays-in-tasks")
+    def celery_stays_in_tasks() -> None:
+        """Only task modules and the Celery app module import celery; the rest of the code runs without a worker."""
+        for module in (
+            "myapp.**.services.**",
+            "myapp.**.selectors.**",
+            "myapp.**.repositories.**",
+            "myapp.**.models.**",
+            "myapp.domain",
+            "myapp.**.views.**",
+            "myapp.**.apis.**",
+            "myapp.**.routers.**",
+            "myapp.**.routes.**",
+        ):
+            imports(module).must_not_import("celery")

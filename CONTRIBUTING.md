@@ -35,6 +35,7 @@ pytest
 
 ## Project structure
 - `archetype/` contains the main package code, including analysis, DSL, built-in rules, CLI, reporter, and pytest plugin.
+- `archetype/templates/` holds the curated rule sets that `archetype add` installs. [Rule templates](https://archetype-py.com/templates/#adding-a-template) explains how to add one.
 - `tests/` contains the full automated test suite and test fixtures.
 - `architecture.py` defines Archetype’s own architecture rules and is used for self-enforcement.
 - `pyproject.toml` contains package metadata, dependencies, entry points, and build configuration.
