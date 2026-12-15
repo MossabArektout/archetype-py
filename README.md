@@ -124,7 +124,7 @@ The inferred rules pass on today's code, so the first run is green and every lat
 | Generate rules from your current code | ✅ `init --infer` | — | ✅ `tach sync` |
 | Gradual adoption: baselines, changed-files mode, `@since` / `@escalate` | ✅ | Per-contract ignore list | — |
 | SARIF output and inline PR annotations | ✅ | — | — |
-| Checks third-party packages | — | ✅ | ✅ `check-external` |
+| Checks third-party packages | ✅ Forbidden and allowed imports | ✅ | ✅ `check-external` |
 | Strongest at | Readable rules, gradual rollout, CI reporting | Mature contracts, track record since 2019 | Speed on very large codebases (Rust engine) |
 
 Already using one of them? See [Coming from import-linter](docs/migrating-from-import-linter.md) and [Coming from Tach](docs/migrating-from-tach.md) for rule-by-rule translations. The tools can run side by side while you switch over.

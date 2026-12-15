@@ -3,6 +3,20 @@
 ## Unreleased
 
 ### Added
+- Rules can target standard library and third-party packages (#127):
+  - `imports("myapp.domain").must_not_import("sqlalchemy")` reports
+    `from sqlalchemy.orm import Session` in the domain.
+  - `must_not_depend_on("sqlalchemy")` also finds the package through your
+    own modules: `myapp.domain.order → myapp.infra.repo → sqlalchemy.orm`.
+  - `must_only_import_from(..., allow_external=["stdlib", "pydantic"])`
+    lists the packages a layer may use. `"stdlib"` stands for the standard
+    library. Without `allow_external`, external imports are not checked, as
+    before.
+  - `Project.external_imports_of(module)` lists them for custom checks, and
+    `Project.import_sites()` accepts an external module as the target.
+  - External imports are not graph nodes, so cycles, layers, fan-in/fan-out,
+    `max_depth()` and `archetype graph` are unchanged. The cache is rebuilt
+    once after upgrading.
 - `examples/django/`: a runnable Django project with 14 rules for layered
   apps, a domain layer free of Django, and app boundaries, each explained in
   its README. The archetype test suite checks that every rule passes and

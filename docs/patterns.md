@@ -110,7 +110,15 @@ Adapters talk to each other only through the application layer, which keeps each
 
 !!! note "Third-party imports in the domain"
 
-    The import graph only contains your own modules, so `must_only_import_from` can't stop the domain from importing a framework such as `sqlalchemy` or `django`. Support for third-party targets is tracked in [#127](https://github.com/MossabArektout/archetype-py/issues/127).
+    `must_only_import_from("myapp.domain")` checks imports of your own modules only. To keep frameworks such as `sqlalchemy` or `django` out of the domain too, list what it may use with `allow_external`:
+
+    ```python
+    imports("myapp.domain").must_only_import_from(
+        "myapp.domain", allow_external=["stdlib", "pydantic"]
+    )
+    ```
+
+    See [third-party and standard library packages](rules.md#third-party-and-standard-library-packages).
 
 ## Clean architecture
 

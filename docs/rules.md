@@ -27,7 +27,7 @@ Every check selects modules with a dotted pattern. [How archetype works](concept
 | `myapp.**.models` | A `models` module at any depth under `myapp` (`**` matches any number of segments) |
 | `**` | Every module in the project |
 
-Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. Only imports between your own modules are checked. The standard library and third-party packages are not part of the graph, so you never need to allow `os` or `requests`.
+Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. A target can also be a standard library or third-party package, such as `sqlalchemy` or `django.db`. See [third-party and standard library packages](#third-party-and-standard-library-packages).
 
 ## All checks
 
@@ -35,7 +35,7 @@ Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. 
 |---|---|
 | `imports(src).must_not_import(target)` | A module in `src` directly imports a module in `target`. |
 | `imports(src).must_not_depend_on(target)` | A module in `src` reaches `target` through any chain of imports, including the packages whose `__init__.py` runs. The JSON message shows the full path, e.g. `myapp.api.users → myapp.services.auth → myapp.db.session`. |
-| `imports(src).must_only_import_from(*allowed)` | A module in `src` imports anything outside the `allowed` patterns. |
+| `imports(src).must_only_import_from(*allowed)` | A module in `src` imports one of your modules outside the `allowed` patterns. With `allow_external=[...]`, also a standard library or third-party package outside that list. |
 | `imports(src).has_no_cycles()` / `no_cycles(pattern)` | The selected modules import each other in a loop. `no_cycles(pattern, allow_init_cycles=True)` allows a package and its own submodule importing each other. See [package init cycles](#package-init-cycles). |
 | `imports(src).max_depth(n)` | An import reaches more than `n` dotted segments deep. See [depth and coupling](#import-depth-and-coupling-limits). |
 | `imports(src).fan_in_at_most(n)` / `fan_out_at_most(n)` | A module is imported by, or imports, more than `n` modules. |
@@ -80,6 +80,42 @@ def migrations_define_upgrade() -> None:
 ```
 
 If a pattern matches no modules, the rule is reported as a warning with suggestions instead of silently passing. See [diagnostics](usage.md#diagnostics).
+
+## Third-party and standard library packages
+
+Keep a framework out of the domain layer by naming the package as the target:
+
+```python
+@rule("domain-is-framework-free")
+def domain_is_framework_free() -> None:
+    imports("myapp.domain").must_not_import("sqlalchemy")
+    imports("myapp.domain").must_not_import("django")
+```
+
+`must_not_import()` reports `from sqlalchemy.orm import Session` in `myapp/domain/order.py`, because `sqlalchemy` matches `sqlalchemy.orm` the same way `myapp.api` matches `myapp.api.routes`. To also catch the domain reaching the framework through another of your modules, use `must_not_depend_on()`:
+
+```python
+imports("myapp.domain").must_not_depend_on("sqlalchemy")
+# myapp.domain.order → myapp.infra.repository → sqlalchemy.orm
+```
+
+The chain ends at the first of your modules that imports the package. Imports inside third-party packages are not followed.
+
+To list everything a layer may use instead, give `must_only_import_from()` an `allow_external` list. `"stdlib"` stands for the whole standard library of the Python running archetype:
+
+```python
+imports("myapp.domain").must_only_import_from(
+    "myapp.domain",
+    "myapp.core",
+    allow_external=["stdlib", "pydantic"],
+)
+```
+
+Without `allow_external`, `must_only_import_from()` only checks imports of your own modules, as before. `allow_external=[]` allows no external import at all.
+
+A module counts as external when its top-level package isn't one of your project's. These checks see external imports; `has_no_cycles()`, `no_cycles()`, `layers()`, `independent()`, `max_depth()`, `fan_in_at_most()`, `fan_out_at_most()` and `archetype graph` don't, so they work as before.
+
+A forbidden package that nothing imports is the clean case, so it gets no "matched 0 modules" warning when it's in the standard library, installed, or imported elsewhere in the project. A misspelled name such as `sqlalchmy` that matches nothing still gets the warning, with suggestions.
 
 ## Rule helpers
 

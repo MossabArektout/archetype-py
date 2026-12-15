@@ -37,7 +37,7 @@ The one file that does run is `architecture.py` itself, because rules are Python
 
 The graph has one node per module, named with its dotted name: `shop/api/routes.py` becomes `shop.api.routes`, and `shop/api/__init__.py` becomes `shop.api`. An edge from `a` to `b` means module `a` imports module `b`. Each edge remembers every import statement behind it, with its file, line and kind, which is how violations point at the exact lines to change.
 
-Only imports between your own modules become edges. The standard library and third-party packages aren't part of the graph, so you never need to allow `os` or `requests` in a rule.
+Only imports between your own modules become edges. Imports of the standard library and third-party packages are recorded next to the graph, not in it: rules can name them as targets, as in `must_not_import("sqlalchemy")`, but cycle, layer and fan-in/fan-out checks never see them, so you never need to allow `os` or `requests`. See [third-party and standard library packages](rules.md#third-party-and-standard-library-packages).
 
 Archetype resolves imports the way Python does:
 

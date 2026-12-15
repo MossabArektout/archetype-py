@@ -16,7 +16,7 @@ The exception is `architecture.py`, which is ordinary Python that archetype runs
 
 ### Which imports does it check?
 
-Imports between your own modules. The standard library and third-party packages aren't part of the import graph, so rules never need to mention `os` or `requests`. Rules about third-party packages, such as "the domain must not import `sqlalchemy`", are tracked in [#127](https://github.com/MossabArektout/archetype-py/issues/127).
+Imports between your own modules, and the standard library and third-party packages they import. Only your own modules are part of the import graph, so cycle and layer rules never need to mention `os` or `requests`. Rules can still name a package, such as "the domain must not import `sqlalchemy`": see [third-party and standard library packages](rules.md#third-party-and-standard-library-packages).
 
 Imports inside functions are checked, because they run when the function is called. Imports under `if TYPE_CHECKING:` are not, because they never run; see [Import kinds](concepts.md#import-kinds) to change that. [How archetype works](concepts.md#the-import-graph) shows how each kind of import statement is resolved.
 
@@ -94,7 +94,7 @@ Patterns use dotted module names, not file paths: `myapp.api`, not `src/myapp/ap
 
 ### Imports are missing from the graph
 
-- Only imports between your own modules are recorded. Third-party and standard library imports are left out on purpose.
+- Only your own modules are nodes. Third-party and standard library imports are kept out of the graph on purpose; `project.external_imports_of(module)` lists them.
 - The modules must live under a detected package root. `archetype doctor .` shows the roots archetype is using.
 - Check that the file isn't left out by an [`exclude`](configuration.md#exclude) pattern.
 

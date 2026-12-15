@@ -62,11 +62,12 @@ What `current_project()` gives you:
 | `project.imports_of(module)` | Modules it imports directly |
 | `project.importers_of(module)` | Modules that import it directly |
 | `project.import_location(source, target)` | `(file, line)` of the import statement |
-| `project.import_sites(source, target)` | Every import statement behind an edge, with its [kind](concepts.md#import-kinds) |
+| `project.import_sites(source, target)` | Every import statement behind an edge, with its [kind](concepts.md#import-kinds). `target` can also be an external module |
+| `project.external_imports_of(module)` | Standard library and third-party modules it imports, as written (`sqlalchemy.orm`) |
 | `project.module_file(module)` | The file defining the module, or `None` |
 | `project.graph` | The full `networkx.DiGraph`; each edge has `file` and `line` |
 
-The graph holds your project's own modules only. Imports of the standard library and third-party packages aren't in it. To check those, read the source files, as in [banning a third-party package](#ban-a-third-party-package-from-a-layer) below.
+The graph's nodes are your project's own modules only. Imports of the standard library and third-party packages are listed by `project.external_imports_of()`, as in [banning a third-party package](#ban-a-third-party-package-from-a-layer) below.
 
 ## Make the report readable
 
@@ -80,23 +81,10 @@ Each recipe below was run against a small sample project. The output shown is re
 
 ### Ban a third-party package from a layer
 
-Keep the domain layer free of I/O libraries. Third-party imports aren't in the graph, so this reads each file's import statements with `ast`:
+Keep the domain layer free of I/O libraries. For a plain ban, the built-in check is enough: `imports("myapp.domain").must_not_import("requests")` (see [third-party packages](rules.md#third-party-and-standard-library-packages)). A custom check lets you write your own message, here for a whole list of packages at once:
 
 ```python
-import ast
-
 from archetype import Violation, current_project, rule
-
-
-def imported_packages(path):
-    """Yield (line, top-level package) for every absolute import in a file."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                yield node.lineno, alias.name.split(".")[0]
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            yield node.lineno, node.module.split(".")[0]
 
 
 @rule("domain-has-no-io-libraries")
@@ -105,19 +93,18 @@ def domain_has_no_io_libraries() -> list[Violation]:
     project = current_project()
     violations = []
     for module in project.modules("myapp.domain"):
-        path = project.module_file(module)
-        if path is None:
-            continue
-        for line, package in imported_packages(path):
+        for imported in project.external_imports_of(module):
+            package = imported.split(".")[0]
             if package in banned:
-                violations.append(
-                    Violation(
-                        module=module,
-                        file=path,
-                        line=line,
-                        message=f"imports {package}, an I/O library.",
+                for site in project.import_sites(module, imported):
+                    violations.append(
+                        Violation(
+                            module=module,
+                            file=site.file,
+                            line=site.line,
+                            message=f"imports {package}, an I/O library.",
+                        )
                     )
-                )
     return violations
 ```
 

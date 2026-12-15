@@ -81,6 +81,7 @@ project = Project.load(".")             # same options as run(): src_root, use_c
 project.modules("myapp.api")            # module names matching a pattern
 project.imports_of("myapp.api.routes")  # modules it imports directly
 project.importers_of("myapp.db")        # modules that import it directly
+project.external_imports_of("myapp.db.session")  # stdlib and third-party modules it imports
 project.import_location("myapp.api.routes", "myapp.db.session")  # (file, line)
 project.import_sites("myapp.api.routes", "myapp.db.session")     # every import statement, with its kind
 project.module_file("myapp.db")         # file defining the module, or None
