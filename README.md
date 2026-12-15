@@ -180,7 +180,7 @@ If a rule's pattern matches no modules (usually a typo, or a rename the rule mis
 
 For copy-paste rules covering the most common checks (API must not import the database, services must not import the API, no import cycles, and protected internal modules), see [Rule recipes](docs/recipes.md).
 
-For a complete rule file for a layered FastAPI project, see [`examples/fastapi/`](./examples/fastapi).
+For a complete rule file for a layered FastAPI project, see [`examples/fastapi/`](./examples/fastapi). For a runnable Django project with layered apps, a pure-Python domain and enforced app boundaries, see [`examples/django/`](./examples/django).
 
 ## Adopting It in an Existing Codebase
 

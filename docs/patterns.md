@@ -224,6 +224,8 @@ def core_does_not_import_apps() -> None:
     imports("myproject.core").must_only_import_from("myproject.core")
 ```
 
+For a complete, runnable Django project, see [`examples/django/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/django). Its 14 rules keep views away from the database, keep business rules free of Django, and let apps use each other only through their services. The README explains why each rule exists.
+
 ## FastAPI projects
 
 A common FastAPI layout splits an `app` package into routers, services, repositories and models, with Pydantic schemas beside them:
