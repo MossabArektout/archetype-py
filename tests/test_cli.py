@@ -225,6 +225,10 @@ def test_cli_reports_syntax_error_in_imported_helper(tmp_path: Path) -> None:
     package = tmp_path / "src" / "myapp"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.archetype]\npackages = ["myapp"]\n',
+        encoding="utf-8",
+    )
     (tmp_path / "architecture.py").write_text("import broken_helper\n", encoding="utf-8")
     (tmp_path / "broken_helper.py").write_text("\n\n\ndef broken(:\n", encoding="utf-8")
 

@@ -133,17 +133,27 @@ def test_build_import_graph_reports_rules_file_syntax_error_without_version_hint
     package = tmp_path / "app"
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "architecture.py").write_text(
+    rules_file = tmp_path / "architecture.py"
+    rules_file.write_text(
         "from archetype import rule\n\ndef r(:\n    pass\n",
         encoding="utf-8",
     )
 
+    # The root architecture.py is the rules file, not a project module, so
+    # graph building skips it rather than parsing it as application code.
+    graph = build_import_graph(tmp_path)
+    assert "architecture" not in graph.nodes
+
+    # When archetype check executes the broken rules file, its syntax error is
+    # formatted without the newer-Python version hint.
+    from archetype.analysis.imports import format_rules_syntax_error
+
     try:
-        build_import_graph(tmp_path)
-    except ImportGraphBuildError as exc:
-        message = str(exc)
+        compile(rules_file.read_text(encoding="utf-8"), str(rules_file), "exec")
+    except SyntaxError as exc:
+        message = format_rules_syntax_error(rules_file, exc)
     else:
-        raise AssertionError("Expected rules file syntax error to fail graph building.")
+        raise AssertionError("Expected rules file to have a syntax error.")
 
     assert message == "architecture.py has a syntax error on line 3, column 7: invalid syntax"
     assert "archetype reads code with the Python it runs on" not in message
