@@ -62,7 +62,7 @@ Yes, in two ways. With archetype installed, `pytest` collects `architecture.py` 
 
 ### Does archetype send any data anywhere?
 
-Not by default. `archetype check` and the other core commands make no network calls and send no telemetry. Only the opt-in `archetype ai` commands contact the endpoint you configure, and only when you run them ([AI setup and interview](usage.md#ai-setup-and-interview-opt-in)).
+Not by default. `archetype check` and the other core commands make no network calls and send no telemetry. Only the opt-in `archetype ai` commands contact the endpoint you configure, and only when you run them ([AI setup and interview](usage.md#ai-setup-and-interview-opt-in)). `archetype ai interview --ai-draft` sends your policy text plus `architecture.py` and `ARCHITECTURE.md` to that endpoint, and `archetype ai setup --verify` makes a small request to check the configuration.
 
 ## Troubleshooting
 

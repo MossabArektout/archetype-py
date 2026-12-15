@@ -66,4 +66,6 @@ Recommendations:
   changes to any other CI-executed file.
 
 Archetype itself makes no network calls and sends no telemetry — it only
-reads source files on disk and writes reports to stdout/files you specify.
+reads source files on disk and writes reports to stdout/files you specify —
+except the opt-in `archetype ai` commands (which need the optional
+`archetype-py[ai]` extra and only run when you invoke them).

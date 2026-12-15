@@ -136,7 +136,7 @@ You can also start from generated rules:
 - `archetype init . --infer` writes rules from [the structure your code already has](docs/rules.md#inferring-rules-from-your-code).
 - `archetype add --list` shows [templates](docs/templates.md) for Django, FastAPI, Flask, Celery and common architecture styles.
 - [Presets](docs/presets.md) enforce a whole style in one line of `architecture.py`.
-- `archetype ai interview` turns written policy into rules, using your own model endpoint. It is off by default and installed with `pip install "archetype-py[ai]"`; see [AI setup and interview](docs/usage.md#ai-setup-and-interview-opt-in).
+- `archetype ai interview` turns written policy into rules, using your own model endpoint. It is off by default and installed with `pip install "archetype-py[ai]"`. `--ai-draft` sends your policy text and architecture files to the endpoint you configure; see [AI setup and interview](docs/usage.md#ai-setup-and-interview-opt-in).
 
 If your code already breaks some rules, record today's violations once and fail only on new ones:
 
