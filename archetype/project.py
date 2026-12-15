@@ -64,7 +64,7 @@ class Project:
             building the graph.
     """
 
-    graph: nx.DiGraph
+    graph: nx.DiGraph[str]
     root: Path
     project_root: Path
     exclude_patterns: tuple[str, ...] = ()

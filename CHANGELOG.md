@@ -11,6 +11,17 @@
 - `archetype check --strict` (or `strict = true` in the config file) exits
   `1` when any rule warns, including patterns that match no modules. Use it
   in CI so a typo'd pattern cannot pass silently. (#168)
+- `archetype graph` can export part of a large graph and more formats (#135):
+  - `--focus PATTERN` with `--depth N` exports one module's neighbourhood:
+    what it imports and what imports it, `N` imports deep.
+  - `--collapse-to N` merges modules into packages `N` names deep, with
+    import counts on the edges.
+  - `--highlight-violations` runs the rules in `architecture.py` and colours
+    the imports that break them.
+  - `--format dot` for Graphviz, and `--format html` for one page that works
+    offline, with search, pan and zoom.
+  - JSON edges have a `count`, and a `violation` flag with
+    `--highlight-violations`.
 
 ### Fixed
 - `archetype init --infer` no longer puts `settings` or `config` on top of
@@ -61,6 +72,9 @@
 - `archetype init --infer` says when a cycle closes only through imports
   inside functions, and prefers a loop of module-level imports as the
   example.
+- `archetype graph --format json` writes file paths relative to the project
+  folder instead of absolute paths, so the export is the same on every
+  machine and does not show where CI checked out the code. (#135)
 
 ## 0.7.1 - 2026-12-10
 

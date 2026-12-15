@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping
 from pathlib import Path
 from typing import TypeVar
 
@@ -36,7 +35,7 @@ from archetype.analysis.imports import (
     ImportGraphBuildError,
     build_import_graph,
     discover_package_roots,
-    edge_import_sites,
+    format_rules_syntax_error,
 )
 from archetype.analysis.path_filters import filter_excluded_paths, is_path_excluded
 from archetype.config import (
@@ -53,6 +52,7 @@ from archetype.init import (
     write_architecture_py,
 )
 from archetype.analysis.models import RuleResult, Violation
+from archetype import graph_export
 from archetype.reporter import (
     format_github_annotations,
     format_results_json,
@@ -193,6 +193,15 @@ def _count_violations(results: list[RuleResult]) -> ViolationCounts:
         total += len(result.violations) + len(result.suppressed_violations)
         suppressed += len(result.suppressed_violations)
     return ViolationCounts(total=total, new=total - suppressed, suppressed=suppressed)
+
+
+def _is_rules_file_error(exc: SyntaxError, architecture_file: Path) -> bool:
+    if not exc.filename:
+        return False
+    try:
+        return architecture_file.samefile(exc.filename)
+    except (OSError, ValueError):
+        return False
 
 
 @click.group()
@@ -427,28 +436,7 @@ def check(
     if left_out:
         click.echo(f"Warning: Left out of scope: {', '.join(left_out)}", err=True)
 
-    module_name = f"_archetype_user_architecture_{uuid.uuid4().hex}"
-    spec = importlib.util.spec_from_file_location(module_name, architecture_file)
-    if spec is None or spec.loader is None:
-        click.echo(
-            f"Error: could not load architecture module from: {architecture_file}",
-            err=True,
-        )
-        raise SystemExit(1)
-
-    module = importlib.util.module_from_spec(spec)
-    original_sys_path = list(sys.path)
-    try:
-        sys.path.insert(0, str(project_path))
-        spec.loader.exec_module(module)
-    except Exception as exc:  # noqa: BLE001
-        click.echo(
-            f"Error: failed to import architecture.py from {architecture_file}: {exc}",
-            err=True,
-        )
-        raise SystemExit(1) from exc
-    finally:
-        sys.path = original_sys_path
+    _exec_architecture_file(project_path, architecture_file)
 
     results = registry.run_all(
         group_filter=effective_group_filter,
@@ -574,6 +562,33 @@ def check(
         ):
             click.echo(annotation, err=True)
     raise SystemExit(1 if failed or (effective_strict and warned) else 0)
+
+
+def _exec_architecture_file(project_path: Path, architecture_file: Path) -> None:
+    """Run architecture.py so its rules register. Exits with an error if it fails."""
+    module_name = f"_archetype_user_architecture_{uuid.uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(module_name, architecture_file)
+    if spec is None or spec.loader is None:
+        click.echo(
+            f"Error: could not load architecture module from: {architecture_file}",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    module = importlib.util.module_from_spec(spec)
+    original_sys_path = list(sys.path)
+    try:
+        sys.path.insert(0, str(project_path))
+        spec.loader.exec_module(module)
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, SyntaxError) and _is_rules_file_error(exc, architecture_file):
+            message = format_rules_syntax_error(architecture_file, exc)
+        else:
+            message = f"failed to import architecture.py from {architecture_file}: {exc}"
+        click.echo(f"Error: {message}", err=True)
+        raise SystemExit(1) from exc
+    finally:
+        sys.path = original_sys_path
 
 
 def _config_source(project_path: Path) -> str:
@@ -721,49 +736,6 @@ def doctor(path: Path) -> None:
     raise SystemExit(0)
 
 
-def _format_graph_json(graph) -> Mapping[str, object]:
-    nodes = sorted(str(node) for node in graph.nodes)
-    edges = []
-    for source, target, data in sorted(graph.edges(data=True)):
-        edges.append(
-            {
-                "source": source,
-                "target": target,
-                "file": data.get("file"),
-                "line": int(data.get("line") or 0),
-                "kind": data.get("kind", "runtime"),
-                "sites": [
-                    {
-                        "file": site.get("file"),
-                        "line": int(site.get("line") or 0),
-                        "kind": site.get("kind", "runtime"),
-                    }
-                    for site in edge_import_sites(graph, source, target)
-                ],
-            }
-        )
-    return {
-        "schema_version": 1,
-        "nodes": nodes,
-        "edges": edges,
-    }
-
-
-def _mermaid_node_id(module_name: str) -> str:
-    return "m_" + re.sub(r"[^0-9A-Za-z_]", "_", module_name)
-
-
-def _format_graph_mermaid(graph) -> str:
-    lines = ["graph LR"]
-    for node in sorted(str(node) for node in graph.nodes):
-        lines.append(f'  {_mermaid_node_id(node)}["{node}"]')
-    for source, target, data in sorted(graph.edges(data=True)):
-        # Imports that never run are drawn dashed.
-        arrow = "-.->" if data.get("kind") == "type_checking" else "-->"
-        lines.append(f"  {_mermaid_node_id(source)} {arrow} {_mermaid_node_id(target)}")
-    return "\n".join(lines)
-
-
 @cli.command("graph")
 @click.argument(
     "path",
@@ -774,10 +746,10 @@ def _format_graph_mermaid(graph) -> str:
 @click.option(
     "--format",
     "output_format",
-    type=click.Choice(["json", "mermaid"]),
+    type=click.Choice(["mermaid", "json", "dot", "html"]),
     default="mermaid",
     show_default=True,
-    help="Graph output format.",
+    help="Graph output format. html is one self-contained page that works offline.",
 )
 @click.option(
     "--exclude",
@@ -786,8 +758,52 @@ def _format_graph_mermaid(graph) -> str:
     multiple=True,
     help="Exclude path pattern from analysis (repeatable).",
 )
-def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> None:
-    """Export the discovered local import graph."""
+@click.option(
+    "--focus",
+    "focus_patterns",
+    type=str,
+    multiple=True,
+    metavar="PATTERN",
+    help="Show only modules matching PATTERN and their neighbours (repeatable).",
+)
+@click.option(
+    "--depth",
+    type=click.IntRange(min=0),
+    default=None,
+    help="With --focus: how many imports away to follow, in both directions.  [default: 1]",
+)
+@click.option(
+    "--collapse-to",
+    "collapse_to",
+    type=click.IntRange(min=1),
+    default=None,
+    metavar="N",
+    help="Merge modules into packages N names deep, with import counts on the edges.",
+)
+@click.option(
+    "--highlight-violations",
+    is_flag=True,
+    default=False,
+    help="Run the rules in architecture.py and colour the imports that break them.",
+)
+def graph(
+    path: Path,
+    output_format: str,
+    exclude_patterns: tuple[str, ...],
+    focus_patterns: tuple[str, ...],
+    depth: int | None,
+    collapse_to: int | None,
+    highlight_violations: bool,
+) -> None:
+    """Export the discovered local import graph.
+
+    File paths in the export are relative to the project folder. Use
+    --focus and --collapse-to to keep large graphs readable.
+    """
+    if depth is not None and not focus_patterns:
+        click.echo("Error: --depth only works with --focus.", err=True)
+        raise SystemExit(2)
+
     project_path = path.resolve()
     try:
         config = load_check_config(project_path)
@@ -813,11 +829,67 @@ def graph(path: Path, output_format: str, exclude_patterns: tuple[str, ...]) -> 
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
 
+    import_graph = graph_export.relative_paths(import_graph, project_path)
+    if highlight_violations:
+        violations = _graph_rule_violations(project_path, config, effective_excludes)
+        import_graph = graph_export.mark_violations(
+            import_graph, graph_export.violation_edges(import_graph, violations)
+        )
+    try:
+        if focus_patterns:
+            import_graph = graph_export.focus(
+                import_graph, focus_patterns, 1 if depth is None else depth
+            )
+        if collapse_to is not None:
+            import_graph = graph_export.collapse(import_graph, collapse_to)
+    except graph_export.GraphExportError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+
     if output_format == "json":
-        click.echo(json.dumps(_format_graph_json(import_graph), ensure_ascii=False, indent=2))
+        click.echo(graph_export.dumps_json(import_graph, with_violations=highlight_violations))
+    elif output_format == "dot":
+        click.echo(graph_export.format_dot(import_graph))
+    elif output_format == "html":
+        click.echo(
+            graph_export.format_html(import_graph, title=f"Import graph: {project_path.name}")
+        )
     else:
-        click.echo(_format_graph_mermaid(import_graph))
+        click.echo(graph_export.format_mermaid(import_graph))
     raise SystemExit(0)
+
+
+def _graph_rule_violations(project_path: Path, config, exclude_patterns: list[str]) -> list[Violation]:
+    """Run architecture.py's rules for ``graph --highlight-violations``."""
+    architecture_file = project_path / "architecture.py"
+    if not architecture_file.is_file():
+        click.echo(
+            "Error: --highlight-violations needs architecture.py. "
+            f"Looked for: {architecture_file}",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    registry.clear()
+    structure = detect_project_structure(project_path)
+    src_root = project_path / "src" if structure.get("layout") == "src" else None
+    try:
+        load_project(
+            project_path,
+            src_root=src_root,
+            no_cache=not (True if config.cache is None else config.cache),
+            exclude_patterns=exclude_patterns,
+            include_type_checking=bool(config.include_type_checking_imports),
+        )
+    except ImportGraphBuildError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+    _exec_architecture_file(project_path, architecture_file)
+    results = registry.run_all(
+        workers=config.workers or 1,
+        rule_policies=config.rule_policies,
+    )
+    return [violation for result in results for violation in result.violations]
 
 
 @cli.command("trend")

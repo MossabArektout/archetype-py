@@ -31,7 +31,10 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype check [path] --github-annotations` | Emit GitHub Actions inline annotation commands. |
 | `archetype check [path] --record-trend <file>` | Append this run's violation counts to a trend history file. See [Trend reporting](#trend-reporting). |
 | `archetype doctor [path]` | Explain detected project layout, graph, config, cache, and rule context. |
-| `archetype graph [path] --format mermaid\|json` | Export the discovered import graph. |
+| `archetype graph [path] --format mermaid\|json\|dot\|html` | Export the discovered import graph. See [Import graph export](reports.md#import-graph-export). |
+| `archetype graph [path] --focus PATTERN --depth N` | Export only the modules matching `PATTERN` and those within `N` imports of them (default 1). |
+| `archetype graph [path] --collapse-to N` | Merge modules into packages `N` names deep, with import counts on the edges. |
+| `archetype graph [path] --highlight-violations` | Run the rules in `architecture.py` and colour the imports that break them. |
 | `archetype trend <file> --format text\|json` | Show violation counts recorded over time. See [Trend reporting](#trend-reporting). |
 | `archetype install-hook [path]` | Install or update a managed Git pre-commit hook. See [Pre-commit hook](integrations.md#pre-commit-hook). |
 | `archetype completion [bash\|zsh\|fish]` | Print a shell completion script (auto-detects your shell if omitted). See [Shell completion](integrations.md#shell-completion). |
@@ -152,7 +155,10 @@ Export the import graph for debugging or documentation:
 ```bash
 archetype graph . --format mermaid
 archetype graph . --format json
+archetype graph . --format html > graph.html
 ```
+
+On a large project, export one module's neighbourhood with `--focus myapp.billing`, or merge modules into packages with `--collapse-to 2`. See [Import graph export](reports.md#import-graph-export).
 
 When a source, target, allowed, layer, boundary, cycle, or naming pattern matches no modules, Archetype reports a diagnostic warning with likely suggestions. This helps catch typos and stale rules instead of silently passing them.
 
