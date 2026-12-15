@@ -212,13 +212,13 @@ single job per run if that matters for your setup.
 
 ## AI Setup and Interview (Opt-In)
 
-AI is disabled by default and only contacts the network when you run an `archetype ai` command. Install the optional extra first:
+AI is disabled by default and only `--ai-draft` contacts the network, when you run an `archetype ai` command. The questionnaire and `--answers` use no model and send nothing. Install the optional extra first:
 
 ```bash
 pip install "archetype-py[ai]"
 ```
 
-Configure it once; settings live in a user-level file (`%APPDATA%\archetype\ai.toml` on Windows, `~/.config/archetype/ai.toml` elsewhere):
+Configure it once; settings live in a user-level file (`%APPDATA%\archetype\ai.toml` on Windows, `~/.config/archetype/ai.toml` elsewhere; `ARCHETYPE_AI_CONFIG` overrides this path):
 
 ```bash
 archetype ai setup
@@ -238,7 +238,9 @@ archetype ai interview . --answers answers.toml --append
 archetype ai interview . --ai-draft "the api layer must never import the db layer"
 ```
 
-Generated rules use the public API and are executed against the project's real import graph before they are written. Rules that raise errors are refused. Rules that name missing modules or already fail are flagged: `--dry-run` still exits `0` for them, but writing them asks for confirmation, and `--allow-flagged` is required when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule; unsafe drafts are rejected before execution, and the rule is validated the same way.
+`--ai-draft` sends the policy text plus the contents of `architecture.py` and `ARCHITECTURE.md` (if present) to the configured endpoint.
+
+Generated rules use the public API and are executed against the project's real import graph before they are written. Rules that raise errors are refused. A questionnaire rule that names missing modules or already fails is flagged: `--dry-run` still exits `0` for them, but writing them asks for confirmation, and `--allow-flagged` is required when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule; unsafe drafts are rejected before execution, and an AI-drafted rule that names a missing module is rejected, not flagged.
 
 ## Exit codes
 

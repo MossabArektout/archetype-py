@@ -56,7 +56,7 @@ If you only want the command line tool, you can also install it on its own with 
 - The `archetype` Python package, which you import in `architecture.py`. See [Writing rules](rules.md).
 - A pytest plugin, registered automatically.
 
-Archetype's own dependencies are small: `networkx`, `click` and `rich`.
+Archetype's own dependencies are small: `networkx`, `click` and `rich`. The optional extra `archetype-py[ai]` adds `httpx`, only needed for the `archetype ai` commands.
 
 ## Next steps
 
