@@ -38,7 +38,18 @@ _CHECK_KEYS = frozenset(
     }
 )
 _TOP_LEVEL_KEYS = _CHECK_KEYS | {"check", "defaults", "rules"}
-_CONTAINER_KEYS = ("defaults", "check")
+_DEFAULTS_KEYS = _CHECK_KEYS | {"check"}
+
+
+def _merge_layer(check_cfg: dict[str, object], layer: dict[object, object]) -> None:
+    """Apply one config table over the merged settings below it."""
+    # `exclude` and `excludes` are the same setting: a layer that sets one
+    # replaces either spelling from the layers below.
+    if "exclude" in layer:
+        check_cfg.pop("excludes", None)
+    elif "excludes" in layer:
+        check_cfg.pop("exclude", None)
+    check_cfg.update(layer)
 
 
 def _subtable_label(scope: str, name: str) -> str:
@@ -156,37 +167,39 @@ def _parse_check_config(
     scope: str,
 ) -> CheckConfig:
     _warn_unknown_keys(payload, known=_TOP_LEVEL_KEYS, label=scope)
-    for container in _CONTAINER_KEYS:
-        raw_container = payload.get(container)
-        if isinstance(raw_container, dict):
-            _warn_unknown_keys(
-                raw_container,
-                known=_CHECK_KEYS,
-                label=_subtable_label(scope, container),
-            )
 
     raw_defaults = payload.get("defaults")
     raw_check = payload.get("check")
-    # Merge, lowest precedence first: top-level keys, then [defaults],
-    # then [check]. No layer replaces the ones below it, so e.g. a
-    # top-level `format` still applies when `[check]` only sets `strict`
-    # (and a [defaults] workers value still applies alongside both).
-    check_cfg = dict(payload)
+    defaults_label = _subtable_label(scope, "defaults")
+    raw_defaults_check: object = None
     if isinstance(raw_defaults, dict):
-        if "exclude" in raw_defaults:
-            check_cfg.pop("excludes", None)
-        elif "excludes" in raw_defaults:
-            check_cfg.pop("exclude", None)
-        check_cfg.update(raw_defaults)
-
+        _warn_unknown_keys(raw_defaults, known=_DEFAULTS_KEYS, label=defaults_label)
+        raw_defaults_check = raw_defaults.get("check")
+        if raw_defaults_check is not None and not isinstance(raw_defaults_check, dict):
+            raise ValueError(
+                f"Invalid {scope} 'defaults.check': expected a TOML table."
+            )
+        if isinstance(raw_defaults_check, dict):
+            _warn_unknown_keys(
+                raw_defaults_check,
+                known=_CHECK_KEYS,
+                label=_subtable_label(defaults_label, "check"),
+            )
     if raw_check is not None:
         if not isinstance(raw_check, dict):
             raise ValueError(f"Invalid {scope} 'check': expected a TOML table.")
-        if "exclude" in raw_check:
-            check_cfg.pop("excludes", None)
-        elif "excludes" in raw_check:
-            check_cfg.pop("exclude", None)
-        check_cfg.update(raw_check)
+        _warn_unknown_keys(
+            raw_check, known=_CHECK_KEYS, label=_subtable_label(scope, "check")
+        )
+
+    # Merge, lowest precedence first: top-level keys, then [defaults], then
+    # [defaults.check], then [check]. Each layer only overrides the keys it
+    # sets, so a top-level `format` still applies when `[check]` only sets
+    # `strict`.
+    check_cfg = dict(payload)
+    for layer in (raw_defaults, raw_defaults_check, raw_check):
+        if isinstance(layer, dict):
+            _merge_layer(check_cfg, layer)
 
     output_format: str | None = None
     quiet: bool | None = None

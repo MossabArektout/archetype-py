@@ -231,6 +231,71 @@ def test_tool_archetype_check_merges_over_top_level_and_defaults(
     assert config.strict is True
 
 
+def test_defaults_check_table_still_applies_without_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.archetype.defaults.check]\nstrict = true\n", encoding="utf-8"
+    )
+
+    config = load_check_config(tmp_path)
+
+    assert capsys.readouterr().err == ""
+    assert config.strict is True
+
+
+def test_top_level_check_overrides_defaults_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "archetype.toml").write_text(
+        "\n".join(
+            [
+                "[defaults]",
+                "workers = 2",
+                "",
+                "[defaults.check]",
+                "strict = true",
+                "workers = 3",
+                "",
+                "[check]",
+                "strict = false",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_check_config(tmp_path)
+
+    assert capsys.readouterr().err == ""
+    assert config.workers == 3
+    assert config.strict is False
+
+
+def test_unknown_key_in_defaults_check_warns_with_subtable_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.archetype.defaults.check]\nstrct = true\n", encoding="utf-8"
+    )
+
+    load_check_config(tmp_path)
+
+    assert (
+        "Warning: unknown key 'strct' in [tool.archetype.defaults.check]. "
+        "Did you mean 'strict'?" in capsys.readouterr().err
+    )
+
+
+def test_defaults_check_that_is_not_a_table_is_an_error(tmp_path: Path) -> None:
+    (tmp_path / "archetype.toml").write_text(
+        "[defaults]\ncheck = true\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="'defaults.check': expected a TOML table"):
+        load_check_config(tmp_path)
+
+
 def test_cli_check_warns_about_unknown_key(tmp_path: Path) -> None:
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")

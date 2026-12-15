@@ -21,6 +21,9 @@
     offline, with search, pan and zoom.
   - JSON edges have a `count`, and a `violation` flag with
     `--highlight-violations`.
+- An unknown key in `[tool.archetype]` or `archetype.toml`, such as a typo,
+  prints a warning that names the table and suggests the closest setting
+  (`Did you mean 'workers'?`). Such keys used to be ignored silently. (#166)
 
 ### Fixed
 - `archetype init --infer` no longer puts `settings` or `config` on top of
@@ -52,6 +55,11 @@
   `def f[T]()`.
 
 ### Changed
+- The `[check]` table (`[tool.archetype.check]`) accepts every setting, not
+  only `strict`, and wins over the same setting at the top level or in
+  `[defaults]`. Before, a top-level `strict` won over `[check]`. Top-level
+  settings now also apply alongside a `[defaults]` table instead of being
+  ignored. See [Where settings come from](docs/configuration.md). (#166)
 - `must_not_depend_on()`, and the `indirect=True` chains of `are_ordered()`
   and `independent()`, now follow the `__init__.py` of every package above an
   imported submodule: `import pkg.child` depends on what `pkg/__init__.py`
