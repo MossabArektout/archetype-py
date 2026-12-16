@@ -16,6 +16,23 @@ import click
 from click.core import ParameterSource
 from click.shell_completion import get_completion_class
 
+from archetype import graph_export
+from archetype.analysis.cache import (
+    compute_file_signatures,
+    get_cache_path,
+    is_cache_valid,
+    load_cached_graph,
+)
+from archetype.analysis.codeowners import load_codeowners
+from archetype.analysis.git_utils import get_files_changed_from
+from archetype.analysis.imports import (
+    ImportGraphBuildError,
+    build_import_graph,
+    discover_package_roots,
+    format_rules_syntax_error,
+)
+from archetype.analysis.models import RuleResult, Violation
+from archetype.analysis.path_filters import filter_excluded_paths, is_path_excluded
 from archetype.baseline import (
     ViolationCounts,
     apply_baseline,
@@ -23,21 +40,6 @@ from archetype.baseline import (
     load_baseline,
     write_baseline,
 )
-from archetype.analysis.codeowners import load_codeowners
-from archetype.analysis.git_utils import get_files_changed_from
-from archetype.analysis.cache import (
-    compute_file_signatures,
-    get_cache_path,
-    is_cache_valid,
-    load_cached_graph,
-)
-from archetype.analysis.imports import (
-    ImportGraphBuildError,
-    build_import_graph,
-    discover_package_roots,
-    format_rules_syntax_error,
-)
-from archetype.analysis.path_filters import filter_excluded_paths, is_path_excluded
 from archetype.config import (
     load_check_config,
     resolve_packages,
@@ -51,8 +53,6 @@ from archetype.init import (
     generate_architecture_py,
     write_architecture_py,
 )
-from archetype.analysis.models import RuleResult, Violation
-from archetype import graph_export
 from archetype.reporter import (
     format_github_annotations,
     format_results_json,

@@ -7,8 +7,8 @@ from itertools import islice
 
 import networkx as nx
 
-from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
 

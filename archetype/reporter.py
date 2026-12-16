@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import re
 from collections import OrderedDict
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
 
 from rich.console import Console
 
-from archetype.baseline import ViolationCounts
 from archetype.analysis.codeowners import Codeowners
 from archetype.analysis.models import RuleResult, Violation
+from archetype.baseline import ViolationCounts
 
 JSON_SCHEMA_VERSION = 2
 SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"

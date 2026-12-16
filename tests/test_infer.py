@@ -487,8 +487,8 @@ def test_generated_source_is_valid_python_with_minimal_imports(tmp_path: Path) -
 
 
 def test_inference_does_not_leak_registry_or_loaded_project_state(tmp_path: Path) -> None:
-    from archetype.rule import registry
     import archetype.dsl.query as query_module
+    from archetype.rule import registry
 
     before_rules = list(registry._entries)
     before_graph = query_module._current_graph

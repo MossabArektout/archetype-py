@@ -58,6 +58,7 @@ dev = [
   "hatch",
   "mypy",
   "types-networkx",
+  "ruff==0.17.7",
 ]
 # Benchmarks are run with `python benchmarks/run_benchmarks.py`
 # and regression tests with `pytest -m benchmark`.
@@ -110,3 +111,19 @@ exclude_lines = [
 [[tool.mypy.overrides]]
 module = ["networkx", "networkx.*"]
 ignore_missing_imports = true
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+# Core correctness (E/F/W), import order (I), Python 3.11+ idioms (UP), and
+# bugbear checks (B).
+# - E501: existing CLI messages, comments, and test strings intentionally exceed 88 chars.
+# - B009/B010: dynamic attributes on callables, exceptions, and threading.local use
+#   getattr/setattr intentionally for type-checker compatibility.
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501", "B009", "B010"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true

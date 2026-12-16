@@ -1,7 +1,7 @@
 """Tests for rule registration and execution behavior."""
 
-import time
 import importlib
+import time
 import types
 from pathlib import Path
 

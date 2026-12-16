@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pickle
 import tomllib
+from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
-from typing import Iterable
 
 import networkx as nx
 

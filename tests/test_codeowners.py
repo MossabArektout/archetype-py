@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archetype.analysis.codeowners import Codeowners, load_codeowners, parse_codeowners_text
+from archetype.analysis.codeowners import (
+    Codeowners,
+    load_codeowners,
+    parse_codeowners_text,
+)
 
 
 def test_parse_ignores_comments_and_blank_lines() -> None:

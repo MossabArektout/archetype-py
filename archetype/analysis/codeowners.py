@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Iterable
 
 _CODEOWNERS_LOCATIONS = (
     Path(".github/CODEOWNERS"),

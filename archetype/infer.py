@@ -624,7 +624,7 @@ def _build_rules(
             ]
 
         flow = []
-        for upper, lower in zip(chain, chain[1:]):
+        for upper, lower in zip(chain, chain[1:], strict=False):
             edge = component_edges[(upper, lower)]
             plural = "import" if edge.count == 1 else "imports"
             flow.append(f"  {upper} -> {lower} ({edge.count} {plural})")
