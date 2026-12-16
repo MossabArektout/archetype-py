@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import threading
 import types
 from collections import deque
 from collections.abc import Callable, Iterable
@@ -20,9 +19,12 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import (
+    _pattern_state,
+    _record_unmatched_pattern,
+    clear_pattern_diagnostics,
     find_matching_nodes,
+    get_pattern_diagnostics,
     matches_pattern,
-    suggest_patterns,
     validate_pattern,
 )
 from archetype.project import (
@@ -31,7 +33,12 @@ from archetype.project import (
     set_default_project,
 )
 
-_pattern_state = threading.local()
+# ``clear_pattern_diagnostics``, ``get_pattern_diagnostics``,
+# ``_record_unmatched_pattern`` and ``_pattern_state`` are re-exported here
+# for backwards compatibility; they now live in
+# ``archetype.analysis.pattern`` so ``archetype.project`` can record
+# unmatched ``Project.modules()`` patterns without importing this module
+# (which would be an import cycle: ``dsl.query -> project -> dsl.query``).
 
 
 def _not_loaded_project_message() -> str:
@@ -60,16 +67,6 @@ def current_project() -> Project:
     if project is None or project.graph is None:
         raise RuntimeError(_not_loaded_project_message())
     return project
-
-
-def clear_pattern_diagnostics() -> None:
-    """Clear pattern diagnostics recorded while evaluating one rule."""
-    setattr(_pattern_state, "diagnostics", [])
-
-
-def get_pattern_diagnostics() -> list[str]:
-    """Return pattern diagnostics recorded while evaluating one rule."""
-    return list(getattr(_pattern_state, "diagnostics", []))
 
 
 STDLIB = "stdlib"
@@ -144,28 +141,13 @@ def _external_violation_locations(
     return locations or [(Path("<unknown>"), 0)]
 
 
-def _record_unmatched_pattern(
-    pattern: str,
-    all_nodes: list[str],
-    *,
-    role: str,
-) -> None:
-    suggestions = suggest_patterns(pattern, all_nodes)
-    message = f"{role} pattern '{pattern}' matched 0 modules."
-    if suggestions:
-        message += f" Did you mean: {', '.join(suggestions)}?"
-    diagnostics = getattr(_pattern_state, "diagnostics", [])
-    if message not in diagnostics:
-        diagnostics.append(message)
-        setattr(_pattern_state, "diagnostics", diagnostics)
-
-
 def load_project(
     project_root: Path,
     src_root: Path | None = None,
     no_cache: bool = False,
     exclude_patterns: tuple[str, ...] | list[str] | None = None,
     include_type_checking: bool = False,
+    packages: list[str] | None = None,
 ) -> Project:
     """Load a project and make it the process-wide default for rules.
 
@@ -179,6 +161,7 @@ def load_project(
         use_cache=not no_cache,
         exclude=exclude_patterns,
         include_type_checking=include_type_checking,
+        packages=packages,
     )
     set_default_project(project)
     return project

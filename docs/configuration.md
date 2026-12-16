@@ -11,6 +11,7 @@ Archetype works without any configuration. To set defaults for `archetype check`
 === "archetype.toml"
 
     ```toml
+    packages = ["myapp"]
     exclude = ["/vendor/", "migrations"]
     workers = 4
 
@@ -23,6 +24,7 @@ Archetype works without any configuration. To set defaults for `archetype check`
 
     ```toml
     [tool.archetype]
+    packages = ["myapp"]
     exclude = ["/vendor/", "migrations"]
     workers = 4
 
@@ -54,6 +56,7 @@ For example, `workers = 2` at the top and `workers = 4` in `[check]` gives 4 wor
 
 | Setting | Type | Default | Command line equivalent |
 |---|---|---|---|
+| [`packages`](#packages) | string or list of strings | auto-detected | none |
 | [`exclude`](#exclude) | string or list of strings | none | `--exclude` |
 | [`format`](#format) | `"text"`, `"json"` or `"sarif"` | `"text"` | `--format` |
 | [`quiet`](#quiet) | boolean | `false` | `--quiet` / `--no-quiet` |
@@ -65,6 +68,20 @@ For example, `workers = 2` at the top and `workers = 4` in `[check]` gives 4 wor
 | [`[rules]`](#rules) | table of policies | every rule is `"error"` | none |
 
 An invalid value stops archetype with an error that names the setting. An unknown key, such as a typo, prints a warning to stderr that names the table and suggests the closest setting, for example `Warning: unknown key 'workrs' in [tool.archetype]. Did you mean 'workers'?`. Archetype still runs.
+
+### `packages`
+
+The packages that make up the project. Only modules inside them become part of the import graph, so root scripts (`architecture.py`, `setup.py`, `conftest.py`, `noxfile.py`) and `tests/` no longer show up as modules or produce false import cycles.
+
+```toml
+packages = ["myapp"]
+```
+
+Names are dotted module names. A `src/myapp` path is accepted too and is read as `myapp`.
+
+When `packages` is not set, Archetype reads the package declaration from `pyproject.toml` written by hatch (`[tool.hatch.build]` or `[tool.hatch.build.targets.wheel]`), setuptools (`[tool.setuptools]` or `[tool.setuptools.packages.find]`), poetry (`[tool.poetry]`) or uv (`[tool.uv.build-backend]` `module-name`). If none of those is present, it falls back to the top-level packages, namespace directories and modules, leaving out tooling such as `setup.py`, `conftest.py` and `noxfile.py`. When the layout is ambiguous (for example a setuptools `find` with `where` but no `include`), the whole root is scanned instead of risking dropped code. Projects without a detectable package keep the previous behavior, so the whole root is scanned.
+
+`archetype doctor` prints the resolved scope.
 
 ### `exclude`
 

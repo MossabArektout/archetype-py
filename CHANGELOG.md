@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Added
+- `[tool.archetype] packages = ["myapp"]` defines the packages that make up
+  the project. When it is not set, the packages declared by hatch, setuptools,
+  poetry or uv in `pyproject.toml` are used, then the top-level packages,
+  namespace directories and modules. `archetype doctor` prints the resolved
+  scope, including any top-level modules left out of it.
 - Rules can target standard library and third-party packages (#127):
   - `imports("myapp.domain").must_not_import("sqlalchemy")` reports
     `from sqlalchemy.orm import Session` in the domain.
@@ -67,8 +72,19 @@
 - A file that fails to parse now says which Python read it, and to run
   archetype with a newer Python when the file uses newer syntax such as
   `def f[T]()`.
+- A rule pattern that matches no modules (for example `tests.**` when
+  `tests/` is out of scope) is now reported as a warning on every entry
+  point, including the pytest plugin and custom checks using
+  `project.modules(...)`, instead of passing silently. Hatch `lib/`
+  layouts (`packages = ["lib/myapp"]`) keep their package modules in the
+  graph.
 
 ### Changed
+- The root `architecture.py` is left out of the import graph; a module named
+  `architecture.py` inside a package is still analyzed. In flat layouts,
+  root scripts and `tests/` are no longer modules unless they are explicitly
+  listed in `packages`, which removes noisy "Did you mean" suggestions and
+  false cycles through test helpers.
 - The `[check]` table (`[tool.archetype.check]`) accepts every setting, not
   only `strict`, and wins over the same setting at the top level or in
   `[defaults]`. Before, a top-level `strict` won over `[check]`. Top-level

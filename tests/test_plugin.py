@@ -100,6 +100,28 @@ def test_plugin_rule_failure_shows_violation_message(pytester) -> None:
     )
 
 
+def test_plugin_unmatched_pattern_is_xfailed_not_passed(pytester) -> None:
+    _write_simple_project(pytester.path)
+    (pytester.path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import imports, rule",
+                "",
+                "@rule('tests-rule')",
+                "def _rule_tests() -> None:",
+                "    imports('tests.**').must_not_import('simple_project.api')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = pytester.runpytest_inprocess("-q", "-ra")
+
+    result.assert_outcomes(xfailed=1)
+    result.stdout.fnmatch_lines(["*matched 0 modules*"])
+
+
 def test_plugin_rule_policy_warning_reports_xfailed_test(pytester) -> None:
     _write_simple_project(pytester.path)
     (pytester.path / "architecture.py").write_text(

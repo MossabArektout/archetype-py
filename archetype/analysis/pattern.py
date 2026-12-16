@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from difflib import get_close_matches
 from functools import lru_cache
 from re import Pattern
@@ -105,6 +106,41 @@ def find_matching_nodes(pattern: str, all_nodes: list[str]) -> list[str]:
     validate_pattern(pattern)
     regex = pattern_to_regex(pattern)
     return [node for node in all_nodes if regex.fullmatch(node)]
+
+
+# Pattern diagnostics live here, in the lowest layer, so both
+# ``archetype.project`` (``Project.modules``) and ``archetype.dsl.query``
+# (``imports()``) can record an unmatched pattern without creating an
+# import cycle (``project`` must not import ``dsl.query``, which imports
+# ``project``). The state is thread-local, as it was in ``dsl.query``:
+# rules running in worker threads each collect their own diagnostics.
+_pattern_state = threading.local()
+
+
+def clear_pattern_diagnostics() -> None:
+    """Clear pattern diagnostics recorded while evaluating one rule."""
+    setattr(_pattern_state, "diagnostics", [])
+
+
+def get_pattern_diagnostics() -> list[str]:
+    """Return pattern diagnostics recorded while evaluating one rule."""
+    return list(getattr(_pattern_state, "diagnostics", []))
+
+
+def _record_unmatched_pattern(
+    pattern: str,
+    all_nodes: list[str],
+    *,
+    role: str,
+) -> None:
+    suggestions = suggest_patterns(pattern, all_nodes)
+    message = f"{role} pattern '{pattern}' matched 0 modules."
+    if suggestions:
+        message += f" Did you mean: {', '.join(suggestions)}?"
+    diagnostics = getattr(_pattern_state, "diagnostics", [])
+    if message not in diagnostics:
+        diagnostics.append(message)
+        setattr(_pattern_state, "diagnostics", diagnostics)
 
 
 def suggest_patterns(pattern: str, all_nodes: list[str], *, limit: int = 3) -> list[str]:

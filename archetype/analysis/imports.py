@@ -13,6 +13,7 @@ import networkx as nx
 
 from archetype.analysis.ast_utils import read_source
 from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
+from archetype.config import resolve_packages
 
 _IGNORED_DIRS = {
     "__pycache__",
@@ -342,8 +343,17 @@ def discover_package_roots(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
 ) -> list[Path]:
-    """Discover candidate package roots for flat, src, and monorepo layouts."""
+    """Discover candidate package roots for flat, src, and monorepo layouts.
+
+    ``packages`` is the already-resolved analysis scope (top-level names are
+    taken from it). It is only used as a hint: when a top-level ``.py``
+    module at the root is in scope (for example a root ``app.py`` next to a
+    ``src/`` layout), the root itself is also a package root, even though
+    it holds no package directory of its own. Callers that have not
+    resolved a scope pass ``None`` and keep the previous behaviour.
+    """
     resolved_root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
     discovered: list[Path] = []
@@ -363,21 +373,48 @@ def discover_package_roots(
 
     if _has_top_level_python_package(resolved_root):
         add_candidate(resolved_root)
+    elif packages:
+        # An in-scope top-level module file at the root (``app.py`` next to
+        # a ``src/`` layout) makes the root a package root too, even when
+        # the root has no package directory. The root ``architecture.py``
+        # is the rules file, never a module, so it does not count.
+        top_names = {
+            name.split(".", 1)[0] for name in packages if isinstance(name, str) and name
+        }
+        try:
+            top_level_files = sorted(resolved_root.glob("*.py"))
+        except OSError:
+            top_level_files = []
+        if any(
+            child.stem in top_names and child.name != "architecture.py"
+            for child in top_level_files
+        ):
+            add_candidate(resolved_root)
 
     top_level_src = resolved_root / "src"
     if top_level_src.is_dir():
         add_candidate(top_level_src)
 
-    for path in sorted(resolved_root.rglob("src")):
-        if not path.is_dir():
-            continue
-        if path == top_level_src:
-            continue
-        if _in_ignored_dir(path, resolved_root):
-            continue
-        if is_path_excluded(path, resolved_root, normalized_excludes):
-            continue
-        add_candidate(path)
+    # A ``lib/`` container (``packages = ["lib/myapp"]``) holds packages the
+    # same way ``src/`` does: ``lib`` itself has no ``__init__.py``, so the
+    # packages inside it are the top-level import names.
+    top_level_lib = resolved_root / "lib"
+    if top_level_lib.is_dir() and not (top_level_lib / "__init__.py").is_file():
+        add_candidate(top_level_lib)
+
+    for container_name in ("src", "lib"):
+        for path in sorted(resolved_root.rglob(container_name)):
+            if not path.is_dir():
+                continue
+            if path in {top_level_src, top_level_lib}:
+                continue
+            if container_name == "lib" and (path / "__init__.py").is_file():
+                continue
+            if _in_ignored_dir(path, resolved_root):
+                continue
+            if is_path_excluded(path, resolved_root, normalized_excludes):
+                continue
+            add_candidate(path)
 
     if discovered:
         return discovered
@@ -410,25 +447,103 @@ def resolve_module_file(
     return None
 
 
+def _is_scoped_module(module_name: str, packages: tuple[str, ...]) -> bool:
+    return any(
+        module_name == package or module_name.startswith(f"{package}.")
+        for package in packages
+    )
+
+
+def _is_scoped_file(file_path: Path, root: Path, packages: tuple[str, ...]) -> bool:
+    """Return whether a file lives under a top-level directory named in scope.
+
+    Scope names usually match module names, but a monorepo can have package
+    roots nested below directories like ``services/billing/src``: the module is
+    ``acme.billing.api`` while the project directory is ``services``. Matching
+    the first path segment keeps those files in scope instead of dropping them.
+    """
+    try:
+        relative = file_path.relative_to(root)
+    except ValueError:
+        return False
+    if not relative.parts:
+        return False
+    first = relative.parts[0]
+    if first.endswith(".py"):
+        first = first[:-3]
+    return first in packages
+
+
 def build_import_graph(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
+    project_root_override: Path | None = None,
 ) -> nx.DiGraph:
-    """Build a directed import graph for local Python modules under project_root."""
+    """Build a directed import graph for local Python modules under project_root.
+
+    ``project_root`` is the analysis root (``src/`` for src layouts,
+    otherwise the project root); most callers pass the project root itself.
+    ``project_root_override`` is the true project root when the two differ:
+    the root ``architecture.py`` (the rules file) is skipped by its path
+    under the *project* root, never by name, so ``src/architecture.py`` and
+    ``myapp/architecture.py`` stay real modules. Package roots are
+    discovered from the project root, so an in-scope top-level module at
+    the project root is found alongside the ``src/`` packages.
+    """
     graph = nx.DiGraph()
     root = project_root.resolve()
+    actual_project_root = (
+        project_root_override.resolve() if project_root_override is not None else root
+    )
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
-    package_roots = discover_package_roots(root, exclude_patterns=normalized_excludes)
+    # ``packages=None`` (no pre-resolved scope) resolves read the project
+    # root's config; callers that pass a scope (every CLI command) resolve
+    # it exactly once and never reach this.
+    scope = (
+        tuple(packages)
+        if packages is not None
+        else tuple(resolve_packages(actual_project_root))
+    )
+    package_roots = discover_package_roots(
+        actual_project_root,
+        exclude_patterns=normalized_excludes,
+        packages=scope or None,
+    )
+    root_architecture = actual_project_root / "architecture.py"
     python_files: list[tuple[Path, Path]] = []
+    collected: set[Path] = set()
 
-    for package_root in package_roots:
+    # Deepest package roots first: a file under both the project root and
+    # ``src/`` (when both are package roots) takes its module name from the
+    # deepest root containing it, and is collected only once.
+    ordered_roots = sorted(package_roots, key=lambda path: len(path.parts), reverse=True)
+    for package_root in ordered_roots:
         for file_path in sorted(package_root.rglob("*.py")):
+            if file_path in collected:
+                continue
+            if file_path == root_architecture:
+                continue
             if _in_ignored_dir(file_path, package_root):
                 continue
             if is_path_excluded(file_path, root, normalized_excludes):
                 continue
+            if scope and not (
+                _is_scoped_module(path_to_module(file_path, package_root), scope)
+                or _is_scoped_file(file_path, actual_project_root, scope)
+            ):
+                continue
+            collected.add(file_path)
             python_files.append((package_root, file_path))
+
+    # Restore discovery order across roots (deepest-first above only
+    # decided which root owns a shared file), keeping files sorted within
+    # each root as before.
+    root_order = {root_path: index for index, root_path in enumerate(package_roots)}
+    python_files.sort(
+        key=lambda item: (root_order[item[0]], item[1].as_posix())
+    )
 
     local_modules: set[str] = set()
     for package_root, file_path in python_files:

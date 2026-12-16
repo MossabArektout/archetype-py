@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from archetype.analysis.models import RuleResult
-from archetype.config import load_check_config
+from archetype.config import load_check_config, resolve_packages
+from archetype.dsl.query import clear_pattern_diagnostics, get_pattern_diagnostics
 from archetype.project import Project, using_project
 from archetype.reporter import format_violation
 from archetype.rule import RuleRegistry, using_registry
@@ -39,6 +40,7 @@ class ArchetypeFile(pytest.File):
             use_cache=True if config.cache is None else config.cache,
             exclude=list(config.exclude_patterns or []),
             include_type_checking=bool(config.include_type_checking_imports),
+            packages=resolve_packages(project_root, config.packages or []),
         )
         rule_registry = RuleRegistry()
 
@@ -94,6 +96,10 @@ class ArchetypeItem(pytest.Item):
             reason = getattr(self.rule_func, "_skip_reason", None) or "Rule temporarily skipped"
             pytest.skip(reason)
 
+        # The CLI/registry turn a pattern that matched no modules into a
+        # warning; this item calls the rule directly, so collect the same
+        # diagnostics here instead of letting the rule pass silently.
+        clear_pattern_diagnostics()
         try:
             if self.project is not None:
                 with using_project(self.project):
@@ -101,6 +107,13 @@ class ArchetypeItem(pytest.Item):
             else:
                 outcome = self.rule_func()
         except AssertionError as exc:
+            diagnostics = get_pattern_diagnostics()
+            if diagnostics:
+                setattr(
+                    exc,
+                    "violation_context",
+                    [*diagnostics, *getattr(exc, "violation_context", [])],
+                )
             if self.policy == "warning":
                 violations = getattr(exc, "violations", [])
                 details = "; ".join(format_violation(violation) for violation in violations)
@@ -111,14 +124,33 @@ class ArchetypeItem(pytest.Item):
                 pytest.xfail(reason)
             raise
         except Exception as exc:
+            diagnostics = get_pattern_diagnostics()
+            if diagnostics:
+                setattr(
+                    exc,
+                    "violation_context",
+                    [*diagnostics, *getattr(exc, "violation_context", [])],
+                )
             if self.policy == "warning":
                 reason = f"Warning-only rule error: {exc}"
                 self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
                 pytest.xfail(reason)
             raise
 
+        diagnostics = get_pattern_diagnostics()
         if not isinstance(outcome, RuleResult):
+            if diagnostics:
+                reason = "; ".join(diagnostics)
+                self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
+                pytest.xfail(reason)
             return
+
+        if diagnostics and not outcome.skipped and not outcome.timed_out:
+            outcome.violation_context = [*diagnostics, *outcome.violation_context]
+            if outcome.passed and not outcome.warned:
+                outcome.passed = False
+                outcome.warned = True
+                outcome.is_warning = True
 
         if outcome.skipped:
             pytest.skip(outcome.skip_reason or "Rule temporarily skipped")
@@ -134,11 +166,13 @@ class ArchetypeItem(pytest.Item):
                 pytrace=False,
             )
 
-        if outcome.warned and outcome.violations:
+        if outcome.warned:
             details = "; ".join(
                 format_violation(violation) for violation in outcome.violations
             )
-            reason = f"Warning-only rule violation: {details}"
+            if not details:
+                details = "; ".join(outcome.violation_context)
+            reason = f"Warning-only rule violation: {details}" if details else "Warning-only rule"
             self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
             pytest.xfail(reason)
 

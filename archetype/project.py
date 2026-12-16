@@ -39,7 +39,12 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import ImportSite
 from archetype.analysis.path_filters import normalize_exclude_patterns
-from archetype.analysis.pattern import find_matching_nodes, validate_pattern
+from archetype.analysis.pattern import (
+    _record_unmatched_pattern,
+    find_matching_nodes,
+    validate_pattern,
+)
+from archetype.config import resolve_packages
 
 
 @dataclass(eq=False)
@@ -77,6 +82,7 @@ class Project:
         use_cache: bool = True,
         exclude: tuple[str, ...] | list[str] | None = None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> Project:
         """Build (or read from cache) the import graph of the project at ``path``.
 
@@ -90,16 +96,36 @@ class Project:
         project_root = Path(path).resolve()
         analysis_root = Path(src_root).resolve() if src_root is not None else project_root
         excludes = normalize_exclude_patterns(exclude)
+        if packages is None:
+            packages = resolve_packages(project_root)
+        # Only a distinct analysis root (a ``src/`` layout) needs the true
+        # project root forwarded; flat loads keep the exact call shape
+        # existing ``build_import_graph`` wrappers were written against.
+        build_kwargs: dict[str, object] = (
+            {"project_root_override": project_root} if analysis_root != project_root else {}
+        )
 
         if not use_cache:
-            graph = build_import_graph(analysis_root, exclude_patterns=excludes)
+            graph = build_import_graph(
+                analysis_root,
+                exclude_patterns=excludes,
+                packages=packages,
+                **build_kwargs,  # type: ignore[arg-type]
+            )
         else:
-            current_signatures = compute_file_signatures(project_root, exclude_patterns=excludes)
+            current_signatures = compute_file_signatures(
+                project_root, exclude_patterns=excludes, packages=packages
+            )
             cached_graph, cached_signatures = load_cached_graph(project_root)
             if cached_graph is not None and is_cache_valid(cached_signatures, current_signatures):
                 graph = cached_graph
             else:
-                graph = build_import_graph(analysis_root, exclude_patterns=excludes)
+                graph = build_import_graph(
+                    analysis_root,
+                    exclude_patterns=excludes,
+                    packages=packages,
+                    **build_kwargs,  # type: ignore[arg-type]
+                )
                 save_cached_graph(project_root, graph, current_signatures)
                 ensure_gitignore_entry(project_root)
 
@@ -117,9 +143,16 @@ class Project:
         """Return the sorted module names matching ``pattern``.
 
         Uses the same pattern syntax as ``imports()`` and the built-in rules.
+        Inside a rule, a pattern that matches nothing is recorded as a
+        diagnostic, so the rule is reported as a warning instead of passing
+        silently (the same as the built-in rules).
         """
         validate_pattern(pattern)
-        return sorted(find_matching_nodes(pattern, list(self.graph.nodes)))
+        nodes = list(self.graph.nodes)
+        matched = sorted(find_matching_nodes(pattern, nodes))
+        if not matched:
+            _record_unmatched_pattern(pattern, nodes, role="Module")
+        return matched
 
     def imports_of(self, module: str) -> list[str]:
         """Return the sorted modules that ``module`` imports directly."""
@@ -186,7 +219,13 @@ class Project:
 
     def module_file(self, module: str) -> Path | None:
         """Return the source file that defines ``module``, if it is local."""
-        return resolve_module_file(module, self.root, exclude_patterns=self.exclude_patterns)
+        # Discover from the project root so modules defined there (for
+        # example a top-level ``app.py`` beside a ``src/`` layout) resolve
+        # as well as modules under the analysis root.
+        search_root = self.project_root or self.root
+        return resolve_module_file(
+            module, search_root, exclude_patterns=self.exclude_patterns
+        )
 
 
 _active_project: contextvars.ContextVar[Project | None] = contextvars.ContextVar(

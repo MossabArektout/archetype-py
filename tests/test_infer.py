@@ -349,6 +349,7 @@ def test_rule_violated_only_by_tests_is_downgraded_with_its_location(tmp_path: P
             "myapp/auth/internal/tokens.py": "",
             "myapp/api/routes.py": "from myapp.auth import login\n",
             "tests/test_tokens.py": "from myapp.auth.internal import tokens\n",
+            "pyproject.toml": '[tool.archetype]\npackages = ["myapp", "tests"]\n',
         },
     )
 

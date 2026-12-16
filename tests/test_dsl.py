@@ -260,7 +260,7 @@ def test_must_not_depend_on_catches_mixed_from_import(tmp_path: Path) -> None:
     (tmp_path / "database.py").write_text("", encoding="utf-8")
     (tmp_path / "consumer.py").write_text("from pkg import child, VALUE\n", encoding="utf-8")
 
-    load_project(tmp_path)
+    load_project(tmp_path, packages=["pkg", "database", "consumer"])
 
     with pytest.raises(AssertionError):
         imports("consumer").must_not_depend_on("database")
@@ -289,7 +289,7 @@ def test_must_not_depend_on_follows_the_package_init(tmp_path: Path, statement: 
     _write_package_init_project(tmp_path)
     (tmp_path / "consumer.py").write_text(statement, encoding="utf-8")
 
-    load_project(tmp_path, no_cache=True)
+    load_project(tmp_path, no_cache=True, packages=["pkg", "database", "consumer"])
 
     with pytest.raises(AssertionError) as excinfo:
         imports("consumer").must_not_depend_on("database")
@@ -304,7 +304,7 @@ def test_must_not_import_stays_direct_for_a_submodule_only_import(tmp_path: Path
     _write_package_init_project(tmp_path)
     (tmp_path / "consumer.py").write_text("import pkg.child\n", encoding="utf-8")
 
-    load_project(tmp_path, no_cache=True)
+    load_project(tmp_path, no_cache=True, packages=["pkg", "database", "consumer"])
 
     # The graph records the import as written, so this rule still reports only
     # the submodule and never what the package's initializer imports.
@@ -318,7 +318,7 @@ def test_must_not_depend_on_ignores_a_package_whose_init_imports_nothing(tmp_pat
     _write_package_init_project(tmp_path, init_source="VALUE = 1\n")
     (tmp_path / "consumer.py").write_text("import pkg.child\n", encoding="utf-8")
 
-    load_project(tmp_path, no_cache=True)
+    load_project(tmp_path, no_cache=True, packages=["pkg", "database", "consumer"])
 
     imports("consumer").must_not_depend_on("database")
 
@@ -336,7 +336,7 @@ def test_must_not_depend_on_follows_every_package_above_the_submodule(
             "consumer": "import pkg.sub.mod\n",
         },
     )
-    load_project(tmp_path, no_cache=True)
+    load_project(tmp_path, no_cache=True, packages=["pkg", "database", "consumer"])
 
     with pytest.raises(AssertionError) as excinfo:
         imports("consumer").must_not_depend_on("database")
@@ -354,7 +354,7 @@ def test_must_not_depend_on_ignores_the_sources_own_package(tmp_path: Path) -> N
     (tmp_path / "database.py").write_text("", encoding="utf-8")
     (tmp_path / "consumer.py").write_text("import pkg.b\n", encoding="utf-8")
 
-    load_project(tmp_path, no_cache=True)
+    load_project(tmp_path, no_cache=True, packages=["pkg", "database", "consumer"])
 
     # pkg.a reaches pkg only because pkg contains it, which the docs exclude:
     # a module does not inherit the initializer of its own package.

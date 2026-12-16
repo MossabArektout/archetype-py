@@ -31,6 +31,10 @@ def _build_project(tmp_path: Path, *, package_all: str | None) -> Path:
         init_body += f"\n__all__ = {package_all}\n"
     _write(project_path / "pkg" / "__init__.py", init_body)
     _write(project_path / "consumer.py", "from pkg import Widget\n")
+    _write(
+        project_path / "pyproject.toml",
+        '[tool.archetype]\npackages = ["pkg", "consumer"]\n',
+    )
     return project_path
 
 
@@ -122,6 +126,10 @@ def test_public_api_enforces_every_package_matched_by_a_wildcard_pattern(
     _write(
         project_path / "consumer.py",
         "from billing.internal import Invoice\nfrom orders.internal import Order\n",
+    )
+    _write(
+        project_path / "pyproject.toml",
+        '[tool.archetype]\npackages = ["billing", "orders", "consumer"]\n',
     )
     load_project(project_path)
 
