@@ -22,13 +22,16 @@ import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar, cast
 
 from archetype.analysis.models import RuleResult, Violation
-from archetype.config import load_check_config
+from archetype.config import load_check_config, resolve_packages
 from archetype.init import detect_project_structure
 from archetype.project import Project, using_project
 from archetype.reporter import format_results_json
 from archetype.rule import RuleRegistry, use, using_registry
+
+_SettingT = TypeVar("_SettingT")
 
 
 def is_blocking(result: RuleResult) -> bool:
@@ -140,10 +143,10 @@ def run(
     project_root = Path(path).resolve()
     settings = load_check_config(project_root) if config else None
 
-    def setting(value, name):  # type: ignore[no-untyped-def]
+    def setting(value: _SettingT | None, name: str) -> _SettingT | None:
         if value is not None or settings is None:
             return value
-        return getattr(settings, name)
+        return cast(_SettingT | None, getattr(settings, name))
 
     effective_exclude = setting(exclude, "exclude_patterns")
     effective_cache = setting(use_cache, "cache")
@@ -163,12 +166,16 @@ def run(
 
     structure = detect_project_structure(project_root)
     src_root = project_root / "src" if structure.get("layout") == "src" else None
+    packages = resolve_packages(
+        project_root, (settings.packages or []) if settings is not None else []
+    )
     project = Project.load(
         project_root,
         src_root=src_root,
         use_cache=True if effective_cache is None else effective_cache,
         exclude=list(effective_exclude or []),
         include_type_checking=bool(effective_type_checking),
+        packages=packages,
     )
 
     rule_registry = RuleRegistry()

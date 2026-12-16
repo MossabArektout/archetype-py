@@ -21,6 +21,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype check [path] --format json` | Emit machine-readable JSON report output. |
 | `archetype check [path] --format sarif` | Emit SARIF 2.1.0 output for code scanning integrations. |
 | `archetype check [path] --quiet` (or `-q`) | Show only failures and warnings (`--no-quiet` overrides `quiet = true` in the config file). |
+| `archetype check [path] --strict` | Exit `1` when any rule warns, including patterns that match no modules (`--no-strict` overrides `strict = true` in the config file). |
 | `archetype check [path] --no-cache` | Force a fresh import graph rebuild (`--cache` turns the cache back on when the config file disables it). |
 | `archetype check [path] --workers <n>` | Run rules on `n` threads at once. |
 | `archetype check [path] --exclude <pattern>` | Exclude paths from analysis and reporting. |
@@ -30,7 +31,10 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype check [path] --github-annotations` | Emit GitHub Actions inline annotation commands. |
 | `archetype check [path] --record-trend <file>` | Append this run's violation counts to a trend history file. See [Trend reporting](#trend-reporting). |
 | `archetype doctor [path]` | Explain detected project layout, graph, config, cache, and rule context. |
-| `archetype graph [path] --format mermaid\|json` | Export the discovered import graph. |
+| `archetype graph [path] --format mermaid\|json\|dot\|html` | Export the discovered import graph. See [Import graph export](reports.md#import-graph-export). |
+| `archetype graph [path] --focus PATTERN --depth N` | Export only the modules matching `PATTERN` and those within `N` imports of them (default 1). |
+| `archetype graph [path] --collapse-to N` | Merge modules into packages `N` names deep, with import counts on the edges. |
+| `archetype graph [path] --highlight-violations` | Run the rules in `architecture.py` and colour the imports that break them. |
 | `archetype trend <file> --format text\|json` | Show violation counts recorded over time. See [Trend reporting](#trend-reporting). |
 | `archetype install-hook [path]` | Install or update a managed Git pre-commit hook. See [Pre-commit hook](integrations.md#pre-commit-hook). |
 | `archetype completion [bash\|zsh\|fish]` | Print a shell completion script (auto-detects your shell if omitted). See [Shell completion](integrations.md#shell-completion). |
@@ -49,6 +53,9 @@ archetype check . --format sarif > archetype.sarif
 
 # Show only failures and warnings
 archetype check . --quiet
+
+# Fail on warnings too (recommended in CI)
+archetype check . --strict
 
 # Ignore the import graph cache and rebuild from source
 archetype check . --no-cache
@@ -127,8 +134,10 @@ Boundaries
 Summary: 0 passed, 0 failed, 1 warned, 0 skipped, 1 total rules.
 ```
 
-Warnings do not fail the run — this example exits `0`. See
-[Diagnostics](#diagnostics) for the patterns that are checked, and
+Warnings do not fail the run by default — this example exits `0`. With
+`--strict` (or `strict = true` in the config file) the same run exits `1`,
+which is what you want in CI so a rule that matches nothing cannot pass
+silently. See [Diagnostics](#diagnostics) for the patterns that are checked, and
 [Exit codes](#exit-codes) for the full list.
 
 ## Diagnostics
@@ -139,14 +148,17 @@ Use `doctor` when a rule does not behave as expected:
 archetype doctor .
 ```
 
-It reports detected layout, package roots, Python module count, import edge count, config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
+It reports the resolved analysis scope (the packages whose modules are graphed), detected layout, package roots, Python module count, import edge count, config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
 
 Export the import graph for debugging or documentation:
 
 ```bash
 archetype graph . --format mermaid
 archetype graph . --format json
+archetype graph . --format html > graph.html
 ```
+
+On a large project, export one module's neighbourhood with `--focus myapp.billing`, or merge modules into packages with `--collapse-to 2`. See [Import graph export](reports.md#import-graph-export).
 
 When a source, target, allowed, layer, boundary, cycle, or naming pattern matches no modules, Archetype reports a diagnostic warning with likely suggestions. This helps catch typos and stale rules instead of silently passing them.
 
@@ -206,8 +218,10 @@ single job per run if that matters for your setup.
 
 | Code | Meaning |
 |---|---|
-| `0` | No rule failed. Rules that only warned (`@warn`, `"warning"` policy, unmatched patterns) or were skipped don't change this. |
-| `1` | At least one rule failed, or archetype couldn't run. |
+| `0` | No rule failed, and no rule warned when `--strict` is on. Rules that only warned (`@warn`, `"warning"` policy, unmatched patterns) or were skipped don't change this by default. |
+| `1` | At least one rule failed, at least one rule warned under `--strict`, or archetype couldn't run. |
+
+Use `--strict` (or set `strict = true` in the config file, see [Configuration](configuration.md#strict)) in CI. Without it, a rule whose pattern matches no modules because of a typo only warns and still exits `0`, so CI stays green while the rule checks nothing.
 
 A rule fails when it finds violations, and also when it raises an exception: the report shows `Rule error: <message>` under the rule. With `--baseline`, only violations missing from the baseline count.
 

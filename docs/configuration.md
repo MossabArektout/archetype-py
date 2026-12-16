@@ -11,6 +11,7 @@ Archetype works without any configuration. To set defaults for `archetype check`
 === "archetype.toml"
 
     ```toml
+    packages = ["myapp"]
     exclude = ["/vendor/", "migrations"]
     workers = 4
 
@@ -23,6 +24,7 @@ Archetype works without any configuration. To set defaults for `archetype check`
 
     ```toml
     [tool.archetype]
+    packages = ["myapp"]
     exclude = ["/vendor/", "migrations"]
     workers = 4
 
@@ -41,22 +43,45 @@ Settings apply in this order, highest first:
 2. The configuration file
 3. Built-in defaults
 
-The settings can sit at the top of the file, as above, or inside a `[defaults]` table. Both mean the same thing.
+The settings can sit at the top of the file, as above, inside a `[defaults]` table, or inside a `[check]` table (`[tool.archetype.defaults]` and `[tool.archetype.check]` in `pyproject.toml`). You can mix them. When the same setting appears in more than one place, the last one in this list wins:
+
+1. The top of the file
+2. `[defaults]`
+3. `[defaults.check]`
+4. `[check]`
+
+For example, `workers = 2` at the top and `workers = 4` in `[check]` gives 4 workers. A table only overrides the settings it sets, so a top-level `format` still applies when `[check]` only sets `strict`.
 
 ## Settings
 
 | Setting | Type | Default | Command line equivalent |
 |---|---|---|---|
+| [`packages`](#packages) | string or list of strings | auto-detected | none |
 | [`exclude`](#exclude) | string or list of strings | none | `--exclude` |
 | [`format`](#format) | `"text"`, `"json"` or `"sarif"` | `"text"` | `--format` |
 | [`quiet`](#quiet) | boolean | `false` | `--quiet` / `--no-quiet` |
+| [`strict`](#strict) | boolean | `false` | `--strict` / `--no-strict` |
 | [`group`](#group) | string | all groups | `--group` |
 | [`workers`](#workers) | integer, 1 or more | `1` | `--workers` |
 | [`cache`](#cache) | boolean | `true` | `--cache` / `--no-cache` |
 | [`include_type_checking_imports`](#include_type_checking_imports) | boolean | `false` | none |
 | [`[rules]`](#rules) | table of policies | every rule is `"error"` | none |
 
-An invalid value stops archetype with an error that names the setting.
+An invalid value stops archetype with an error that names the setting. An unknown key, such as a typo, prints a warning to stderr that names the table and suggests the closest setting, for example `Warning: unknown key 'workrs' in [tool.archetype]. Did you mean 'workers'?`. Archetype still runs.
+
+### `packages`
+
+The packages that make up the project. Only modules inside them become part of the import graph, so root scripts (`architecture.py`, `setup.py`, `conftest.py`, `noxfile.py`) and `tests/` no longer show up as modules or produce false import cycles.
+
+```toml
+packages = ["myapp"]
+```
+
+Names are dotted module names. A `src/myapp` path is accepted too and is read as `myapp`.
+
+When `packages` is not set, Archetype reads the package declaration from `pyproject.toml` written by hatch (`[tool.hatch.build]` or `[tool.hatch.build.targets.wheel]`), setuptools (`[tool.setuptools]` or `[tool.setuptools.packages.find]`), poetry (`[tool.poetry]`) or uv (`[tool.uv.build-backend]` `module-name`). If none of those is present, it falls back to the top-level packages, namespace directories and modules, leaving out tooling such as `setup.py`, `conftest.py` and `noxfile.py`. When the layout is ambiguous (for example a setuptools `find` with `where` but no `include`), the whole root is scanned instead of risking dropped code. Projects without a detectable package keep the previous behavior, so the whole root is scanned.
+
+`archetype doctor` prints the resolved scope.
 
 ### `exclude`
 
@@ -85,6 +110,25 @@ The report format of `archetype check`: `"text"` for people, `"json"` for script
 ### `quiet`
 
 When `true`, text output shows only failing and warning rules.
+
+### `strict`
+
+When `true`, `archetype check` exits `1` when any rule warns, not only when a rule fails. That covers `@warn` rules, rules set to the `"warning"` policy, and patterns that match no modules (usually a typo or a stale name after a rename). Set it in CI so a rule that checks nothing cannot pass silently:
+
+=== "pyproject.toml"
+
+    ```toml
+    [tool.archetype.check]
+    strict = true
+    ```
+
+=== "archetype.toml"
+
+    ```toml
+    strict = true
+    ```
+
+`strict = true` at the top level of `[tool.archetype]` (or in a `[defaults]` table) means the same thing. The `--strict` flag turns it on for one run, and `--no-strict` turns it off again when the config file enables it. See [Exit codes](usage.md#exit-codes).
 
 ### `group`
 

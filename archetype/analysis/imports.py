@@ -13,6 +13,7 @@ import networkx as nx
 
 from archetype.analysis.ast_utils import read_source
 from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
+from archetype.config import resolve_packages
 
 _IGNORED_DIRS = {
     "__pycache__",
@@ -72,6 +73,10 @@ _KIND_STRENGTH = {
 }
 
 _FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+# ``from __future__ import ...`` turns on compiler features; it is not a
+# dependency, so it is never recorded as an external import.
+_NOT_DEPENDENCIES = frozenset({"__future__"})
 
 
 def _is_type_checking_test(test: ast.expr) -> bool:
@@ -164,15 +169,45 @@ def edge_import_sites(graph: nx.DiGraph, source: str, target: str) -> list[dict[
     ]
 
 
+EXTERNAL_IMPORTS_KEY = "external_imports"
+"""Key in ``graph.graph`` that holds imports of modules outside the project.
+
+The value maps a local module to ``{imported module: edge attributes}``, with
+the same ``file``, ``line``, ``kind`` and ``sites`` attributes as a graph
+edge. External modules are not nodes, so cycle, layer and fan-in/fan-out
+checks never see them; only the checks that name a target read this table.
+"""
+
+
+def external_imports(graph: nx.DiGraph) -> dict[str, dict[str, dict[str, Any]]]:
+    """Return the external imports recorded on ``graph``, by importing module.
+
+    Graphs built before external imports were recorded return an empty dict.
+    """
+    table = graph.graph.get(EXTERNAL_IMPORTS_KEY)
+    return table if isinstance(table, dict) else {}
+
+
+def external_import_sites(
+    graph: nx.DiGraph, source: str, target: str
+) -> list[dict[str, Any]]:
+    """Return every import site through which ``source`` imports external ``target``."""
+    data = external_imports(graph).get(source, {}).get(target)
+    if data is None:
+        return []
+    return [dict(site) for site in data.get("sites", [])]
+
+
 def without_type_checking_imports(graph: nx.DiGraph) -> nx.DiGraph:
     """Return a copy of ``graph`` without imports that only run under type checking.
 
     Edges whose only sites are ``type_checking`` are removed. On the
     remaining edges, ``type_checking`` sites are dropped and the ``file``,
     ``line`` and ``kind`` attributes are recomputed from what is left.
-    Every module stays a node.
+    Every module stays a node. External imports are filtered the same way.
     """
     runtime_graph = nx.DiGraph()
+    runtime_graph.graph.update(graph.graph)
     runtime_graph.add_nodes_from(graph.nodes(data=True))
     for source, target in graph.edges:
         sites = [
@@ -182,6 +217,18 @@ def without_type_checking_imports(graph: nx.DiGraph) -> nx.DiGraph:
         ]
         if sites:
             runtime_graph.add_edge(source, target, **_summarize_edge(sites))
+
+    runtime_external: dict[str, dict[str, dict[str, Any]]] = {}
+    for source, targets in external_imports(graph).items():
+        for target, data in targets.items():
+            sites = [
+                dict(site)
+                for site in data.get("sites", [])
+                if site.get("kind") != IMPORT_KIND_TYPE_CHECKING
+            ]
+            if sites:
+                runtime_external.setdefault(source, {})[target] = _summarize_edge(sites)
+    runtime_graph.graph[EXTERNAL_IMPORTS_KEY] = runtime_external
     return runtime_graph
 
 
@@ -189,17 +236,29 @@ class ImportGraphBuildError(ValueError):
     """Raised when a Python file cannot be read or parsed for graph building."""
 
 
-def _syntax_error_reason(exc: SyntaxError) -> str:
+def _syntax_error_location_parts(exc: SyntaxError) -> list[str]:
     location_parts = []
     if exc.lineno is not None:
         location_parts.append(f"line {exc.lineno}")
     if exc.offset is not None:
         location_parts.append(f"column {exc.offset}")
+    return location_parts
+
+
+def _syntax_error_reason(exc: SyntaxError) -> str:
+    location_parts = _syntax_error_location_parts(exc)
     location = f" ({', '.join(location_parts)})" if location_parts else ""
     return f"{exc.msg}{location}"
 
 
-def _parse_python_file(file_path: Path) -> ast.AST:
+def format_rules_syntax_error(file_path: Path, exc: SyntaxError) -> str:
+    """Format a syntax error in a rules file without the newer-Python hint."""
+    location_parts = _syntax_error_location_parts(exc)
+    location = f" on {', '.join(location_parts)}" if location_parts else ""
+    return f"{file_path.name} has a syntax error{location}: {exc.msg}"
+
+
+def _parse_python_file(file_path: Path, *, is_rules_file: bool = False) -> ast.AST:
     """Read and parse a Python file, raising ImportGraphBuildError on failure."""
     try:
         source = read_source(file_path)
@@ -208,6 +267,8 @@ def _parse_python_file(file_path: Path) -> ast.AST:
     try:
         return ast.parse(source, filename=str(file_path))
     except SyntaxError as exc:
+        if is_rules_file:
+            raise ImportGraphBuildError(format_rules_syntax_error(file_path, exc)) from exc
         running = f"{sys.version_info.major}.{sys.version_info.minor}"
         raise ImportGraphBuildError(
             f"failed to parse {file_path}: {_syntax_error_reason(exc)}. "
@@ -282,8 +343,17 @@ def discover_package_roots(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
 ) -> list[Path]:
-    """Discover candidate package roots for flat, src, and monorepo layouts."""
+    """Discover candidate package roots for flat, src, and monorepo layouts.
+
+    ``packages`` is the already-resolved analysis scope (top-level names are
+    taken from it). It is only used as a hint: when a top-level ``.py``
+    module at the root is in scope (for example a root ``app.py`` next to a
+    ``src/`` layout), the root itself is also a package root, even though
+    it holds no package directory of its own. Callers that have not
+    resolved a scope pass ``None`` and keep the previous behaviour.
+    """
     resolved_root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
     discovered: list[Path] = []
@@ -303,21 +373,48 @@ def discover_package_roots(
 
     if _has_top_level_python_package(resolved_root):
         add_candidate(resolved_root)
+    elif packages:
+        # An in-scope top-level module file at the root (``app.py`` next to
+        # a ``src/`` layout) makes the root a package root too, even when
+        # the root has no package directory. The root ``architecture.py``
+        # is the rules file, never a module, so it does not count.
+        top_names = {
+            name.split(".", 1)[0] for name in packages if isinstance(name, str) and name
+        }
+        try:
+            top_level_files = sorted(resolved_root.glob("*.py"))
+        except OSError:
+            top_level_files = []
+        if any(
+            child.stem in top_names and child.name != "architecture.py"
+            for child in top_level_files
+        ):
+            add_candidate(resolved_root)
 
     top_level_src = resolved_root / "src"
     if top_level_src.is_dir():
         add_candidate(top_level_src)
 
-    for path in sorted(resolved_root.rglob("src")):
-        if not path.is_dir():
-            continue
-        if path == top_level_src:
-            continue
-        if _in_ignored_dir(path, resolved_root):
-            continue
-        if is_path_excluded(path, resolved_root, normalized_excludes):
-            continue
-        add_candidate(path)
+    # A ``lib/`` container (``packages = ["lib/myapp"]``) holds packages the
+    # same way ``src/`` does: ``lib`` itself has no ``__init__.py``, so the
+    # packages inside it are the top-level import names.
+    top_level_lib = resolved_root / "lib"
+    if top_level_lib.is_dir() and not (top_level_lib / "__init__.py").is_file():
+        add_candidate(top_level_lib)
+
+    for container_name in ("src", "lib"):
+        for path in sorted(resolved_root.rglob(container_name)):
+            if not path.is_dir():
+                continue
+            if path in {top_level_src, top_level_lib}:
+                continue
+            if container_name == "lib" and (path / "__init__.py").is_file():
+                continue
+            if _in_ignored_dir(path, resolved_root):
+                continue
+            if is_path_excluded(path, resolved_root, normalized_excludes):
+                continue
+            add_candidate(path)
 
     if discovered:
         return discovered
@@ -350,25 +447,103 @@ def resolve_module_file(
     return None
 
 
+def _is_scoped_module(module_name: str, packages: tuple[str, ...]) -> bool:
+    return any(
+        module_name == package or module_name.startswith(f"{package}.")
+        for package in packages
+    )
+
+
+def _is_scoped_file(file_path: Path, root: Path, packages: tuple[str, ...]) -> bool:
+    """Return whether a file lives under a top-level directory named in scope.
+
+    Scope names usually match module names, but a monorepo can have package
+    roots nested below directories like ``services/billing/src``: the module is
+    ``acme.billing.api`` while the project directory is ``services``. Matching
+    the first path segment keeps those files in scope instead of dropping them.
+    """
+    try:
+        relative = file_path.relative_to(root)
+    except ValueError:
+        return False
+    if not relative.parts:
+        return False
+    first = relative.parts[0]
+    if first.endswith(".py"):
+        first = first[:-3]
+    return first in packages
+
+
 def build_import_graph(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
+    project_root_override: Path | None = None,
 ) -> nx.DiGraph:
-    """Build a directed import graph for local Python modules under project_root."""
+    """Build a directed import graph for local Python modules under project_root.
+
+    ``project_root`` is the analysis root (``src/`` for src layouts,
+    otherwise the project root); most callers pass the project root itself.
+    ``project_root_override`` is the true project root when the two differ:
+    the root ``architecture.py`` (the rules file) is skipped by its path
+    under the *project* root, never by name, so ``src/architecture.py`` and
+    ``myapp/architecture.py`` stay real modules. Package roots are
+    discovered from the project root, so an in-scope top-level module at
+    the project root is found alongside the ``src/`` packages.
+    """
     graph = nx.DiGraph()
     root = project_root.resolve()
+    actual_project_root = (
+        project_root_override.resolve() if project_root_override is not None else root
+    )
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
-    package_roots = discover_package_roots(root, exclude_patterns=normalized_excludes)
+    # ``packages=None`` (no pre-resolved scope) resolves read the project
+    # root's config; callers that pass a scope (every CLI command) resolve
+    # it exactly once and never reach this.
+    scope = (
+        tuple(packages)
+        if packages is not None
+        else tuple(resolve_packages(actual_project_root))
+    )
+    package_roots = discover_package_roots(
+        actual_project_root,
+        exclude_patterns=normalized_excludes,
+        packages=scope or None,
+    )
+    root_architecture = actual_project_root / "architecture.py"
     python_files: list[tuple[Path, Path]] = []
+    collected: set[Path] = set()
 
-    for package_root in package_roots:
+    # Deepest package roots first: a file under both the project root and
+    # ``src/`` (when both are package roots) takes its module name from the
+    # deepest root containing it, and is collected only once.
+    ordered_roots = sorted(package_roots, key=lambda path: len(path.parts), reverse=True)
+    for package_root in ordered_roots:
         for file_path in sorted(package_root.rglob("*.py")):
+            if file_path in collected:
+                continue
+            if file_path == root_architecture:
+                continue
             if _in_ignored_dir(file_path, package_root):
                 continue
             if is_path_excluded(file_path, root, normalized_excludes):
                 continue
+            if scope and not (
+                _is_scoped_module(path_to_module(file_path, package_root), scope)
+                or _is_scoped_file(file_path, actual_project_root, scope)
+            ):
+                continue
+            collected.add(file_path)
             python_files.append((package_root, file_path))
+
+    # Restore discovery order across roots (deepest-first above only
+    # decided which root owns a shared file), keeping files sorted within
+    # each root as before.
+    root_order = {root_path: index for index, root_path in enumerate(package_roots)}
+    python_files.sort(
+        key=lambda item: (root_order[item[0]], item[1].as_posix())
+    )
 
     local_modules: set[str] = set()
     for package_root, file_path in python_files:
@@ -385,8 +560,18 @@ def build_import_graph(
     def is_local_module(module_name: str) -> bool:
         return module_name in local_modules or module_name in local_prefixes
 
+    # A module whose top-level package is not one of the project's is
+    # external (standard library or third-party). An unresolved name under a
+    # local package, such as a typo in ``import myapp.missing``, is not.
+    local_top_levels = {module_name.split(".", 1)[0] for module_name in local_modules}
+
+    def is_external_module(module_name: str) -> bool:
+        top_level = module_name.split(".", 1)[0]
+        return top_level not in local_top_levels and top_level not in _NOT_DEPENDENCIES
+
     # Every import site of each edge, in source order.
     edge_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    external_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     def add_import_edge(
         current_module: str,
@@ -395,19 +580,27 @@ def build_import_graph(
         line: int | None,
         file_path: Path,
         kind: str,
+        relative: bool = False,
     ) -> None:
-        if imported_module and is_local_module(imported_module):
+        if not imported_module:
+            return
+        if is_local_module(imported_module):
             graph.add_node(imported_module)
-            site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
             sites = edge_sites.setdefault((current_module, imported_module), [])
-            # One statement can name the same target twice (``import a, a``);
-            # record each statement once.
-            if not any(
-                existing["file"] == site["file"] and existing["line"] == site["line"]
-                for existing in sites
-            ):
-                sites.append(site)
+        elif not relative and is_external_module(imported_module):
+            sites = external_sites.setdefault((current_module, imported_module), [])
+        else:
+            return
+        site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
+        # One statement can name the same target twice (``import a, a``);
+        # record each statement once.
+        if not any(
+            existing["file"] == site["file"] and existing["line"] == site["line"]
+            for existing in sites
+        ):
+            sites.append(site)
 
+    rules_file = root / "architecture.py"
     for package_root, file_path in python_files:
         current_module = path_to_module(file_path, package_root)
         if not current_module:
@@ -415,7 +608,10 @@ def build_import_graph(
 
         graph.add_node(current_module)
 
-        tree = _parse_python_file(file_path)
+        tree = _parse_python_file(
+            file_path,
+            is_rules_file=(file_path.resolve() == rules_file),
+        )
 
         for node, kind in _iter_import_nodes(tree):
             if isinstance(node, ast.Import):
@@ -473,9 +669,15 @@ def build_import_graph(
                         line=getattr(node, "lineno", 0),
                         file_path=file_path,
                         kind=kind,
+                        relative=bool(node.level),
                     )
 
     for (source, target), sites in edge_sites.items():
         graph.add_edge(source, target, **_summarize_edge(sites))
+
+    external: dict[str, dict[str, dict[str, Any]]] = {}
+    for (source, target), sites in external_sites.items():
+        external.setdefault(source, {})[target] = _summarize_edge(sites)
+    graph.graph[EXTERNAL_IMPORTS_KEY] = external
 
     return graph

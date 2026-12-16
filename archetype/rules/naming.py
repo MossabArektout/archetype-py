@@ -45,6 +45,14 @@ def _matched_python_files(module_pattern: str) -> list[Path]:
         module_name = path_to_module(file_path, root)
         if module_name and module_name in matched_modules:
             matched.append(file_path)
+    # A top-level module at the project root (``app.py`` beside a ``src/``
+    # layout) is in the graph but not under the analysis root; scan those
+    # files too so naming rules do not silently skip them.
+    project_root = query_module._project_root
+    if project_root is not None and Path(project_root).resolve() != Path(root).resolve():
+        for file_path in sorted(Path(project_root).glob("*.py")):
+            if file_path.stem in matched_modules and file_path not in matched:
+                matched.append(file_path)
     return matched
 
 

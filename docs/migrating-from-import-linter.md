@@ -130,7 +130,7 @@ If the allowed importers don't share a parent, write a [custom check](custom-che
 | `root_package` / `root_packages` | Not needed. archetype detects flat, `src/` and monorepo layouts. Run `archetype doctor .` to see what it found. |
 | `ignore_imports` | No per-rule ignore list. Freeze known violations with a [baseline](concepts.md#baselines), or narrow the rule's patterns. |
 | `unmatched_ignore_imports_alerting` | A rule whose pattern matches no modules is reported as a warning with suggestions. |
-| `include_external_packages` | Not supported: the import graph holds your project's modules only. To ban a third-party package, see the [cookbook](custom-checks.md#ban-a-third-party-package-from-a-layer). |
+| `include_external_packages` | Not needed: name the package in the rule, as in `imports("myapp.domain").must_not_import("sqlalchemy")`. See [third-party packages](rules.md#third-party-and-standard-library-packages). |
 | `exhaustive` (layers) | No equivalent. |
 | `broken_contract_guidance` | No equivalent. Name the rule after what it protects, and keep the reason in a comment or docstring. |
 | `as_packages = False` | No equivalent: a pattern always includes the module's descendants. |
@@ -148,7 +148,7 @@ If the allowed importers don't share a parent, write a [custom check](custom-che
 
 Choose **import-linter** if you need:
 
-- exhaustive layer contracts, or contracts on third-party packages,
+- exhaustive layer contracts, or layer and independence contracts that include third-party packages,
 - an ignore list inside each contract,
 - a tool with a longer track record: it has been developed since 2019.
 

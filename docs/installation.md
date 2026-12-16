@@ -41,6 +41,14 @@ $ archetype --version
 archetype, version 0.7.1
 ```
 
+
+If the `archetype` command is unavailable in your environment, run the same CLI
+through the Python interpreter where Archetype is installed:
+
+```bash
+python -m archetype check .
+```
+
 ## Why install it in the project
 
 Archetype only reads your source files; it never imports them. So it doesn't need your project's dependencies to be installed. Installing it in the project's environment still has two advantages:

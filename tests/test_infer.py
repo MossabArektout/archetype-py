@@ -349,6 +349,7 @@ def test_rule_violated_only_by_tests_is_downgraded_with_its_location(tmp_path: P
             "myapp/auth/internal/tokens.py": "",
             "myapp/api/routes.py": "from myapp.auth import login\n",
             "tests/test_tokens.py": "from myapp.auth.internal import tokens\n",
+            "pyproject.toml": '[tool.archetype]\npackages = ["myapp", "tests"]\n',
         },
     )
 
@@ -373,6 +374,63 @@ def test_test_and_example_code_is_left_out_of_inference(tmp_path: Path) -> None:
 
     assert inferred.inference.scope == "myapp"
     assert all(component.startswith("myapp.") for component in inferred.inference.components)
+
+
+def test_nested_tests_folder_importing_upward_is_not_a_layer_leak(tmp_path: Path) -> None:
+    # Some projects (Saleor, for one) keep a `tests/` folder inside each
+    # package. Test modules there import upward all the time -- a db test
+    # exercising the api -- and must not be counted as layer leaks.
+    project = _project(
+        tmp_path,
+        {
+            **LAYERED_APP,
+            "myapp/db/tests/test_session.py": "from myapp.api import routes\n",
+            "myapp/db/test_session.py": "from myapp.api import routes\n",
+            "myapp/db/session_test.py": "from myapp.api import routes\n",
+        },
+    )
+
+    inferred = _infer(project)
+    inference = inferred.inference
+
+    assert inference.layers == [
+        "myapp.api",
+        "myapp.services",
+        "myapp.repositories",
+        "myapp.db",
+    ]
+    assert inference.layer_leaks == []
+    assert inference.leaks == []
+    assert inference.components == [
+        "myapp.api",
+        "myapp.db",
+        "myapp.repositories",
+        "myapp.services",
+    ]
+    assert inference.module_count == 9
+    assert "db -> api at" not in inferred.content
+
+
+def test_loose_test_files_importing_an_internal_package_are_not_outsiders(
+    tmp_path: Path,
+) -> None:
+    # Loose `test_*.py` / `*_test.py` files sit inside production packages, so
+    # the directory exclusions alone do not leave them out of inference: they
+    # would otherwise look like outside code importing an internal package.
+    project = _project(
+        tmp_path,
+        {
+            "myapp/auth/login.py": "from myapp.auth.internal import tokens\n",
+            "myapp/auth/internal/tokens.py": "",
+            "myapp/api/routes.py": "from myapp.auth import login\n",
+            "myapp/api/test_routes.py": "from myapp.auth.internal import tokens\n",
+            "myapp/api/routes_test.py": "from myapp.auth.internal import tokens\n",
+        },
+    )
+
+    inferred = _infer(project)
+
+    assert inferred.inference.protected == [("myapp.auth.internal", "myapp.auth", False)]
 
 
 def test_src_layout_is_analyzed_from_src(tmp_path: Path) -> None:
@@ -645,3 +703,59 @@ def test_build_import_graph_used_for_inference_matches_check(tmp_path: Path) -> 
     assert inference.module_count == len(
         [node for node in graph.nodes if node.startswith("myapp.") or node == "myapp"]
     )
+
+
+# --- shared packages and implausible layer orders ----------------------------
+
+SETTINGS_APP = {
+    "myapp/api/routes.py": "from myapp.services import users\nfrom myapp import settings\n",
+    "myapp/services/users.py": "from myapp.db import session\nfrom myapp import settings\n",
+    "myapp/db/session.py": "from myapp import settings\n",
+    # Django-style settings that import from the code below them.
+    "myapp/settings.py": "from myapp.services import users\n",
+}
+
+
+def test_infer_leaves_settings_out_of_the_layer_order(tmp_path: Path) -> None:
+    inferred = _infer(_project(tmp_path, SETTINGS_APP))
+    inference = inferred.inference
+
+    assert inference.shared == ["myapp.settings"]
+    assert inference.layers == ["myapp.api", "myapp.services", "myapp.db"]
+    assert inference.layer_leaks == []
+    assert inference.leaks == []
+    assert inference.tangled == []
+    assert _rule_names(inferred)["layers-flow-downward"] is False
+    assert "Shared packages (settings)" in inferred.content
+
+
+def _many_upward_imports_app() -> dict[str, str]:
+    files: dict[str, str] = {"myapp/high/m0.py": "", "myapp/low/y.py": ""}
+    for index in range(40):
+        files[f"myapp/high/m{index + 1}.py"] = "from myapp.mid import x\n"
+        files[f"myapp/mid/x{index}.py"] = "from myapp.low import y\n"
+    files["myapp/mid/x.py"] = ""
+    for index in range(11):
+        files[f"myapp/low/u{index}.py"] = "from myapp.high import m0\n"
+    return files
+
+
+def test_infer_does_not_propose_layers_with_many_upward_imports(tmp_path: Path) -> None:
+    inferred = _infer(_project(tmp_path, _many_upward_imports_app()))
+    inference = inferred.inference
+
+    assert inference.layers == []
+    assert inference.rejected_layers == ["myapp.high", "myapp.mid", "myapp.low"]
+    assert inference.rejected_upward == 11
+    assert not any(rule.group == "Layers" for rule in inference.rules)
+    assert "No layer rule is proposed" in inferred.content
+    assert "11 imports go upward" in inferred.content
+
+
+def test_cli_init_infer_explains_rejected_layers(tmp_path: Path) -> None:
+    project = _project(tmp_path, _many_upward_imports_app())
+
+    result = CliRunner().invoke(cli, ["init", str(project), "--infer"])
+
+    assert result.exit_code == 0, result.output
+    assert "none proposed (11 imports go against the best order found)" in result.output

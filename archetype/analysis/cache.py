@@ -14,7 +14,7 @@ from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_
 
 # Bump when the shape of the cached graph changes, so caches written by an
 # older version are rebuilt instead of reused.
-GRAPH_FORMAT_VERSION = 2
+GRAPH_FORMAT_VERSION = 3
 _GRAPH_FORMAT_KEY = "__archetype_graph_format__"
 _ANALYZER_VERSION_KEY = "__archetype_version__"
 _DISTRIBUTION_NAME = "archetype-py"
@@ -61,6 +61,7 @@ def compute_file_signatures(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
 ) -> _Signatures:
     """Compute file mtime and cache compatibility signatures."""
     signatures: _Signatures = {}
@@ -78,6 +79,8 @@ def compute_file_signatures(
         signatures[str(file_path.resolve())] = file_path.stat().st_mtime
     for excluded in normalized_excludes:
         signatures[f"__archetype_exclude__:{excluded}"] = -1.0
+    for package in packages or ():
+        signatures[f"__archetype_package__:{package}"] = -1.0
     signatures[_GRAPH_FORMAT_KEY] = float(GRAPH_FORMAT_VERSION)
     signatures[_ANALYZER_VERSION_KEY] = _analyzer_version()
 

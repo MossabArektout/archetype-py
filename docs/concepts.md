@@ -37,7 +37,7 @@ The one file that does run is `architecture.py` itself, because rules are Python
 
 The graph has one node per module, named with its dotted name: `shop/api/routes.py` becomes `shop.api.routes`, and `shop/api/__init__.py` becomes `shop.api`. An edge from `a` to `b` means module `a` imports module `b`. Each edge remembers every import statement behind it, with its file, line and kind, which is how violations point at the exact lines to change.
 
-Only imports between your own modules become edges. The standard library and third-party packages aren't part of the graph, so you never need to allow `os` or `requests` in a rule.
+Only imports between your own modules become edges. Imports of the standard library and third-party packages are recorded next to the graph, not in it: rules can name them as targets, as in `must_not_import("sqlalchemy")`, but cycle, layer and fan-in/fan-out checks never see them, so you never need to allow `os` or `requests`. See [third-party and standard library packages](rules.md#third-party-and-standard-library-packages).
 
 Archetype resolves imports the way Python does:
 
@@ -62,11 +62,11 @@ Archetype records how each import runs:
 | `lazy` | `import shop.db` inside a function | Yes: it runs when the function is called |
 | `type_checking` | `import shop.db` under `if TYPE_CHECKING:` | No: it never runs |
 
-Leaving type-checking imports out means type hints don't cause layer violations or import cycles. To check them too, set [`include_type_checking_imports = true`](configuration.md#include_type_checking_imports). `archetype graph` always shows them: the Mermaid output draws type-checking-only edges dashed, and the JSON output gives each edge a `kind` and every import statement. In Python, `project.import_sites(source, target)` returns the statements behind one edge.
+Leaving type-checking imports out means type hints don't cause layer violations or import cycles. To check them too, set [`include_type_checking_imports = true`](configuration.md#include_type_checking_imports). `archetype graph` always shows them: the Mermaid, DOT and HTML outputs draw type-checking-only edges dashed, and the JSON output gives each edge a `kind` and every import statement. In Python, `project.import_sites(source, target)` returns the statements behind one edge.
 
 When a module imports the same target on several lines, rules that flag direct imports report each line, so one run shows every place to fix.
 
-You can see the graph archetype built with `archetype graph . --format mermaid` or `--format json`, and a summary with `archetype doctor .`. See the [CLI reference](usage.md#diagnostics).
+You can see the graph archetype built with `archetype graph .` (Mermaid, JSON, DOT or an offline HTML page), and a summary with `archetype doctor .`. See the [CLI reference](usage.md#diagnostics).
 
 ## Project layouts
 
