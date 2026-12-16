@@ -110,7 +110,15 @@ Adapters talk to each other only through the application layer, which keeps each
 
 !!! note "Third-party imports in the domain"
 
-    The import graph only contains your own modules, so `must_only_import_from` can't stop the domain from importing a framework such as `sqlalchemy` or `django`. Support for third-party targets is tracked in [#127](https://github.com/MossabArektout/archetype-py/issues/127).
+    `must_only_import_from("myapp.domain")` checks imports of your own modules only. To keep frameworks such as `sqlalchemy` or `django` out of the domain too, list what it may use with `allow_external`:
+
+    ```python
+    imports("myapp.domain").must_only_import_from(
+        "myapp.domain", allow_external=["stdlib", "pydantic"]
+    )
+    ```
+
+    See [third-party and standard library packages](rules.md#third-party-and-standard-library-packages).
 
 ## Clean architecture
 
@@ -223,6 +231,8 @@ If your project has a `core` or `common` app that other apps build on, protect i
 def core_does_not_import_apps() -> None:
     imports("myproject.core").must_only_import_from("myproject.core")
 ```
+
+For a complete, runnable Django project, see [`examples/django/`](https://github.com/MossabArektout/archetype-py/tree/main/examples/django). Its 14 rules keep views away from the database, keep business rules free of Django, and let apps use each other only through their services. The README explains why each rule exists.
 
 ## FastAPI projects
 

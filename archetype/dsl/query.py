@@ -5,12 +5,18 @@ from __future__ import annotations
 import sys
 import types
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from functools import lru_cache
+from importlib.metadata import packages_distributions
 from pathlib import Path
 
 import networkx as nx
 
-from archetype.analysis.imports import edge_import_sites
+from archetype.analysis.imports import (
+    edge_import_sites,
+    external_import_sites,
+    external_imports,
+)
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import (
     _pattern_state,
@@ -18,7 +24,7 @@ from archetype.analysis.pattern import (
     clear_pattern_diagnostics,
     find_matching_nodes,
     get_pattern_diagnostics,
-    suggest_patterns,
+    matches_pattern,
     validate_pattern,
 )
 from archetype.project import (
@@ -61,6 +67,78 @@ def current_project() -> Project:
     if project is None or project.graph is None:
         raise RuntimeError(_not_loaded_project_message())
     return project
+
+
+STDLIB = "stdlib"
+"""Alias for every standard library module, usable in ``allow_external``."""
+
+
+@lru_cache(maxsize=1)
+def _installed_top_levels() -> frozenset[str]:
+    """Top-level import names of the distributions installed in this Python.
+
+    Read from package metadata only: nothing is imported.
+    """
+    try:
+        return frozenset(packages_distributions())
+    except Exception:  # noqa: BLE001 - broken metadata must not stop a check
+        return frozenset()
+
+
+def _external_names(graph: nx.DiGraph) -> list[str]:
+    """Every external module imported anywhere in the project, sorted."""
+    names: set[str] = set()
+    for targets in external_imports(graph).values():
+        names.update(targets)
+    return sorted(names)
+
+
+def _is_stdlib(module_name: str) -> bool:
+    return module_name.split(".", 1)[0] in sys.stdlib_module_names
+
+
+def _names_external_package(pattern: str, graph: nx.DiGraph, external_names: list[str]) -> bool:
+    """Return whether ``pattern`` names a package outside the project.
+
+    True when its first segment is a plain name that no local module uses,
+    and that is a standard library module, imported somewhere in the
+    project, or installed. A forbidden external package that nothing
+    imports is the clean case, not a typo, so it gets no "matched 0
+    modules" diagnostic.
+    """
+    top_level = pattern.split(".", 1)[0]
+    if "*" in top_level:
+        return False
+    if any(node.split(".", 1)[0] == top_level for node in graph.nodes):
+        return False
+    return (
+        top_level in sys.stdlib_module_names
+        or any(name.split(".", 1)[0] == top_level for name in external_names)
+        or top_level in _installed_top_levels()
+    )
+
+
+def _record_unmatched_target(pattern: str, graph: nx.DiGraph, *, role: str) -> None:
+    """Record a target pattern that matched no local and no external module."""
+    external_names = _external_names(graph)
+    if _names_external_package(pattern, graph, external_names):
+        return
+    _record_unmatched_pattern(pattern, list(graph.nodes) + external_names, role=role)
+
+
+def _external_violation_locations(
+    graph: nx.DiGraph, source: str, target: str
+) -> list[tuple[Path, int]]:
+    """Return the ``(file, line)`` of every site where ``source`` imports external ``target``."""
+    locations: list[tuple[Path, int]] = []
+    for site in external_import_sites(graph, source, target):
+        file_attr = site.get("file")
+        try:
+            line = int(site.get("line") or 0)
+        except (TypeError, ValueError):
+            line = 0
+        locations.append((Path(str(file_attr)) if file_attr else Path("<unknown>"), line))
+    return locations or [(Path("<unknown>"), 0)]
 
 
 def load_project(
@@ -280,31 +358,46 @@ class ImportQuery:
             _record_unmatched_pattern(pattern, graph_nodes, role="Source")
 
     def must_not_import(self, target_pattern: str) -> None:
-        """Assert that matched source modules do not import modules matching target."""
+        """Assert that matched source modules do not import modules matching target.
+
+        ``target_pattern`` can also name a standard library or third-party
+        package, for example ``must_not_import("sqlalchemy")``.
+        """
         violations: list[Violation] = []
         graph_nodes = list(self.graph.nodes)
         target_nodes = set(find_matching_nodes(target_pattern, graph_nodes))
-        if not target_nodes:
-            _record_unmatched_pattern(target_pattern, graph_nodes, role="Target")
+        external_targets = set(
+            find_matching_nodes(target_pattern, _external_names(self.graph))
+        )
+        if not target_nodes and not external_targets:
+            _record_unmatched_target(target_pattern, self.graph, role="Target")
 
+        external = external_imports(self.graph)
         for source in self.matched_nodes:
-            for target in self.graph.successors(source):
-                if target in target_nodes:
-                    for violation_file, violation_line in _edge_violation_locations(
-                        self.graph, source, target
-                    ):
-                        violations.append(
-                            Violation(
-                                module=source,
-                                file=violation_file,
-                                line=violation_line,
-                                message=(
-                                    f"Module '{source}' must not import '{target_pattern}' "
-                                    f"(found import to '{target}')."
-                                ),
-                                target=target,
-                            )
+            found = [
+                (target, _edge_violation_locations)
+                for target in self.graph.successors(source)
+                if target in target_nodes
+            ]
+            found += [
+                (target, _external_violation_locations)
+                for target in sorted(external.get(source, {}))
+                if target in external_targets
+            ]
+            for target, locate in found:
+                for violation_file, violation_line in locate(self.graph, source, target):
+                    violations.append(
+                        Violation(
+                            module=source,
+                            file=violation_file,
+                            line=violation_line,
+                            message=(
+                                f"Module '{source}' must not import '{target_pattern}' "
+                                f"(found import to '{target}')."
+                            ),
+                            target=target,
                         )
+                    )
 
         if violations:
             exc = ArchitectureViolation(
@@ -329,14 +422,26 @@ class ImportQuery:
         A chain also follows the packages whose ``__init__.py`` runs: importing
         a submodule runs the initializer of every package above it, so a module
         that only imports ``pkg.child`` still depends on what ``pkg`` imports.
+
+        ``target_pattern`` can also name a standard library or third-party
+        package: the chain then ends at a local module that imports it, as in
+        ``myapp.domain.order → myapp.infra.db → sqlalchemy``. Imports inside
+        third-party packages are not followed.
         """
         violations: list[Violation] = []
         graph_nodes = list(self.graph.nodes)
         target_nodes = find_matching_nodes(target_pattern, graph_nodes)
-        if not target_nodes:
-            _record_unmatched_pattern(target_pattern, graph_nodes, role="Target")
+        external_targets = set(
+            find_matching_nodes(target_pattern, _external_names(self.graph))
+        )
+        if not target_nodes and not external_targets:
+            _record_unmatched_target(target_pattern, self.graph, role="Target")
 
         dependencies = _dependency_graph(self.graph)
+        if external_targets:
+            violations.extend(
+                self._external_dependency_violations(dependencies, external_targets)
+            )
         for source in self.matched_nodes:
             reachable = nx.descendants(dependencies, source)
             for target in target_nodes:
@@ -366,6 +471,47 @@ class ImportQuery:
             )
             setattr(exc, "violations", violations)
             raise exc
+
+    def _external_dependency_violations(
+        self, dependencies: nx.DiGraph, external_targets: set[str]
+    ) -> list[Violation]:
+        """One violation per source and external target it reaches, by the shortest chain."""
+        external = external_imports(self.graph)
+        violations: list[Violation] = []
+        for source in self.matched_nodes:
+            # Paths in breadth-first order, so the first importer found for a
+            # target is the one with the shortest chain.
+            paths = nx.single_source_shortest_path(dependencies, source)
+            chains: dict[str, list[str]] = {}
+            for importer, path in sorted(paths.items(), key=lambda item: len(item[1])):
+                for target in sorted(external.get(importer, {})):
+                    if target in external_targets and target not in chains:
+                        chains[target] = path
+            for target, path in sorted(chains.items()):
+                importer = path[-1]
+                if len(path) == 1:
+                    violation_file, violation_line = _external_violation_locations(
+                        self.graph, source, target
+                    )[0]
+                else:
+                    violation_file, violation_line = _edge_violation_location(
+                        dependencies, path[0], path[1]
+                    )
+                edge_files = list(_path_edge_files(dependencies, path))
+                import_file = _external_violation_locations(self.graph, importer, target)[0][0]
+                if import_file not in edge_files:
+                    edge_files.append(import_file)
+                violations.append(
+                    Violation(
+                        module=source,
+                        file=violation_file,
+                        line=violation_line,
+                        message=" → ".join([*path, target]),
+                        edge_files=tuple(edge_files),
+                        target=target,
+                    )
+                )
+        return violations
 
     def has_no_cycles(self) -> None:
         """Assert that the matched module set has no directed import cycles."""
@@ -400,8 +546,21 @@ class ImportQuery:
         )
         raise exc
 
-    def must_only_import_from(self, *allowed_patterns: str) -> None:
-        """Assert that matched source modules import only from allowed targets."""
+    def must_only_import_from(
+        self,
+        *allowed_patterns: str,
+        allow_external: Iterable[str] | None = None,
+    ) -> None:
+        """Assert that matched source modules import only from allowed targets.
+
+        ``allowed_patterns`` name the project's own modules. Imports of the
+        standard library and third-party packages are not checked, unless
+        ``allow_external`` is given: then every external import must match
+        one of its patterns. ``"stdlib"`` stands for the whole standard
+        library, so ``allow_external=["stdlib", "pydantic"]`` allows the
+        standard library and pydantic and nothing else, and
+        ``allow_external=[]`` allows no external import at all.
+        """
         violations: list[Violation] = []
         allowed_nodes: set[str] = set()
         graph_nodes = list(self.graph.nodes)
@@ -410,6 +569,19 @@ class ImportQuery:
             if not matches:
                 _record_unmatched_pattern(allowed_pattern, graph_nodes, role="Allowed")
             allowed_nodes.update(matches)
+
+        external_allowlist: list[str] | None = None
+        if allow_external is not None:
+            if isinstance(allow_external, str):
+                raise TypeError(
+                    "must_only_import_from() allow_external must be a list of "
+                    f"patterns, not a string: use allow_external=[{allow_external!r}]."
+                )
+            external_allowlist = list(allow_external)
+            for allowed_pattern in external_allowlist:
+                if allowed_pattern != STDLIB:
+                    validate_pattern(allowed_pattern)
+            violations.extend(self._disallowed_external_imports(external_allowlist))
 
         for source in self.matched_nodes:
             for target in self.graph.successors(source):
@@ -432,13 +604,44 @@ class ImportQuery:
                 f"Disallowed imports found for '{self.pattern}': {len(violations)} import(s)."
             )
             allowed_summary = ", ".join(allowed_patterns) if allowed_patterns else "<none>"
-            setattr(
-                exc,
-                "violation_context",
-                [f"Allowed imports for '{self.pattern}': {allowed_summary}."],
-            )
+            context = [f"Allowed imports for '{self.pattern}': {allowed_summary}."]
+            if external_allowlist is not None:
+                external_summary = ", ".join(external_allowlist) or "<none>"
+                context.append(
+                    f"Allowed external imports for '{self.pattern}': {external_summary}."
+                )
+            setattr(exc, "violation_context", context)
             setattr(exc, "violations", violations)
             raise exc
+
+    def _disallowed_external_imports(self, allowlist: list[str]) -> list[Violation]:
+        """Violations for external imports of matched modules not in ``allowlist``."""
+        allow_stdlib = STDLIB in allowlist
+        patterns = [pattern for pattern in allowlist if pattern != STDLIB]
+        external = external_imports(self.graph)
+        violations: list[Violation] = []
+        for source in self.matched_nodes:
+            for target in sorted(external.get(source, {})):
+                if allow_stdlib and _is_stdlib(target):
+                    continue
+                if any(matches_pattern(target, pattern) for pattern in patterns):
+                    continue
+                for violation_file, violation_line in _external_violation_locations(
+                    self.graph, source, target
+                ):
+                    violations.append(
+                        Violation(
+                            module=source,
+                            file=violation_file,
+                            line=violation_line,
+                            message=(
+                                f"Module '{source}' imports external module '{target}', "
+                                "which allow_external does not list."
+                            ),
+                            target=target,
+                        )
+                    )
+        return violations
 
     def max_depth(self, max_segments: int) -> None:
         """Assert that matched source modules import nothing nested deeper

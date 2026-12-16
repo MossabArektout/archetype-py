@@ -43,7 +43,14 @@ Settings apply in this order, highest first:
 2. The configuration file
 3. Built-in defaults
 
-The settings can sit at the top of the file, as above, or inside a `[defaults]` table. Both mean the same thing.
+The settings can sit at the top of the file, as above, inside a `[defaults]` table, or inside a `[check]` table (`[tool.archetype.defaults]` and `[tool.archetype.check]` in `pyproject.toml`). You can mix them. When the same setting appears in more than one place, the last one in this list wins:
+
+1. The top of the file
+2. `[defaults]`
+3. `[defaults.check]`
+4. `[check]`
+
+For example, `workers = 2` at the top and `workers = 4` in `[check]` gives 4 workers. A table only overrides the settings it sets, so a top-level `format` still applies when `[check]` only sets `strict`.
 
 ## Settings
 
@@ -60,7 +67,7 @@ The settings can sit at the top of the file, as above, or inside a `[defaults]` 
 | [`include_type_checking_imports`](#include_type_checking_imports) | boolean | `false` | none |
 | [`[rules]`](#rules) | table of policies | every rule is `"error"` | none |
 
-An invalid value stops archetype with an error that names the setting.
+An invalid value stops archetype with an error that names the setting. An unknown key, such as a typo, prints a warning to stderr that names the table and suggests the closest setting, for example `Warning: unknown key 'workrs' in [tool.archetype]. Did you mean 'workers'?`. Archetype still runs.
 
 ### `packages`
 

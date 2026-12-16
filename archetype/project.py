@@ -32,6 +32,8 @@ from archetype.analysis.imports import (
     IMPORT_KIND_RUNTIME,
     build_import_graph,
     edge_import_sites,
+    external_import_sites,
+    external_imports,
     resolve_module_file,
     without_type_checking_imports,
 )
@@ -56,7 +58,9 @@ class Project:
             :meth:`import_sites`), ``kind`` (the strongest kind among them)
             and ``file``/``line`` (the first site of that kind). Imports
             under ``if TYPE_CHECKING:`` are left out unless the project was
-            loaded with ``include_type_checking=True``.
+            loaded with ``include_type_checking=True``. Only the project's
+            own modules are nodes; standard library and third-party imports
+            are listed by :meth:`external_imports_of`.
         root: Directory modules are resolved from (``src/`` for src layouts,
             otherwise the project root).
         project_root: The project's top-level directory.
@@ -156,6 +160,15 @@ class Project:
             return []
         return sorted(self.graph.successors(module))
 
+    def external_imports_of(self, module: str) -> list[str]:
+        """Return the sorted standard library and third-party modules ``module`` imports.
+
+        These are not nodes of :attr:`graph`. Each name is the module as
+        written in the import, such as ``sqlalchemy.orm`` for
+        ``from sqlalchemy.orm import Session``.
+        """
+        return sorted(external_imports(self.graph).get(module, {}))
+
     def importers_of(self, module: str) -> list[str]:
         """Return the sorted modules that import ``module`` directly."""
         if module not in self.graph:
@@ -181,11 +194,15 @@ class Project:
         """Return every import statement through which ``source`` imports ``target``.
 
         Sites are in source order, and each has a ``kind``: ``"runtime"``,
-        ``"lazy"`` (inside a function) or ``"type_checking"``. Returns an
-        empty list when ``source`` does not import ``target``.
+        ``"lazy"`` (inside a function) or ``"type_checking"``. ``target`` can
+        be a local module or one listed by :meth:`external_imports_of`.
+        Returns an empty list when ``source`` does not import ``target``.
         """
         sites: list[ImportSite] = []
-        for site in edge_import_sites(self.graph, source, target):
+        raw_sites = edge_import_sites(self.graph, source, target) or external_import_sites(
+            self.graph, source, target
+        )
+        for site in raw_sites:
             file_attr = site.get("file")
             try:
                 line = int(site.get("line") or 0)

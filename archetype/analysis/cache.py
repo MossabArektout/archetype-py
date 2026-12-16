@@ -14,7 +14,7 @@ from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_
 
 # Bump when the shape of the cached graph changes, so caches written by an
 # older version are rebuilt instead of reused.
-GRAPH_FORMAT_VERSION = 2
+GRAPH_FORMAT_VERSION = 3
 _GRAPH_FORMAT_KEY = "__archetype_graph_format__"
 _ANALYZER_VERSION_KEY = "__archetype_version__"
 _DISTRIBUTION_NAME = "archetype-py"

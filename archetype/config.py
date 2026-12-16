@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import difflib
+import sys
 import tomllib
 
 
@@ -21,6 +23,58 @@ class CheckConfig:
     include_type_checking_imports: bool | None = None
     packages: list[str] | None = None
     strict: bool | None = None
+
+
+_CHECK_KEYS = frozenset(
+    {
+        "cache",
+        "exclude",
+        "excludes",
+        "format",
+        "group",
+        "include_type_checking_imports",
+        "packages",
+        "quiet",
+        "strict",
+        "workers",
+    }
+)
+_TOP_LEVEL_KEYS = _CHECK_KEYS | {"check", "defaults", "rules"}
+_DEFAULTS_KEYS = _CHECK_KEYS | {"check"}
+
+
+def _merge_layer(check_cfg: dict[str, object], layer: dict[object, object]) -> None:
+    """Apply one config table over the merged settings below it."""
+    # `exclude` and `excludes` are the same setting: a layer that sets one
+    # replaces either spelling from the layers below.
+    if "exclude" in layer:
+        check_cfg.pop("excludes", None)
+    elif "excludes" in layer:
+        check_cfg.pop("exclude", None)
+    check_cfg.update(layer)
+
+
+def _subtable_label(scope: str, name: str) -> str:
+    if scope.startswith("[") and scope.endswith("]"):
+        return f"{scope[:-1]}.{name}]"
+    return f"{scope} [{name}]"
+
+
+def _warn_unknown_keys(
+    mapping: dict[object, object],
+    *,
+    known: frozenset[str],
+    label: str,
+) -> None:
+    for key in mapping:
+        if key in known:
+            continue
+        key_text = str(key)
+        message = f"Warning: unknown key '{key_text}' in {label}."
+        matches = difflib.get_close_matches(key_text, sorted(known))
+        if matches:
+            message += f" Did you mean '{matches[0]}'?"
+        print(message, file=sys.stderr)
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -128,12 +182,40 @@ def _parse_check_config(
     *,
     scope: str,
 ) -> CheckConfig:
-    check_cfg: dict[str, object] = {}
+    _warn_unknown_keys(payload, known=_TOP_LEVEL_KEYS, label=scope)
+
     raw_defaults = payload.get("defaults")
+    raw_check = payload.get("check")
+    defaults_label = _subtable_label(scope, "defaults")
+    raw_defaults_check: object = None
     if isinstance(raw_defaults, dict):
-        check_cfg = raw_defaults
-    else:
-        check_cfg = payload
+        _warn_unknown_keys(raw_defaults, known=_DEFAULTS_KEYS, label=defaults_label)
+        raw_defaults_check = raw_defaults.get("check")
+        if raw_defaults_check is not None and not isinstance(raw_defaults_check, dict):
+            raise ValueError(
+                f"Invalid {scope} 'defaults.check': expected a TOML table."
+            )
+        if isinstance(raw_defaults_check, dict):
+            _warn_unknown_keys(
+                raw_defaults_check,
+                known=_CHECK_KEYS,
+                label=_subtable_label(defaults_label, "check"),
+            )
+    if raw_check is not None:
+        if not isinstance(raw_check, dict):
+            raise ValueError(f"Invalid {scope} 'check': expected a TOML table.")
+        _warn_unknown_keys(
+            raw_check, known=_CHECK_KEYS, label=_subtable_label(scope, "check")
+        )
+
+    # Merge, lowest precedence first: top-level keys, then [defaults], then
+    # [defaults.check], then [check]. Each layer only overrides the keys it
+    # sets, so a top-level `format` still applies when `[check]` only sets
+    # `strict`.
+    check_cfg = dict(payload)
+    for layer in (raw_defaults, raw_defaults_check, raw_check):
+        if isinstance(layer, dict):
+            _merge_layer(check_cfg, layer)
 
     output_format: str | None = None
     quiet: bool | None = None
@@ -186,19 +268,6 @@ def _parse_check_config(
         packages = _normalize_packages(check_cfg["packages"], field="packages", source=scope)
     if "strict" in check_cfg:
         strict = _ensure_bool(check_cfg["strict"], field="strict", source=scope)
-
-    # `strict` may also sit in a nested `[tool.archetype.check]` table (or
-    # `[check]` in archetype.toml). The top-level/defaults value wins when
-    # both are set.
-    if strict is None:
-        nested_check = payload.get("check", check_cfg.get("check"))
-        if nested_check is not None:
-            if not isinstance(nested_check, dict):
-                raise ValueError(f"Invalid {scope} 'check': expected a TOML table.")
-            if "strict" in nested_check:
-                strict = _ensure_bool(
-                    nested_check["strict"], field="check.strict", source=scope
-                )
 
     return CheckConfig(
         output_format=output_format,

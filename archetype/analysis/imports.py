@@ -74,6 +74,10 @@ _KIND_STRENGTH = {
 
 _FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
+# ``from __future__ import ...`` turns on compiler features; it is not a
+# dependency, so it is never recorded as an external import.
+_NOT_DEPENDENCIES = frozenset({"__future__"})
+
 
 def _is_type_checking_test(test: ast.expr) -> bool:
     """Return whether an ``if`` test is ``TYPE_CHECKING`` or ``<module>.TYPE_CHECKING``."""
@@ -165,15 +169,45 @@ def edge_import_sites(graph: nx.DiGraph, source: str, target: str) -> list[dict[
     ]
 
 
+EXTERNAL_IMPORTS_KEY = "external_imports"
+"""Key in ``graph.graph`` that holds imports of modules outside the project.
+
+The value maps a local module to ``{imported module: edge attributes}``, with
+the same ``file``, ``line``, ``kind`` and ``sites`` attributes as a graph
+edge. External modules are not nodes, so cycle, layer and fan-in/fan-out
+checks never see them; only the checks that name a target read this table.
+"""
+
+
+def external_imports(graph: nx.DiGraph) -> dict[str, dict[str, dict[str, Any]]]:
+    """Return the external imports recorded on ``graph``, by importing module.
+
+    Graphs built before external imports were recorded return an empty dict.
+    """
+    table = graph.graph.get(EXTERNAL_IMPORTS_KEY)
+    return table if isinstance(table, dict) else {}
+
+
+def external_import_sites(
+    graph: nx.DiGraph, source: str, target: str
+) -> list[dict[str, Any]]:
+    """Return every import site through which ``source`` imports external ``target``."""
+    data = external_imports(graph).get(source, {}).get(target)
+    if data is None:
+        return []
+    return [dict(site) for site in data.get("sites", [])]
+
+
 def without_type_checking_imports(graph: nx.DiGraph) -> nx.DiGraph:
     """Return a copy of ``graph`` without imports that only run under type checking.
 
     Edges whose only sites are ``type_checking`` are removed. On the
     remaining edges, ``type_checking`` sites are dropped and the ``file``,
     ``line`` and ``kind`` attributes are recomputed from what is left.
-    Every module stays a node.
+    Every module stays a node. External imports are filtered the same way.
     """
     runtime_graph = nx.DiGraph()
+    runtime_graph.graph.update(graph.graph)
     runtime_graph.add_nodes_from(graph.nodes(data=True))
     for source, target in graph.edges:
         sites = [
@@ -183,6 +217,18 @@ def without_type_checking_imports(graph: nx.DiGraph) -> nx.DiGraph:
         ]
         if sites:
             runtime_graph.add_edge(source, target, **_summarize_edge(sites))
+
+    runtime_external: dict[str, dict[str, dict[str, Any]]] = {}
+    for source, targets in external_imports(graph).items():
+        for target, data in targets.items():
+            sites = [
+                dict(site)
+                for site in data.get("sites", [])
+                if site.get("kind") != IMPORT_KIND_TYPE_CHECKING
+            ]
+            if sites:
+                runtime_external.setdefault(source, {})[target] = _summarize_edge(sites)
+    runtime_graph.graph[EXTERNAL_IMPORTS_KEY] = runtime_external
     return runtime_graph
 
 
@@ -514,8 +560,18 @@ def build_import_graph(
     def is_local_module(module_name: str) -> bool:
         return module_name in local_modules or module_name in local_prefixes
 
+    # A module whose top-level package is not one of the project's is
+    # external (standard library or third-party). An unresolved name under a
+    # local package, such as a typo in ``import myapp.missing``, is not.
+    local_top_levels = {module_name.split(".", 1)[0] for module_name in local_modules}
+
+    def is_external_module(module_name: str) -> bool:
+        top_level = module_name.split(".", 1)[0]
+        return top_level not in local_top_levels and top_level not in _NOT_DEPENDENCIES
+
     # Every import site of each edge, in source order.
     edge_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    external_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     def add_import_edge(
         current_module: str,
@@ -524,18 +580,25 @@ def build_import_graph(
         line: int | None,
         file_path: Path,
         kind: str,
+        relative: bool = False,
     ) -> None:
-        if imported_module and is_local_module(imported_module):
+        if not imported_module:
+            return
+        if is_local_module(imported_module):
             graph.add_node(imported_module)
-            site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
             sites = edge_sites.setdefault((current_module, imported_module), [])
-            # One statement can name the same target twice (``import a, a``);
-            # record each statement once.
-            if not any(
-                existing["file"] == site["file"] and existing["line"] == site["line"]
-                for existing in sites
-            ):
-                sites.append(site)
+        elif not relative and is_external_module(imported_module):
+            sites = external_sites.setdefault((current_module, imported_module), [])
+        else:
+            return
+        site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
+        # One statement can name the same target twice (``import a, a``);
+        # record each statement once.
+        if not any(
+            existing["file"] == site["file"] and existing["line"] == site["line"]
+            for existing in sites
+        ):
+            sites.append(site)
 
     rules_file = root / "architecture.py"
     for package_root, file_path in python_files:
@@ -606,9 +669,15 @@ def build_import_graph(
                         line=getattr(node, "lineno", 0),
                         file_path=file_path,
                         kind=kind,
+                        relative=bool(node.level),
                     )
 
     for (source, target), sites in edge_sites.items():
         graph.add_edge(source, target, **_summarize_edge(sites))
+
+    external: dict[str, dict[str, dict[str, Any]]] = {}
+    for (source, target), sites in external_sites.items():
+        external.setdefault(source, {})[target] = _summarize_edge(sites)
+    graph.graph[EXTERNAL_IMPORTS_KEY] = external
 
     return graph

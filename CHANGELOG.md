@@ -8,6 +8,24 @@
   poetry or uv in `pyproject.toml` are used, then the top-level packages,
   namespace directories and modules. `archetype doctor` prints the resolved
   scope, including any top-level modules left out of it.
+- Rules can target standard library and third-party packages (#127):
+  - `imports("myapp.domain").must_not_import("sqlalchemy")` reports
+    `from sqlalchemy.orm import Session` in the domain.
+  - `must_not_depend_on("sqlalchemy")` also finds the package through your
+    own modules: `myapp.domain.order → myapp.infra.repo → sqlalchemy.orm`.
+  - `must_only_import_from(..., allow_external=["stdlib", "pydantic"])`
+    lists the packages a layer may use. `"stdlib"` stands for the standard
+    library. Without `allow_external`, external imports are not checked, as
+    before.
+  - `Project.external_imports_of(module)` lists them for custom checks, and
+    `Project.import_sites()` accepts an external module as the target.
+  - External imports are not graph nodes, so cycles, layers, fan-in/fan-out,
+    `max_depth()` and `archetype graph` are unchanged. The cache is rebuilt
+    once after upgrading.
+- `examples/django/`: a runnable Django project with 14 rules for layered
+  apps, a domain layer free of Django, and app boundaries, each explained in
+  its README. The archetype test suite checks that every rule passes and
+  catches the import it is meant to stop. (#72)
 - `archetype check --strict` (or `strict = true` in the config file) exits
   `1` when any rule warns, including patterns that match no modules. Use it
   in CI so a typo'd pattern cannot pass silently. (#168)
@@ -22,6 +40,9 @@
     offline, with search, pan and zoom.
   - JSON edges have a `count`, and a `violation` flag with
     `--highlight-violations`.
+- An unknown key in `[tool.archetype]` or `archetype.toml`, such as a typo,
+  prints a warning that names the table and suggests the closest setting
+  (`Did you mean 'workers'?`). Such keys used to be ignored silently. (#166)
 
 ### Fixed
 - `archetype init --infer` no longer puts `settings` or `config` on top of
@@ -64,6 +85,11 @@
   root scripts and `tests/` are no longer modules unless they are explicitly
   listed in `packages`, which removes noisy "Did you mean" suggestions and
   false cycles through test helpers.
+- The `[check]` table (`[tool.archetype.check]`) accepts every setting, not
+  only `strict`, and wins over the same setting at the top level or in
+  `[defaults]`. Before, a top-level `strict` won over `[check]`. Top-level
+  settings now also apply alongside a `[defaults]` table instead of being
+  ignored. See "Where settings come from" in the configuration docs. (#166)
 - `must_not_depend_on()`, and the `indirect=True` chains of `are_ordered()`
   and `independent()`, now follow the `__init__.py` of every package above an
   imported submodule: `import pkg.child` depends on what `pkg/__init__.py`
