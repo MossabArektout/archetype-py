@@ -12,6 +12,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import (
     edge_import_sites,
     external_import_sites,
@@ -227,6 +228,7 @@ def _dependency_graph(graph: nx.DiGraph) -> nx.DiGraph:
     """
     expanded = graph.copy()
     for source, target, data in graph.edges(data=True):
+        check_deadline()
         parts = target.split(".")
         for index in range(1, len(parts)):
             ancestor = ".".join(parts[:index])
@@ -262,6 +264,7 @@ def _indirect_paths(
     queue: deque[str] = deque([source])
     paths: list[list[str]] = []
     while queue:
+        check_deadline()
         node = queue.popleft()
         for successor in graph.successors(node):
             if successor in parents:
@@ -374,6 +377,7 @@ class ImportQuery:
 
         external = external_imports(self.graph)
         for source in self.matched_nodes:
+            check_deadline()
             found = [
                 (target, _edge_violation_locations)
                 for target in self.graph.successors(source)
@@ -443,8 +447,10 @@ class ImportQuery:
                 self._external_dependency_violations(dependencies, external_targets)
             )
         for source in self.matched_nodes:
+            check_deadline()
             reachable = nx.descendants(dependencies, source)
             for target in target_nodes:
+                check_deadline()
                 if target not in reachable:
                     continue
                 path = nx.shortest_path(dependencies, source=source, target=target)
@@ -479,6 +485,7 @@ class ImportQuery:
         external = external_imports(self.graph)
         violations: list[Violation] = []
         for source in self.matched_nodes:
+            check_deadline()
             # Paths in breadth-first order, so the first importer found for a
             # target is the one with the shortest chain.
             paths = nx.single_source_shortest_path(dependencies, source)
@@ -584,6 +591,7 @@ class ImportQuery:
             violations.extend(self._disallowed_external_imports(external_allowlist))
 
         for source in self.matched_nodes:
+            check_deadline()
             for target in self.graph.successors(source):
                 if target not in allowed_nodes:
                     for violation_file, violation_line in _edge_violation_locations(
@@ -621,6 +629,7 @@ class ImportQuery:
         external = external_imports(self.graph)
         violations: list[Violation] = []
         for source in self.matched_nodes:
+            check_deadline()
             for target in sorted(external.get(source, {})):
                 if allow_stdlib and _is_stdlib(target):
                     continue
@@ -663,6 +672,7 @@ class ImportQuery:
 
         violations: list[Violation] = []
         for source in self.matched_nodes:
+            check_deadline()
             for target in self.graph.successors(source):
                 depth = target.count(".") + 1
                 if depth <= max_segments:
@@ -704,6 +714,7 @@ class ImportQuery:
 
         violations: list[Violation] = []
         for node in self.matched_nodes:
+            check_deadline()
             importers = list(self.graph.predecessors(node))
             count = len(importers)
             if count <= max_count:
@@ -741,6 +752,7 @@ class ImportQuery:
 
         violations: list[Violation] = []
         for node in self.matched_nodes:
+            check_deadline()
             dependencies = list(self.graph.successors(node))
             count = len(dependencies)
             if count <= max_count:

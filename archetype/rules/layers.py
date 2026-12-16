@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
@@ -49,6 +50,7 @@ class LayerOrderRule:
                     )
 
                 for source in lower_nodes:
+                    check_deadline()
                     for target in graph.successors(source):
                         if target not in upper_nodes:
                             continue
@@ -93,6 +95,7 @@ class LayerOrderRule:
         dependencies = query_module._dependency_graph(graph)
         violations: list[Violation] = []
         for source in sorted(declared):
+            check_deadline()
             source_index = node_layer_index[source]
             for path in query_module._indirect_paths(
                 dependencies,
@@ -135,6 +138,7 @@ class LayerOrderRule:
 
         violations: list[Violation] = []
         for source, target in graph.edges:
+            check_deadline()
             source_index = node_layer_index.get(source)
             target_index = node_layer_index.get(target)
             if source_index is None or target_index is None:
