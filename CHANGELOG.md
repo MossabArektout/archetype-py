@@ -45,6 +45,10 @@
   (`Did you mean 'workers'?`). Such keys used to be ignored silently. (#166)
 
 ### Fixed
+- `archetype check --group <name>` with a group no rule is registered
+  under now prints `Error: no rules in group '<name>'. Available groups:
+  ...` and exits `1`, instead of reporting zero rules and exiting `0`.
+  A typo in a CI command no longer looks like a pass. (#186)
 - `archetype init --infer` no longer puts `settings` or `config` on top of
   the layer order. Packages named `settings`, `config`, `conf`,
   `configuration` or `constants` are treated as shared: every layer may
