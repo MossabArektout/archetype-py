@@ -66,3 +66,16 @@ def test_functions_must_include_raises_when_function_missing(tmp_path: Path) -> 
 
     with pytest.raises(AssertionError):
         functions_in("simple_project.services").must_include("handle")
+
+
+def test_a_naming_violation_names_its_file_only_in_the_file_field(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    load_project(project_path)
+
+    with pytest.raises(AssertionError) as failure:
+        classes_in("simple_project.services").all_match(r".*Service$")
+
+    violations = failure.value.violations
+    assert violations
+    assert str(tmp_path) not in violations[0].message
+    assert violations[0].file is not None
