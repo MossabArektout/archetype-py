@@ -6,6 +6,7 @@ import ast
 import re
 from pathlib import Path
 
+from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
 from archetype.analysis.ast_utils import (
     get_class_names,
@@ -69,6 +70,7 @@ class ClassesInQuery:
         regex = re.compile(name_pattern)
 
         for file_path in self.files:
+            check_deadline()
             tree = ast.parse(read_source(file_path), filename=str(file_path))
             for class_name in get_class_names(tree):
                 if not regex.fullmatch(class_name):
@@ -104,6 +106,7 @@ class FunctionsInQuery:
         violations: list[Violation] = []
 
         for file_path in self.files:
+            check_deadline()
             tree = ast.parse(read_source(file_path), filename=str(file_path))
             top_level_functions = get_top_level_function_names(tree)
             if function_name not in top_level_functions:
