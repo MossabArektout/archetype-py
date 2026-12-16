@@ -49,6 +49,11 @@
   under now prints `Error: no rules in group '<name>'. Available groups:
   ...` and exits `1`, instead of reporting zero rules and exiting `0`.
   A typo in a CI command no longer looks like a pass. (#186)
+- A rule that runs past its `@rule(timeout=...)` no longer keeps running in the
+  background (#139). The built-in rules and the `imports()` DSL check the
+  deadline as they walk the graph and stop soon after it passes. Your own code
+  inside a rule, such as a `time.sleep` or a custom loop, still can't be
+  interrupted.
 - `archetype init --infer` no longer puts `settings` or `config` on top of
   the layer order. Packages named `settings`, `config`, `conf`,
   `configuration` or `constants` are treated as shared: every layer may

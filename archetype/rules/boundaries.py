@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
@@ -53,6 +54,7 @@ class ModuleBoundaryRule:
         protected_root = _protected_roots(protected_nodes)
 
         for source, target in self.graph.edges:
+            check_deadline()
             source_in_parent = source in parent_nodes
             target_is_protected = target in protected_nodes
             same_protected_package = (

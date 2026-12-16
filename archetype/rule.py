@@ -13,6 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable, Iterable
 
+from archetype.analysis.deadline import RuleTimeout, set_deadline
 from archetype.analysis.git_utils import get_files_modified_after, parse_date_string
 from archetype.analysis.models import ArchitectureViolation, RuleResult, Violation, fail
 from archetype.dsl import query as query_module
@@ -186,9 +187,15 @@ class RuleRegistry:
             outcome: None | RuleResult = None
             caught_error: BaseException | None = None
 
+            timeout_seconds = float(timeout)
+
             def run_rule() -> None:
                 nonlocal outcome, caught_error, captured_diagnostics
                 query_module.clear_pattern_diagnostics()
+                # Graph traversals check this deadline and raise RuleTimeout,
+                # so the thread stops soon after the rule is reported as
+                # timed out instead of running on in the background.
+                set_deadline(timeout_seconds)
                 try:
                     outcome = _invoke(func)
                 except BaseException as exc:  # noqa: BLE001
@@ -196,9 +203,9 @@ class RuleRegistry:
                 finally:
                     captured_diagnostics = query_module.get_pattern_diagnostics()
 
-            timeout_seconds = float(timeout)
             # A new thread starts with an empty context; copy ours so the rule
-            # sees the same active project.
+            # sees the same active project. The deadline set inside the copy
+            # never leaks back into this thread.
             thread = threading.Thread(
                 target=contextvars.copy_context().run,
                 args=(run_rule,),
@@ -206,7 +213,7 @@ class RuleRegistry:
             )
             thread.start()
             thread.join(timeout_seconds)
-            if thread.is_alive():
+            if thread.is_alive() or isinstance(caught_error, RuleTimeout):
                 return RuleResult(
                     name=rule_name,
                     passed=False,
