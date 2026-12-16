@@ -456,7 +456,6 @@ def check(
                 err=True,
             )
             raise SystemExit(1)
-        
     results = registry.run_all(
         group_filter=effective_group_filter,
         workers=effective_workers or 1,

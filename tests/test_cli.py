@@ -2376,3 +2376,55 @@ def test_cli_changed_from_keeps_transitive_violation_when_middle_module_changed(
 
     assert result.exit_code == 1
     assert "✗ api-must-not-depend-on-db" in result.output
+def _write_two_rules(project_path: Path) -> None:
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import rule",
+                "",
+                "@rule('rule-a')",
+                "def _rule_a() -> None:",
+                "    return None",
+                "",
+                "@rule('rule-b')",
+                "def _rule_b() -> None:",
+                "    return None",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_cli_rule_flag_runs_only_named_rule(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_two_rules(project_path)
+
+    result = CliRunner().invoke(cli, ["check", str(project_path), "--rule", "rule-a"])
+
+    assert result.exit_code == 0
+    assert "1 total rules" in result.output
+    assert "rule-b" not in result.output
+
+
+def test_cli_rule_flag_can_be_repeated(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_two_rules(project_path)
+
+    result = CliRunner().invoke(
+        cli, ["check", str(project_path), "--rule", "rule-a", "--rule", "rule-b"]
+    )
+
+    assert result.exit_code == 0
+    assert "2 total rules" in result.output
+
+
+def test_cli_rule_flag_unknown_name_exits_one(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_two_rules(project_path)
+
+    result = CliRunner().invoke(cli, ["check", str(project_path), "--rule", "nope"])
+
+    assert result.exit_code == 1
+    assert "unknown rule 'nope'" in result.output
+    assert "rule-a, rule-b" in result.output
