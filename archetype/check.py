@@ -244,6 +244,13 @@ def cli() -> None:
     help="Run only rules in the specified group name (exact match).",
 )
 @click.option(
+    "--rule",
+    "rule_filter",
+    multiple=True,
+    type=str,
+    help="Run only the named rule (exact match). Can be repeated.",
+)
+@click.option(
     "--quiet",
     "-q",
     "quiet",
@@ -349,6 +356,7 @@ def check(
     ctx: click.Context,
     path: Path,
     group_filter: str | None,
+    rule_filter: tuple[str, ...],
     quiet: bool | None,
     strict: bool | None,
     output_format: str,
@@ -438,10 +446,22 @@ def check(
 
     _exec_architecture_file(project_path, architecture_file)
 
+    if rule_filter:
+        available = [getattr(func, "_rule_name", func.__name__) for func in registry.rules]
+        unknown = [name for name in rule_filter if name not in available]
+        if unknown:
+            click.echo(
+                f"Error: unknown rule {', '.join(repr(name) for name in unknown)}. "
+                f"Available rules: {', '.join(available) or '(none)'}",
+                err=True,
+            )
+            raise SystemExit(1)
+        
     results = registry.run_all(
         group_filter=effective_group_filter,
         workers=effective_workers or 1,
         rule_policies=config.rule_policies,
+        rule_filter=rule_filter,
     )
     # Fail rather than pass vacuously when architecture.py registered no
     # rules. A group filter keeps its own no-match message below instead.

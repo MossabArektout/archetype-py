@@ -18,6 +18,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype init [path] --dry-run` | Print the generated `architecture.py` instead of writing it. |
 | `archetype check [path]` | Load `architecture.py` and run all registered rules. |
 | `archetype check [path] --group <name>` | Run only rules in one group. |
+| `archetype check [path] --rule <name>` | Run only the named rule. Can be repeated. |
 | `archetype check [path] --format json` | Emit machine-readable JSON report output. |
 | `archetype check [path] --format sarif` | Emit SARIF 2.1.0 output for code scanning integrations. |
 | `archetype check [path] --quiet` (or `-q`) | Show only failures and warnings (`--no-quiet` overrides `quiet = true` in the config file). |
@@ -44,6 +45,12 @@ Common check flag examples:
 ```bash
 # Run only rules in one group
 archetype check . --group "Layer boundaries"
+
+Run specific rules by name:
+
+```bash
+archetype check . --rule "no import cycles" --rule "core layers are ordered"
+```
 
 # Emit machine-readable JSON
 archetype check . --format json

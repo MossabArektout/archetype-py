@@ -968,6 +968,7 @@ def test_cli_group_flag_passes_group_filter_to_registry_run_all(
         group_filter: str | None = None,
         workers: int = 1,
         rule_policies=None,
+        rule_filter=(),
     ):
         _ = rule_policies
         captured["group_filter"] = group_filter
@@ -1039,7 +1040,7 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
     monkeypatch.setattr("archetype.check.load_project", fake_load_project)
     monkeypatch.setattr(
         "archetype.check.registry.run_all",
-        lambda *, group_filter=None, workers=1, rule_policies=None: [],
+        lambda *, group_filter=None, workers=1, rule_policies=None, rule_filter=(): [],
     )
     runner = CliRunner()
 
@@ -1076,7 +1077,7 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
     monkeypatch.setattr("archetype.check.load_project", fake_load_project)
     monkeypatch.setattr(
         "archetype.check.registry.run_all",
-        lambda *, group_filter=None, workers=1, rule_policies=None: [],
+        lambda *, group_filter=None, workers=1, rule_policies=None, rule_filter=(): [],
     )
     runner = CliRunner()
 
@@ -1251,6 +1252,7 @@ def test_cli_defaults_from_archetype_toml_are_applied(
         group_filter: str | None = None,
         workers: int = 1,
         rule_policies=None,
+        rule_filter=(),
     ):
         captured["group_filter"] = group_filter
         captured["workers"] = workers
@@ -1341,6 +1343,7 @@ def test_cli_flags_override_archetype_toml_defaults(
         group_filter: str | None = None,
         workers: int = 1,
         rule_policies=None,
+        rule_filter=(),
     ):
         _ = rule_policies
         captured["group_filter"] = group_filter

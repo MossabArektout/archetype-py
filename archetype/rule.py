@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date
@@ -287,6 +287,7 @@ class RuleRegistry:
         workers: int = 1,
         rule_policies: dict[str, str] | None = None,
         *,
+        rule_filter: Sequence[str] = (),
         project: Project | None = None,
     ) -> list[RuleResult]:
         """Execute all registered rules and collect results.
@@ -296,11 +297,12 @@ class RuleRegistry:
         """
         if project is not None:
             with using_project(project):
-                return self.run_all(group_filter, workers, rule_policies)
+                return self.run_all(group_filter, workers, rule_policies, rule_filter=rule_filter)
         entries = [
             (func, group_name)
             for func, group_name in self._entries
-            if group_filter is None or group_name == group_filter
+            if (group_filter is None or group_name == group_filter)
+            and (not rule_filter or getattr(func, "_rule_name", func.__name__) in rule_filter)
         ]
         policies = [
             (rule_policies or {}).get(getattr(func, "_rule_name", func.__name__), "error")

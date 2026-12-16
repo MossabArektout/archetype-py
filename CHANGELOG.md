@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- `archetype check --rule NAME` runs only the named rule. It can be repeated,
+  and an unknown name exits `1` and lists the available rules. (#187)
 - `[tool.archetype] packages = ["myapp"]` defines the packages that make up
   the project. When it is not set, the packages declared by hatch, setuptools,
   poetry or uv in `pyproject.toml` are used, then the top-level packages,
