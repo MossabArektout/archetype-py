@@ -5,9 +5,9 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
 from archetype.analysis.ast_utils import read_source
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import discover_package_roots
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern

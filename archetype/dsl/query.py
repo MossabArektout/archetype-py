@@ -20,11 +20,11 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import (
-    _pattern_state,
-    _record_unmatched_pattern,
-    clear_pattern_diagnostics,
+    _pattern_state as _pattern_state,
+    _record_unmatched_pattern as _record_unmatched_pattern,
+    clear_pattern_diagnostics as clear_pattern_diagnostics,
     find_matching_nodes,
-    get_pattern_diagnostics,
+    get_pattern_diagnostics as get_pattern_diagnostics,
     matches_pattern,
     validate_pattern,
 )
@@ -316,7 +316,7 @@ def _indirect_violation(graph: nx.DiGraph, path: list[str]) -> Violation:
 def _path_edge_files(graph: nx.DiGraph, nodes: list[str]) -> tuple[Path, ...]:
     """Return the file of every consecutive import edge along ``nodes``."""
     files: list[Path] = []
-    for source, target in zip(nodes, nodes[1:]):
+    for source, target in zip(nodes, nodes[1:], strict=False):
         file_path, _ = _edge_violation_location(graph, source, target)
         if file_path not in files:
             files.append(file_path)

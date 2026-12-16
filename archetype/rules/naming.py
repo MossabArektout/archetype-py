@@ -6,13 +6,13 @@ import ast
 import re
 from pathlib import Path
 
-from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
 from archetype.analysis.ast_utils import (
     get_class_names,
     get_top_level_function_names,
     read_source,
 )
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import path_to_module
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes

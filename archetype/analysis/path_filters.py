@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Iterable
 
 
 def normalize_exclude_patterns(patterns: Iterable[str] | None) -> tuple[str, ...]:

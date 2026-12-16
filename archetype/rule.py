@@ -4,21 +4,19 @@ from __future__ import annotations
 
 import contextvars
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date
 from functools import wraps
 from pathlib import Path
 from types import ModuleType
-from typing import Callable, Iterable
 
 from archetype.analysis.deadline import RuleTimeout, set_deadline
 from archetype.analysis.git_utils import get_files_modified_after, parse_date_string
 from archetype.analysis.models import ArchitectureViolation, RuleResult, Violation, fail
 from archetype.dsl import query as query_module
 from archetype.project import Project, get_current_project, using_project
-
 
 RuleFn = Callable[[], None | RuleResult | list[Violation]]
 RuleEntry = tuple[RuleFn, str | None]
