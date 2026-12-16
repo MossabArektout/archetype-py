@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from itertools import islice
 
 import networkx as nx
 
+from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
@@ -14,6 +16,13 @@ from archetype.analysis.pattern import find_matching_nodes
 # 100-module package can have millions), so enumeration stops here instead of
 # hanging. Projects below the cap get exactly the full list, as before.
 MAX_REPORTED_CYCLES = 1000
+
+
+def _checking_deadline(cycles: Iterator[list[str]]) -> Iterator[list[str]]:
+    """Yield cycles, stopping once a timed-out rule's deadline has passed."""
+    for cycle in cycles:
+        check_deadline()
+        yield cycle
 
 
 def _normalize_cycle(cycle: list[str]) -> tuple[str, ...]:
@@ -77,7 +86,7 @@ def no_cycles(module_pattern: str | None = None, *, allow_init_cycles: bool = Fa
             )
         target_graph = graph.subgraph(matched_nodes).copy()
 
-    cycles = nx.simple_cycles(target_graph)
+    cycles = _checking_deadline(nx.simple_cycles(target_graph))
     if allow_init_cycles:
         cycles = (cycle for cycle in cycles if not _is_init_cycle(cycle))
     raw_cycles = list(islice(cycles, MAX_REPORTED_CYCLES + 1))
@@ -90,6 +99,7 @@ def no_cycles(module_pattern: str | None = None, *, allow_init_cycles: bool = Fa
     violations: list[Violation] = []
 
     for cycle in raw_cycles:
+        check_deadline()
         normalized = _normalize_cycle(cycle)
         if normalized in seen:
             continue
@@ -123,6 +133,7 @@ def _shortest_cycle_through(tangle: nx.DiGraph, hub: str) -> list[str]:
     """The shortest cycle in tangle that passes through hub, starting at hub."""
     best: list[str] | None = None
     for successor in tangle.successors(hub):
+        check_deadline()
         if successor == hub:
             return [hub]
         try:
@@ -163,6 +174,7 @@ def _raise_for_tangles(
         "group of modules that import each other, instead of listing them all."
     ]
     for tangle in tangles:
+        check_deadline()
         ranked = sorted(tangle.nodes, key=lambda node: (-tangle.degree(node), node))
         violations.append(_cycle_violation(graph, _shortest_cycle_through(tangle, ranked[0])))
         context.append(

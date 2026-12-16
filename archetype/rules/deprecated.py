@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from archetype.analysis.deadline import check_deadline
 import archetype.dsl.query as query_module
 from archetype.analysis.git_utils import parse_date_string
 from archetype.analysis.models import ArchitectureViolation, Violation
@@ -78,6 +79,7 @@ def deprecated(
     violations: list[Violation] = []
 
     for source, target in graph.edges:
+        check_deadline()
         if source in matched_nodes or target not in matched_nodes:
             continue
 
