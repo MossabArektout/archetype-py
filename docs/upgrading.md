@@ -16,7 +16,7 @@ What is covered:
 
 - **CLI commands and flags.** The commands in `archetype --help` (`check`, `init`, `graph`, `doctor`, `trend`, `completion`, `install-hook`) and the options `archetype check --help` lists. Removing or renaming a command or flag, or changing what an existing option means, is a breaking change. Adding a command, a flag or a new accepted value is not.
 - **Configuration keys.** The settings in [configuration](configuration.md), in both `archetype.toml` and a `[tool.archetype]` table: `packages`, `exclude`, `format`, `quiet`, `strict`, `group`, `workers`, `cache`, `include_type_checking_imports`, and the `[rules]` table.
-- **JSON output.** The report shape described in [reports](reports.md), which carries `schema_version`. Additions that do not break an existing reader keep the same version; a change to the shape of an existing field increments it.
+- **JSON output.** Three shapes carry a `schema_version` of their own: the check report and the import graph export, both described in [reports](reports.md), and each record in the trend history file described in [trend reporting](usage.md#trend-reporting). Additions that do not break an existing reader keep the same version; a change to the shape of an existing field increments it.
 - **The baseline file format**, written by `--write-baseline` and read by `--baseline`.
 - **The Python API documented in [python-api](python-api.md)**: `archetype.run()`, the report and result objects it returns, and `load_project()`.
 
