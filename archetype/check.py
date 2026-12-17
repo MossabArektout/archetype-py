@@ -480,8 +480,8 @@ def check(
             err=True,
         )
         raise SystemExit(1)
-    
-    # Fail rather than pass vacuously when architecture.py registered no
+
+    # Fail rather than pass vacuously when architecture.py registered no rules
     if effective_group_filter is None and not registry.rules and not results:
         click.echo("Warning: architecture.py defines no rules.", err=True)
         raise SystemExit(1)
