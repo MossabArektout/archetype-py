@@ -6,6 +6,7 @@ from unittest.mock import Mock, PropertyMock
 
 import pytest
 
+import archetype
 import archetype.analysis.cache as cache_module
 import archetype.dsl.query as query_module
 import archetype.project as project_module
@@ -316,6 +317,40 @@ def test_cache_rejects_different_analyzer_version(
     current = cache_module.compute_file_signatures(tmp_path)
 
     assert not cache_module.is_cache_valid(versioned_signatures, current)
+
+
+def test_cache_rejects_a_rewrite_the_mtime_cannot_show(tmp_path: Path) -> None:
+    source = tmp_path / "pkg" / "a.py"
+    source.parent.mkdir()
+    source.write_text("import pkg.b\n", encoding="utf-8")
+    before = cache_module.compute_file_signatures(tmp_path)
+
+    stat = source.stat()
+    source.write_text("import pkg.c\n", encoding="utf-8")
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    after = cache_module.compute_file_signatures(tmp_path)
+    assert not cache_module.is_cache_valid(before, after)
+
+
+def test_load_project_sees_a_rewrite_that_kept_the_mtime(tmp_path: Path) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "b.py").write_text("X = 1\n", encoding="utf-8")
+    (package / "c.py").write_text("Y = 2\n", encoding="utf-8")
+    source = package / "a.py"
+    source.write_text("import pkg.b\n", encoding="utf-8")
+
+    first = archetype.load_project(tmp_path)
+    assert ("pkg.a", "pkg.b") in first.graph.edges()
+
+    stat = source.stat()
+    source.write_text("import pkg.c\n", encoding="utf-8")
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    second = archetype.load_project(tmp_path)
+    assert ("pkg.a", "pkg.c") in second.graph.edges()
 
 
 def test_cache_accepts_matching_signatures(tmp_path: Path, versioned_signatures) -> None:
