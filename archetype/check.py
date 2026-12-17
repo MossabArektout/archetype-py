@@ -244,6 +244,13 @@ def cli() -> None:
     help="Run only rules in the specified group name (exact match).",
 )
 @click.option(
+    "--rule",
+    "rule_filter",
+    multiple=True,
+    type=str,
+    help="Run only the named rule (exact match). Can be repeated.",
+)
+@click.option(
     "--quiet",
     "-q",
     "quiet",
@@ -349,6 +356,7 @@ def check(
     ctx: click.Context,
     path: Path,
     group_filter: str | None,
+    rule_filter: tuple[str, ...],
     quiet: bool | None,
     strict: bool | None,
     output_format: str,
@@ -438,6 +446,16 @@ def check(
 
     _exec_architecture_file(project_path, architecture_file)
 
+    if rule_filter:
+        available = [getattr(func, "_rule_name", func.__name__) for func in registry.rules]
+        unknown = [name for name in rule_filter if name not in available]
+        if unknown:
+            click.echo(
+                f"Error: unknown rule {', '.join(repr(name) for name in unknown)}. "
+                f"Available rules: {', '.join(available) or '(none)'}.",
+                err=True,
+            )
+            raise SystemExit(1)
     # Fail rather than pass vacuously when --group names no registered
     # group: a typo in a CI command must not look like a pass.
     if effective_group_filter is not None and effective_group_filter not in registry.groups:
@@ -453,9 +471,17 @@ def check(
         group_filter=effective_group_filter,
         workers=effective_workers or 1,
         rule_policies=config.rule_policies,
+        rule_filter=rule_filter,
     )
-    # Fail rather than pass vacuously when architecture.py registered no
-    # rules. An unknown group filter already failed above.
+    if rule_filter and effective_group_filter is not None and not results:
+        click.echo(
+            f"Error: no rules match both group '{effective_group_filter}' "
+            f"and rule {', '.join(repr(name) for name in rule_filter)}.",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    # Fail rather than pass vacuously when architecture.py registered no rules
     if effective_group_filter is None and not registry.rules and not results:
         click.echo("Warning: architecture.py defines no rules.", err=True)
         raise SystemExit(1)
