@@ -452,10 +452,21 @@ def check(
         if unknown:
             click.echo(
                 f"Error: unknown rule {', '.join(repr(name) for name in unknown)}. "
-                f"Available rules: {', '.join(available) or '(none)'}",
+                f"Available rules: {', '.join(available) or '(none)'}.",
                 err=True,
             )
             raise SystemExit(1)
+    # Fail rather than pass vacuously when --group names no registered
+    # group: a typo in a CI command must not look like a pass.
+    if effective_group_filter is not None and effective_group_filter not in registry.groups:
+        available = ", ".join(registry.groups) if registry.groups else "none"
+        click.echo(
+            f"Error: no rules in group '{effective_group_filter}'. "
+            f"Available groups: {available}.",
+            err=True,
+        )
+        raise SystemExit(1)
+
     results = registry.run_all(
         group_filter=effective_group_filter,
         workers=effective_workers or 1,
@@ -463,7 +474,7 @@ def check(
         rule_filter=rule_filter,
     )
     # Fail rather than pass vacuously when architecture.py registered no
-    # rules. A group filter keeps its own no-match message below instead.
+    # rules. An unknown group filter already failed above.
     if effective_group_filter is None and not registry.rules and not results:
         click.echo("Warning: architecture.py defines no rules.", err=True)
         raise SystemExit(1)
@@ -523,8 +534,6 @@ def check(
                 for changed_path in changed_files
             ),
         }
-    if effective_group_filter is not None and not results and effective_output_format == "text":
-        click.echo(f"No rules matched group '{effective_group_filter}'.")
     failed = sum(
         1
         for result in results
