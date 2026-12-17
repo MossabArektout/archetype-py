@@ -950,11 +950,12 @@ def test_cli_group_flag_passes_group_filter_to_registry_run_all(
     (project_path / "architecture.py").write_text(
         "\n".join(
             [
-                "from archetype import rule",
+                "from archetype import group, rule",
                 "",
-                "@rule('simple-rule')",
-                "def _simple_rule() -> None:",
-                "    return None",
+                "with group('Layer boundaries'):",
+                "    @rule('simple-rule')",
+                "    def _simple_rule() -> None:",
+                "        return None",
                 "",
             ]
         ),
@@ -986,7 +987,7 @@ def test_cli_group_flag_passes_group_filter_to_registry_run_all(
     assert captured["workers"] == 1
 
 
-def test_cli_group_flag_with_unknown_group_returns_zero_rules(
+def test_cli_group_flag_with_unknown_group_exits_one(
     tmp_path: Path,
 ) -> None:
     project_path = _make_project_copy(tmp_path)
@@ -1008,9 +1009,12 @@ def test_cli_group_flag_with_unknown_group_returns_zero_rules(
 
     result = runner.invoke(cli, ["check", str(project_path), "--group", "No such group"])
 
-    assert result.exit_code == 0
-    assert "No rules matched group 'No such group'." in result.output
-    assert "Summary: 0 passed, 0 failed, 0 warned, 0 skipped, 0 total rules." in result.output
+    assert result.exit_code == 1
+    assert (
+        "Error: no rules in group 'No such group'. "
+        "Available groups: Layer boundaries." in result.output
+    )
+    assert "Summary:" not in result.output
 
 
 def test_cli_no_cache_flag_passes_no_cache_to_load_project(
@@ -1206,7 +1210,8 @@ def test_cli_defaults_from_archetype_toml_are_applied(
 ) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
-        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        "from archetype import group, rule\n\n\nwith group('core'):\n"
+        "    @rule('noop')\n    def _noop() -> None:\n        return None\n",
         encoding="utf-8",
     )
     (project_path / "archetype.toml").write_text(
@@ -1300,7 +1305,8 @@ def test_cli_flags_override_archetype_toml_defaults(
 ) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
-        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        "from archetype import group, rule\n\n\nwith group('override-group'):\n"
+        "    @rule('noop')\n    def _noop() -> None:\n        return None\n",
         encoding="utf-8",
     )
     (project_path / "archetype.toml").write_text(

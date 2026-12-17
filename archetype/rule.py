@@ -327,6 +327,11 @@ class RuleRegistry:
             return [future.result() for future in futures]
 
     @property
+    def groups(self) -> list[str]:
+        """The group names rules are registered under, sorted, without repeats."""
+        return sorted({group_name for _func, group_name in self._entries if group_name})
+
+    @property
     def rules(self) -> list[RuleFn]:
         """The registered rule functions, in registration order."""
         return list(self._rules)
