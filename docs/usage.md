@@ -46,11 +46,8 @@ Common check flag examples:
 # Run only rules in one group
 archetype check . --group "Layer boundaries"
 
-Run specific rules by name:
-
-```bash
+# Run specific rules by name:
 archetype check . --rule "no import cycles" --rule "core layers are ordered"
-```
 
 # Emit machine-readable JSON
 archetype check . --format json

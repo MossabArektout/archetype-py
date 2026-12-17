@@ -2434,3 +2434,32 @@ def test_cli_rule_flag_unknown_name_exits_one(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "unknown rule 'nope'" in result.output
     assert "rule-a, rule-b" in result.output
+
+
+def test_cli_group_and_rule_with_no_overlap_exits_one(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import group, rule",
+                "",
+                "with group('A'):",
+                "    @rule('rule-a')",
+                "    def _rule_a() -> None:",
+                "        return None",
+                "",
+                "with group('B'):",
+                "    @rule('rule-b')",
+                "    def _rule_b() -> None:",
+                "        return None",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path), "--group", "A", "--rule", "rule-b"])
+
+    assert result.exit_code == 1
+    assert "no rules match both group 'A' and rule 'rule-b'." in result.output

@@ -473,8 +473,15 @@ def check(
         rule_policies=config.rule_policies,
         rule_filter=rule_filter,
     )
+    if rule_filter and effective_group_filter is not None and not results:
+        click.echo(
+            f"Error: no rules match both group '{effective_group_filter}' "
+            f"and rule {', '.join(repr(name) for name in rule_filter)}.",
+            err=True,
+        )
+        raise SystemExit(1)
+    
     # Fail rather than pass vacuously when architecture.py registered no
-    # rules. An unknown group filter already failed above.
     if effective_group_filter is None and not registry.rules and not results:
         click.echo("Warning: architecture.py defines no rules.", err=True)
         raise SystemExit(1)
