@@ -5,10 +5,12 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+import networkx as nx
 import pytest
 
 from archetype.dsl.query import load_project
 from archetype.rules import no_cycles
+from archetype.rules.cycles import _cut_summary, _imports_to_cut
 
 
 def _fixture_root() -> Path:
@@ -149,3 +151,80 @@ def test_allow_init_cycles_still_reports_two_cycles_between_siblings(
 
     with pytest.raises(AssertionError):
         no_cycles("myapp", allow_init_cycles=True)
+
+
+def test_no_cycles_names_the_import_to_remove(write_modules, tmp_path: Path) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.a": "from myapp import b\n",
+            "myapp.b": "from myapp import a\n",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        no_cycles("myapp")
+
+    context = getattr(error.value, "violation_context", [])
+    assert context[0] == "2 modules import each other: myapp.a, myapp.b."
+    suggestion = context[1]
+    assert suggestion.startswith("Removing these 1 import makes this group acyclic: ")
+    assert "imports myapp.a" in suggestion or "imports myapp.b" in suggestion
+    # the suggestion points at the file that carries the import, not at the machine's
+    # own layout, so it can be pasted into an editor from anywhere.
+    assert str(tmp_path) not in suggestion
+    assert "myapp/a.py:1" in suggestion or "myapp/b.py:1" in suggestion
+
+
+def test_no_cycles_cuts_one_import_from_a_ring_of_four(write_modules, tmp_path: Path) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.a": "from myapp import b\n",
+            "myapp.b": "from myapp import c\n",
+            "myapp.c": "from myapp import d\n",
+            "myapp.d": "from myapp import a\n",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        no_cycles("myapp")
+
+    context = getattr(error.value, "violation_context", [])
+    assert context[0] == "4 modules import each other: myapp.a, myapp.b, myapp.c, myapp.d."
+    assert context[1].startswith("Removing these 1 import makes this group acyclic: ")
+
+
+def test_imports_to_cut_breaks_every_cycle_and_keeps_every_other_import() -> None:
+    graph = nx.DiGraph()
+    graph.add_edges_from(
+        [("hub", "a"), ("hub", "b"), ("a", "hub"), ("b", "hub"), ("a", "b"), ("b", "a")]
+    )
+
+    cuts = _imports_to_cut(graph)
+
+    remaining = graph.copy()
+    remaining.remove_edges_from(cuts)
+    assert nx.is_directed_acyclic_graph(remaining)
+    for source, target in cuts:
+        with_edge = graph.copy()
+        with_edge.remove_edges_from(cuts)
+        with_edge.add_edge(source, target)
+        assert not nx.is_directed_acyclic_graph(with_edge)
+
+
+def test_cut_summary_names_a_few_imports_and_counts_the_rest() -> None:
+    graph = nx.DiGraph()
+    cuts = []
+    for index in range(12):
+        source, target = f"m{index}", f"m{index + 1}"
+        graph.add_edge(source, target, file=f"pkg/{source}.py", line=index + 1)
+        cuts.append((source, target))
+
+    summary = _cut_summary(graph, cuts)
+
+    assert summary.startswith("Removing these 12 imports makes this group acyclic: ")
+    assert "pkg/m0.py:1 (m0 imports m1)" in summary
+    assert "and 4 more" in summary
