@@ -80,8 +80,8 @@ class ClassesInQuery:
                             file=file_path,
                             line=0,
                             message=(
-                                f"Class '{class_name}' in '{file_path}' does not match "
-                                f"required pattern '{name_pattern}'."
+                                f"Class '{class_name}' does not match required pattern "
+                                f"'{name_pattern}'."
                             ),
                         )
                     )
@@ -116,8 +116,7 @@ class FunctionsInQuery:
                         file=file_path,
                         line=0,
                         message=(
-                            f"File '{file_path}' is missing required top-level function "
-                            f"'{function_name}'."
+                            f"Missing required top-level function '{function_name}'."
                         ),
                     )
                 )
