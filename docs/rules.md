@@ -85,6 +85,8 @@ If a pattern matches no modules, the rule is reported as a warning with suggesti
 
 Each check below is shown failing on a tiny project, with the output `archetype check .` prints. Seeing the shape of a violation is the quickest way to tell a real problem from a rule pointed at the wrong modules.
 
+The snippets show only the rule body: `imports`, `module` and `rule` come from `archetype`, and `classes_in`, `functions_in` and `no_cycles` from `archetype.rules`.
+
 ### `must_not_depend_on`
 
 `myapp/api/routes.py` imports `myapp.services.auth`, which imports `myapp.db.session`, so the API reaches the database without naming it:
@@ -169,12 +171,12 @@ General
 =======
   ✗ services-are-named-services
     - myapp/services/payment.py
-        Class 'PaymentHelper' does not match required pattern '[A-Z]\w*Service'.
+        Class 'PaymentHelper' in '/path/to/myapp/services/payment.py' does not match required pattern '[A-Z]\w*Service'.
   0 passed, 1 failed
 Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 ```
 
-Naming violations carry no line, because a class is found by parsing the file rather than by following an import.
+Naming violations carry no line, because a class is found by parsing the file rather than by following an import. The message repeats the full path of the file, which the line above shortens to the path within the project.
 
 ### `functions_in`
 
@@ -191,7 +193,7 @@ General
 =======
   ✗ migrations-define-upgrade
     - myapp/migrations/001_add_users.py
-        Missing required top-level function 'upgrade'.
+        File '/path/to/myapp/migrations/001_add_users.py' is missing required top-level function 'upgrade'.
   0 passed, 1 failed
 Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 ```
@@ -204,7 +206,7 @@ A module that the pattern matches and that defines nothing at all is reported th
 
 ```python
 @rule("no-cycles")
-def no_cycles() -> None:
+def no_import_cycles() -> None:
     no_cycles("myapp")
 ```
 
