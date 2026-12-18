@@ -1,0 +1,69 @@
+# Hexagonal architecture (ports and adapters).
+#
+#   myapp/
+#     domain/          entities and business rules, plain Python
+#     application/     use cases
+#       ports/         interfaces the use cases need (repositories, senders)
+#     adapters/
+#       http/, cli/    inbound: drive the use cases
+#       db/, email/    outbound: implement the ports
+#
+# The composition root (main.py, bootstrap.py) wires adapters to use cases
+# and may import anything, so no rule covers it.
+from archetype import current_project, group, imports, rule
+from archetype.rules import independent, layers, no_cycles
+
+with group("Hexagon"):
+
+    @rule("hexagonal-dependencies-point-inward")
+    def hexagonal_dependencies_point_inward() -> None:
+        """Adapters depend on the application, the application on the domain, never the other way."""
+        layers(
+            [
+                "myapp.adapters",
+                "myapp.application",
+                "myapp.domain",
+            ]
+        ).are_ordered()
+
+    @rule("hexagonal-domain-depends-on-nothing")
+    def hexagonal_domain_depends_on_nothing() -> None:
+        """The domain imports only itself and the standard library: no framework, ORM or client library."""
+        # Add pure libraries your domain relies on, such as "attrs".
+        imports("myapp.domain").must_only_import_from(
+            "myapp.domain",
+            allow_external=["stdlib", "typing_extensions"],
+        )
+
+    @rule("hexagonal-application-depends-only-on-domain")
+    def hexagonal_application_depends_only_on_domain() -> None:
+        """Use cases import the domain and their own ports, never an adapter."""
+        imports("myapp.application").must_only_import_from(
+            "myapp.application",
+            "myapp.ports",
+            "myapp.domain",
+        )
+
+    @rule("hexagonal-ports-depend-only-on-domain")
+    def hexagonal_ports_depend_only_on_domain() -> None:
+        """Ports are interfaces: they mention domain types and nothing else."""
+        for ports in (
+            "myapp.application.ports",
+            "myapp.ports",
+        ):
+            imports(ports).must_only_import_from(ports, "myapp.domain")
+
+
+with group("Adapters"):
+
+    @rule("hexagonal-adapters-are-independent")
+    def hexagonal_adapters_are_independent() -> None:
+        """Adapters never import each other; they meet only through the application's ports."""
+        adapters = current_project().modules("myapp.adapters.*")
+        if len(adapters) > 1:
+            independent(adapters)
+
+    @rule("hexagonal-no-import-cycles")
+    def hexagonal_no_import_cycles() -> None:
+        """No module imports itself back through a chain of imports."""
+        no_cycles("myapp")

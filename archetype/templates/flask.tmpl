@@ -1,0 +1,75 @@
+# Flask best practices: route handlers, services, repositories, models.
+#
+#   myapp/
+#     __init__.py        create_app() registers the blueprints
+#     extensions.py      db = SQLAlchemy() and other extensions
+#     auth/, blog/       blueprints, each with routes.py or views.py
+#     services/          business logic
+#     repositories/      data access
+#     models/            ORM models
+#     domain/            optional: business objects in plain Python
+#
+# Patterns use ** so modules match at any depth: myapp/services.py,
+# myapp/blog/services.py and myapp/services/posts.py are all services.
+from archetype import current_project, group, imports, rule
+from archetype.rules import independent, layers, no_cycles
+
+with group("Flask"):
+
+    @rule("flask-layers-point-down")
+    def flask_layers_point_down() -> None:
+        """Route handlers call services, services call repositories, repositories use the models."""
+        layers(
+            [
+                "myapp.**.routes.**",
+                "myapp.**.views.**",
+                "myapp.**.services.**",
+                "myapp.**.repositories.**",
+                "myapp.**.models.**",
+            ]
+        ).are_ordered()
+
+    @rule("flask-routes-go-through-services")
+    def flask_routes_go_through_services() -> None:
+        """Route handlers parse the request and call a service; they never query the database themselves."""
+        for handlers in (
+            "myapp.**.routes.**",
+            "myapp.**.views.**",
+        ):
+            for persistence in (
+                "myapp.**.repositories.**",
+                "myapp.**.models.**",
+                "sqlalchemy",
+            ):
+                imports(handlers).must_not_import(persistence)
+
+    @rule("flask-services-work-outside-requests")
+    def flask_services_work_outside_requests() -> None:
+        """Services, repositories and the domain never import flask (request, g, session, abort), so a CLI command or a worker can call them."""
+        for core in (
+            "myapp.**.services.**",
+            "myapp.**.repositories.**",
+            "myapp.domain",
+        ):
+            imports(core).must_not_import("flask")
+
+    @rule("flask-blueprints-keep-their-routes-private")
+    def flask_blueprints_keep_their_routes_private() -> None:
+        """A blueprint's route handlers never import another blueprint's handlers; share helpers through a common module."""
+        handlers = sorted(
+            {
+                module
+                for pattern in (
+                    "myapp.*.routes",
+                    "myapp.*.views",
+                )
+                for module in current_project().modules(pattern)
+            }
+        )
+        if len(handlers) > 1:
+            independent(handlers)
+
+    @rule("flask-no-import-cycles")
+    def flask_no_import_cycles() -> None:
+        """No import cycles, except a blueprint's __init__.py and its own routes importing each other."""
+        no_cycles("myapp", allow_init_cycles=True)

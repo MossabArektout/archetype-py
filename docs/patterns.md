@@ -8,6 +8,10 @@ description: >-
 
 Ready-to-use rule sets for common architecture styles. Pick the one closest to your project, copy it into `architecture.py`, and rename `myapp` to your package.
 
+!!! tip "Install a fuller rule set with one command"
+
+    `archetype add` installs curated, tested versions of these patterns and adapts them to your package: `archetype add layered`, `hexagonal`, `clean`, `django`, `fastapi`, `flask` or `celery`. See [Rule templates](templates.md).
+
 Every rule set passes on a project that follows the pattern, and fails on the imports that break it. If your code doesn't follow the pattern yet, start with `@warn` or a [baseline](adopting.md#2-freeze-what-exists-with-a-baseline) instead of fixing everything first.
 
 ## Layered architecture

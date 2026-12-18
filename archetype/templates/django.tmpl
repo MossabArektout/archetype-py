@@ -1,0 +1,105 @@
+# Django best practices: thin views, services and selectors, app boundaries.
+#
+# Each app in the myapp package splits its code by job. Any of these can be a
+# module (views.py) or a package (views/):
+#
+#   urls        routes requests to views
+#   views/apis  HTTP in, HTTP out; call services and selectors
+#   serializers, forms
+#   services    business logic and writes
+#   selectors   read queries
+#   models      ORM models
+from archetype import Violation, current_project, group, imports, rule
+from archetype.rules import layers, no_cycles
+
+with group("Django"):
+
+    @rule("django-layers-point-down")
+    def django_layers_point_down() -> None:
+        """App modules import downward only: urls, views, serializers, forms, services, selectors, models."""
+        layers(
+            [
+                "myapp.*.urls.**",
+                "myapp.*.views.**",
+                "myapp.*.apis.**",
+                "myapp.*.serializers.**",
+                "myapp.*.forms.**",
+                "myapp.*.services.**",
+                "myapp.*.selectors.**",
+                "myapp.*.models.**",
+            ]
+        ).are_ordered()
+
+    @rule("django-urls-only-route")
+    def django_urls_only_route() -> None:
+        """URLconfs map paths to views; they never call services, selectors or models."""
+        for target in (
+            "myapp.*.services.**",
+            "myapp.*.selectors.**",
+            "myapp.*.models.**",
+        ):
+            imports("myapp.*.urls.**").must_not_import(target)
+
+    @rule("django-views-do-not-build-queries")
+    def django_views_do_not_build_queries() -> None:
+        """Views leave transactions and query building (django.db) to services and selectors."""
+        for views in (
+            "myapp.*.views.**",
+            "myapp.*.apis.**",
+        ):
+            imports(views).must_not_import("django.db")
+
+    @rule("django-business-logic-is-http-free")
+    def django_business_logic_is_http_free() -> None:
+        """Services, selectors and models work without a request, so tasks, commands and tests can call them."""
+        for core in (
+            "myapp.*.services.**",
+            "myapp.*.selectors.**",
+            "myapp.*.models.**",
+        ):
+            for http in (
+                "django.http",
+                "rest_framework",
+            ):
+                imports(core).must_not_import(http)
+
+
+with group("Django apps"):
+
+    @rule("django-apps-do-not-reach-into-other-apps")
+    def django_apps_do_not_reach_into_other_apps() -> list[Violation]:
+        """An app may use another app's models, services and selectors, never its views, URLs, admin, migrations or commands."""
+        private = {"views", "apis", "urls", "admin", "migrations", "management", "tests"}
+        root = "myapp."
+
+        def app_and_module(name: str) -> tuple[str, str]:
+            # myapp.orders.views.detail -> ("orders", "views")
+            if not name.startswith(root):
+                return "", ""
+            parts = name[len(root) :].split(".")
+            return parts[0], parts[1] if len(parts) > 1 else ""
+
+        project = current_project()
+        violations = []
+        for source in project.modules("myapp"):
+            source_app, _ = app_and_module(source)
+            for target in project.imports_of(source):
+                target_app, target_module = app_and_module(target)
+                if not target_app or target_app == source_app or target_module not in private:
+                    continue
+                file, line = project.import_location(source, target)
+                violations.append(
+                    Violation(
+                        module=source,
+                        file=file,
+                        line=line,
+                        message=f"imports {target}, which is private to the {target_app} app.",
+                        target=target,
+                    )
+                )
+        return violations
+
+    @rule("django-no-import-cycles")
+    def django_no_import_cycles() -> None:
+        """Apps and their modules never import each other in a loop."""
+        no_cycles("myapp")

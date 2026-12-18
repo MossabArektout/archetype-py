@@ -14,9 +14,9 @@ from typing import TypeVar
 
 import click
 from click.core import ParameterSource
-from click.shell_completion import get_completion_class
+from click.shell_completion import CompletionItem, get_completion_class
 
-from archetype import graph_export
+from archetype import graph_export, templates
 from archetype.analysis.cache import (
     compute_file_signatures,
     get_cache_path,
@@ -33,6 +33,7 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import RuleResult, Violation
 from archetype.analysis.path_filters import filter_excluded_paths, is_path_excluded
+from archetype.analysis.pattern import find_matching_nodes
 from archetype.baseline import (
     ViolationCounts,
     apply_baseline,
@@ -1182,6 +1183,230 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
         f"Tip: archetype init {path} --infer generates rules from your existing "
         "import graph instead."
     )
+    raise SystemExit(0)
+
+
+def _complete_template_names(
+    ctx: click.Context, param: click.Parameter, incomplete: str
+) -> list[CompletionItem]:
+    return [
+        CompletionItem(template.name, help=template.summary)
+        for template in templates.TEMPLATES
+        if template.name.startswith(incomplete)
+    ]
+
+
+def _echo_template_list() -> None:
+    width = max(len(template.name) for template in templates.TEMPLATES)
+    click.echo("Available templates:\n")
+    for template in templates.TEMPLATES:
+        click.echo(f"  {template.name.ljust(width)}  {template.summary}")
+    click.echo("\nDescribe one:  archetype add TEMPLATE --info")
+    click.echo("Install one:   archetype add TEMPLATE [PATH]")
+
+
+def _echo_template_info(template: templates.Template) -> None:
+    click.echo(template.name)
+    if template.aliases:
+        click.echo(f"Aliases: {', '.join(template.aliases)}")
+    click.echo(f"\n{template.summary}\n")
+    for line in template.source.splitlines():
+        if not line.startswith("#"):
+            break
+        click.echo(f"  {line[2:] if line.startswith('# ') else line[1:]}".rstrip())
+    rules = template.rules()
+    click.echo(f"\nRules ({len(rules)}):")
+    for template_rule in rules:
+        click.echo(f"  {template_rule.name}")
+        if template_rule.description:
+            click.echo(f"      {template_rule.description}")
+    click.echo(
+        f"\nmyapp stands for your package. Install with: archetype add {template.name} [PATH]"
+    )
+
+
+def _echo_template_results(results: list[RuleResult], path: Path) -> None:
+    failing = [result for result in results if not result.passed and not result.warned]
+    warned = [result for result in results if result.warned]
+    passing = len(results) - len(failing) - len(warned)
+    summary = f"{passing} passing, {len(failing)} failing"
+    if warned:
+        summary += f", {len(warned)} warning{'s' if len(warned) != 1 else ''}"
+    click.echo(f"\nChecked against your code: {summary}.")
+    for result in [*failing, *warned]:
+        label = "failing" if result in failing else "warning"
+        if result.error is not None:
+            detail = f"error: {result.error}"
+        elif result.violations:
+            count = len(result.violations)
+            detail = f"{count} violation{'s' if count != 1 else ''}"
+        else:
+            detail = "; ".join(result.violation_context) or "see archetype check"
+        click.echo(f"  {label}: {result.name} ({detail})")
+    if failing:
+        click.echo(
+            f"Run archetype check {path} to see each violation. Fix them, adjust the rules "
+            "to your layout, or mark a rule @warn while you migrate."
+        )
+    else:
+        click.echo(f"Run archetype check {path} to enforce them.")
+
+
+@cli.command("add")
+@click.argument(
+    "template_name",
+    metavar="TEMPLATE",
+    required=False,
+    shell_complete=_complete_template_names,
+)
+@click.argument(
+    "path",
+    required=False,
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+)
+@click.option("--list", "list_only", is_flag=True, help="List the available templates.")
+@click.option(
+    "--info",
+    is_flag=True,
+    help="Describe TEMPLATE: the layout it expects and each rule. Writes nothing.",
+)
+@click.option(
+    "--package",
+    metavar="NAME",
+    help="Package the rules apply to, such as myapp. Detected from PATH by default.",
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Print the rules that would be added instead of writing them.",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    help=(
+        "Replace TEMPLATE's block if it is already installed. Edits made inside "
+        "that block are lost; rules outside it are kept."
+    ),
+)
+@click.option(
+    "--keep-missing",
+    is_flag=True,
+    help=(
+        "Keep patterns that match no module in the project yet, instead of "
+        "commenting them out. They warn until those modules exist."
+    ),
+)
+def add(
+    template_name: str | None,
+    path: Path,
+    list_only: bool,
+    info: bool,
+    package: str | None,
+    dry_run: bool,
+    force: bool,
+    keep_missing: bool,
+) -> None:
+    """Add a curated rule set to architecture.py.
+
+    Appends TEMPLATE's rules to PATH/architecture.py, creating the file if it
+    does not exist. Rules already in the file are never changed: the template
+    goes in its own marked block.
+
+    \b
+    Examples:
+      archetype add --list                         See the templates
+      archetype add django-best-practices --info   Show what a template enforces
+      archetype add django-best-practices          Install it
+      archetype add celery --dry-run               Preview the rules only
+    """
+    if list_only:
+        _echo_template_list()
+        raise SystemExit(0)
+    if template_name is None:
+        names = ", ".join(template.name for template in templates.TEMPLATES)
+        raise click.UsageError(
+            f"Missing TEMPLATE. Available: {names}. Run archetype add --list for details."
+        )
+
+    try:
+        template = templates.get_template(template_name)
+    except templates.UnknownTemplateError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        click.echo("Run archetype add --list to see the available templates.", err=True)
+        raise SystemExit(1) from exc
+
+    if info:
+        _echo_template_info(template)
+        raise SystemExit(0)
+
+    project_path = path.resolve()
+    package_name = package or templates.detect_package(project_path)
+    if package_name is None:
+        click.echo(
+            f"Error: could not detect a Python package in {path}. Pass the package the "
+            f"rules should apply to: archetype add {template.name} {path} --package NAME",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    try:
+        templates.validate_package_name(package_name)
+        graph, analysis_root = templates.load_graph(project_path)
+    except (templates.TemplateError, ImportGraphBuildError) as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+    if not find_matching_nodes(package_name, list(graph.nodes)):
+        click.echo(
+            f"Error: no modules of package '{package_name}' found in {path}. "
+            "Pass the package that holds your code with --package NAME.",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    rendered = templates.render_template(
+        template, package_name, None if keep_missing else graph
+    )
+    if dry_run:
+        click.echo(rendered.block, nl=False)
+        raise SystemExit(0)
+
+    architecture_file = project_path / templates.ARCHITECTURE_FILE
+    display_file = (
+        "./architecture.py"
+        if str(path) in {".", ""}
+        else f"{str(path).rstrip('/')}/architecture.py"
+    )
+    try:
+        status = templates.install(architecture_file, rendered, force=force)
+    except templates.TemplateAlreadyInstalledError as exc:
+        click.echo(f"{template.name} is already installed in {display_file}; nothing changed.")
+        click.echo(f"Use archetype add {template.name} --force to replace its block.")
+        raise SystemExit(0) from exc
+    except templates.TemplateError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+
+    rule_count = len(template.rules())
+    where = {
+        "created": f"Created {display_file} with {template.name}",
+        "appended": f"Added {template.name} to {display_file}, after your existing rules",
+        "replaced": f"Replaced the {template.name} block in {display_file}",
+    }[status]
+    click.echo(f"{where}: {rule_count} rules for package {package_name}.")
+    if rendered.commented_out:
+        count = len(rendered.commented_out)
+        click.echo(
+            f"Commented out {count} pattern{'s' if count != 1 else ''} that match nothing "
+            "in this project yet; uncomment them when those modules exist:"
+        )
+        for pattern in rendered.commented_out:
+            click.echo(f"  {pattern}")
+
+    results = templates.check_rendered(
+        rendered, graph, analysis_root=analysis_root, project_root=project_path
+    )
+    _echo_template_results(results, path)
     raise SystemExit(0)
 
 
