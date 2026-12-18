@@ -81,6 +81,147 @@ def migrations_define_upgrade() -> None:
 
 If a pattern matches no modules, the rule is reported as a warning with suggestions instead of silently passing. See [diagnostics](usage.md#diagnostics).
 
+## What failures look like
+
+Each check below is shown failing on a tiny project, with the output `archetype check .` prints. Seeing the shape of a violation is the quickest way to tell a real problem from a rule pointed at the wrong modules.
+
+The snippets show only the rule body: `imports`, `module` and `rule` come from `archetype`, and `classes_in`, `functions_in` and `no_cycles` from `archetype.rules`.
+
+### `must_not_depend_on`
+
+`myapp/api/routes.py` imports `myapp.services.auth`, which imports `myapp.db.session`, so the API reaches the database without naming it:
+
+```python
+@rule("api-never-reaches-db")
+def api_never_reaches_db() -> None:
+    imports("myapp.api").must_not_depend_on("myapp.db")
+```
+
+```text
+General
+=======
+  ✗ api-never-reaches-db
+    - myapp/api/routes.py:1
+        myapp.api.routes → myapp.services.auth → myapp.db
+    - myapp/api/routes.py:1
+        myapp.api.routes → myapp.services.auth → myapp.db.session
+  0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
+```
+
+Both the package and the module it reaches are reported, and the file and line point at the import that starts the chain.
+
+### `must_only_import_from`
+
+`myapp/domain/order.py` imports `myapp.infra.repo`:
+
+```python
+@rule("domain-stays-pure")
+def domain_stays_pure() -> None:
+    imports("myapp.domain").must_only_import_from("myapp.domain")
+```
+
+```text
+General
+=======
+  ✗ domain-stays-pure
+    Allowed imports for 'myapp.domain': myapp.domain.
+    - myapp/domain/order.py:1
+        imports myapp.infra.repo
+  0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
+```
+
+The line above the violation repeats the allowed patterns, so a rule with several of them is easy to check against the import that was reported.
+
+### `only_imported_within`
+
+`myapp/api/routes.py` imports a module that belongs to `myapp.core`:
+
+```python
+@rule("core-internals-are-private")
+def core_internals_are_private() -> None:
+    module("myapp.core.internal").only_imported_within("myapp.core")
+```
+
+```text
+General
+=======
+  ✗ core-internals-are-private
+    - myapp/api/routes.py:1
+        imports myapp.core.internal
+  0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
+```
+
+The violation is reported at the import that breaks the rule, not at the protected module, because that is the line to change.
+
+### `classes_in`
+
+`myapp/services/payment.py` defines `PaymentHelper`:
+
+```python
+@rule("services-are-named-services")
+def services_are_named_services() -> None:
+    classes_in("myapp.services").all_match(r"[A-Z]\w*Service")
+```
+
+```text
+General
+=======
+  ✗ services-are-named-services
+    - myapp/services/payment.py
+        Class 'PaymentHelper' in '/path/to/myapp/services/payment.py' does not match required pattern '[A-Z]\w*Service'.
+  0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
+```
+
+Naming violations carry no line, because a class is found by parsing the file rather than by following an import. The message repeats the full path of the file, which the line above shortens to the path within the project.
+
+### `functions_in`
+
+`myapp/migrations/001_add_users.py` defines `apply()` but no `upgrade()`:
+
+```python
+@rule("migrations-define-upgrade")
+def migrations_define_upgrade() -> None:
+    functions_in("myapp.migrations.*").must_include("upgrade")
+```
+
+```text
+General
+=======
+  ✗ migrations-define-upgrade
+    - myapp/migrations/001_add_users.py
+        File '/path/to/myapp/migrations/001_add_users.py' is missing required top-level function 'upgrade'.
+  0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
+```
+
+A module that the pattern matches and that defines nothing at all is reported the same way.
+
+### `no_cycles`
+
+`myapp/a.py` and `myapp/b.py` import each other:
+
+```python
+@rule("no-cycles")
+def no_import_cycles() -> None:
+    no_cycles("myapp")
+```
+
+```text
+General
+=======
+  ✗ no-cycles
+    - myapp/a.py:1
+        myapp.a → myapp.b → myapp.a
+  0 passed, 1 failed
+Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
+```
+
+The chain starts and ends at the same module, and the file and line point at the first import in it. A heavily tangled graph reports one short chain per group of modules instead of every cycle; see [package init cycles](#package-init-cycles).
+
 ## Third-party and standard library packages
 
 Keep a framework out of the domain layer by naming the package as the target:
