@@ -12,6 +12,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archetype.analysis.allow import Allow, Allowances
 from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import (
     edge_import_sites,
@@ -360,12 +361,18 @@ class ImportQuery:
         if not self.matched_nodes:
             _record_unmatched_pattern(pattern, graph_nodes, role="Source")
 
-    def must_not_import(self, target_pattern: str) -> None:
+    def must_not_import(
+        self, target_pattern: str, *, allow: Iterable[Allow] | None = None
+    ) -> None:
         """Assert that matched source modules do not import modules matching target.
 
         ``target_pattern`` can also name a standard library or third-party
         package, for example ``must_not_import("sqlalchemy")``.
+
+        ``allow`` lists imports to permit anyway, each with a reason:
+        ``allow=[Allow("myapp.api.health", "myapp.db.ping", reason="...")]``.
         """
+        allowances = Allowances(allow, method="must_not_import")
         violations: list[Violation] = []
         graph_nodes = list(self.graph.nodes)
         target_nodes = set(find_matching_nodes(target_pattern, graph_nodes))
@@ -403,6 +410,8 @@ class ImportQuery:
                         )
                     )
 
+        violations = allowances.split(violations)
+        allowances.report_stale()
         if violations:
             exc = ArchitectureViolation(
                 f"Forbidden imports found: {len(violations)} import(s) from "
@@ -411,7 +420,9 @@ class ImportQuery:
             setattr(exc, "violations", violations)
             raise exc
 
-    def must_not_depend_on(self, target_pattern: str) -> None:
+    def must_not_depend_on(
+        self, target_pattern: str, *, allow: Iterable[Allow] | None = None
+    ) -> None:
         """Assert that matched source modules do not transitively depend on target.
 
         Example:
@@ -431,7 +442,12 @@ class ImportQuery:
         package: the chain then ends at a local module that imports it, as in
         ``myapp.domain.order → myapp.infra.db → sqlalchemy``. Imports inside
         third-party packages are not followed.
+
+        ``allow`` lists imports to permit anyway, each with a reason. An
+        allowed import is left out of the search, so no reported chain passes
+        through it; another chain to the same target is still reported.
         """
+        allowances = Allowances(allow, method="must_not_depend_on")
         violations: list[Violation] = []
         graph_nodes = list(self.graph.nodes)
         target_nodes = find_matching_nodes(target_pattern, graph_nodes)
@@ -441,7 +457,15 @@ class ImportQuery:
         if not target_nodes and not external_targets:
             _record_unmatched_target(target_pattern, self.graph, role="Target")
 
-        dependencies = _dependency_graph(self.graph)
+        dependencies = _dependency_graph(allowances.without_allowed(self.graph))
+        if allowances:
+            allowances.note_chain_imports(
+                self.graph,
+                _dependency_graph(self.graph),
+                sources=self.matched_nodes,
+                targets=target_nodes,
+                external_targets=external_targets,
+            )
         if external_targets:
             violations.extend(
                 self._external_dependency_violations(dependencies, external_targets)
@@ -470,6 +494,7 @@ class ImportQuery:
                     )
                 )
 
+        allowances.report_stale()
         if violations:
             exc = ArchitectureViolation(
                 f"Forbidden transitive dependencies found: {len(violations)} path(s) from "
@@ -482,7 +507,9 @@ class ImportQuery:
         self, dependencies: nx.DiGraph, external_targets: set[str]
     ) -> list[Violation]:
         """One violation per source and external target it reaches, by the shortest chain."""
-        external = external_imports(self.graph)
+        # Read from the dependency graph, not self.graph: it leaves out the
+        # external imports an Allow exception permits.
+        external = external_imports(dependencies)
         violations: list[Violation] = []
         for source in self.matched_nodes:
             check_deadline()
@@ -557,6 +584,7 @@ class ImportQuery:
         self,
         *allowed_patterns: str,
         allow_external: Iterable[str] | None = None,
+        allow: Iterable[Allow] | None = None,
     ) -> None:
         """Assert that matched source modules import only from allowed targets.
 
@@ -567,7 +595,11 @@ class ImportQuery:
         library, so ``allow_external=["stdlib", "pydantic"]`` allows the
         standard library and pydantic and nothing else, and
         ``allow_external=[]`` allows no external import at all.
+
+        ``allow`` lists single imports to permit anyway, each with a reason:
+        ``allow=[Allow("myapp.domain.clock", "myapp.infra.time", reason="...")]``.
         """
+        allowances = Allowances(allow, method="must_only_import_from")
         violations: list[Violation] = []
         allowed_nodes: set[str] = set()
         graph_nodes = list(self.graph.nodes)
@@ -607,6 +639,8 @@ class ImportQuery:
                             )
                         )
 
+        violations = allowances.split(violations)
+        allowances.report_stale()
         if violations:
             exc = ArchitectureViolation(
                 f"Disallowed imports found for '{self.pattern}': {len(violations)} import(s)."
@@ -652,7 +686,7 @@ class ImportQuery:
                     )
         return violations
 
-    def max_depth(self, max_segments: int) -> None:
+    def max_depth(self, max_segments: int, *, allow: Iterable[Allow] | None = None) -> None:
         """Assert that matched source modules import nothing nested deeper
         than max_segments dotted segments.
 
@@ -666,10 +700,13 @@ class ImportQuery:
         "myapp.billing" is depth 2 and "myapp.billing.internal.db" is
         depth 4. Use public_api(...) instead when the allowed depth
         should vary per package based on a declared __all__.
+
+        ``allow`` lists imports to permit anyway, each with a reason.
         """
         if max_segments < 1:
             raise ValueError("max_depth() requires max_segments >= 1.")
 
+        allowances = Allowances(allow, method="max_depth")
         violations: list[Violation] = []
         for source in self.matched_nodes:
             check_deadline()
@@ -694,6 +731,8 @@ class ImportQuery:
                         )
                     )
 
+        violations = allowances.split(violations)
+        allowances.report_stale()
         if violations:
             exc = ArchitectureViolation(
                 f"Import depth exceeded by {len(violations)} import(s) from '{self.pattern}'."

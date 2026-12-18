@@ -12,9 +12,16 @@ from functools import wraps
 from pathlib import Path
 from types import ModuleType
 
+from archetype.analysis.allow import clear_allowed_imports, get_allowed_imports
 from archetype.analysis.deadline import RuleTimeout, set_deadline
 from archetype.analysis.git_utils import get_files_modified_after, parse_date_string
-from archetype.analysis.models import ArchitectureViolation, RuleResult, Violation, fail
+from archetype.analysis.models import (
+    AllowedImport,
+    ArchitectureViolation,
+    RuleResult,
+    Violation,
+    fail,
+)
 from archetype.dsl import query as query_module
 from archetype.project import Project, get_current_project, using_project
 
@@ -157,8 +164,11 @@ class RuleRegistry:
                 policy=policy,
             )
         query_module.clear_pattern_diagnostics()
+        clear_allowed_imports()
 
         def with_pattern_diagnostics(result: RuleResult) -> RuleResult:
+            if not result.allowed_imports:
+                result.allowed_imports = collected_allowed_imports()
             diagnostics = collected_pattern_diagnostics()
             if not diagnostics:
                 return result
@@ -171,14 +181,20 @@ class RuleRegistry:
 
         timeout = getattr(func, "_timeout", None)
         captured_diagnostics: list[str] | None = None
+        captured_allowed: list[AllowedImport] | None = None
 
         def collected_pattern_diagnostics() -> list[str]:
             if captured_diagnostics is not None:
                 return captured_diagnostics
             return query_module.get_pattern_diagnostics()
 
+        def collected_allowed_imports() -> list[AllowedImport]:
+            if captured_allowed is not None:
+                return list(captured_allowed)
+            return get_allowed_imports()
+
         def run_func() -> None | RuleResult:
-            nonlocal captured_diagnostics
+            nonlocal captured_diagnostics, captured_allowed
             if timeout is None:
                 return _invoke(func)
 
@@ -188,8 +204,9 @@ class RuleRegistry:
             timeout_seconds = float(timeout)
 
             def run_rule() -> None:
-                nonlocal outcome, caught_error, captured_diagnostics
+                nonlocal outcome, caught_error, captured_diagnostics, captured_allowed
                 query_module.clear_pattern_diagnostics()
+                clear_allowed_imports()
                 # Graph traversals check this deadline and raise RuleTimeout,
                 # so the thread stops soon after the rule is reported as
                 # timed out instead of running on in the background.
@@ -200,6 +217,7 @@ class RuleRegistry:
                     caught_error = exc
                 finally:
                     captured_diagnostics = query_module.get_pattern_diagnostics()
+                    captured_allowed = get_allowed_imports()
 
             # A new thread starts with an empty context; copy ours so the rule
             # sees the same active project. The deadline set inside the copy
@@ -264,6 +282,7 @@ class RuleRegistry:
                     filtered_violations=filtered_violations,
                     violation_context=violation_context,
                     policy=policy,
+                    allowed_imports=collected_allowed_imports(),
                 ),
                 policy,
             )

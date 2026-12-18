@@ -41,6 +41,21 @@ class Violation:
     target: str | None = None
 
 
+@dataclass(frozen=True)
+class AllowedImport:
+    """An import a rule would report, but that an ``Allow`` exception permits.
+
+    Reports list these as suppressed, with the exception's reason, so an
+    allowed import stays visible instead of disappearing from the output.
+    """
+
+    module: str
+    target: str
+    file: Path
+    line: int
+    reason: str
+
+
 class ArchitectureViolation(AssertionError):
     """Raised by a rule to report one or more violations.
 
@@ -100,3 +115,5 @@ class RuleResult:
     filtered_violations: list[Violation] = field(default_factory=list)
     suppressed_violations: list[Violation] = field(default_factory=list)
     violation_context: list[str] = field(default_factory=list)
+    # Imports the rule would have reported, permitted by an ``Allow`` exception.
+    allowed_imports: list[AllowedImport] = field(default_factory=list)

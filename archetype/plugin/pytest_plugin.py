@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from archetype.analysis.allow import clear_allowed_imports
 from archetype.analysis.models import RuleResult
 from archetype.config import load_check_config, resolve_packages
 from archetype.dsl.query import clear_pattern_diagnostics, get_pattern_diagnostics
@@ -100,6 +101,9 @@ class ArchetypeItem(pytest.Item):
         # warning; this item calls the rule directly, so collect the same
         # diagnostics here instead of letting the rule pass silently.
         clear_pattern_diagnostics()
+        # Allowed imports are only shown in archetype check reports; clear
+        # them so they do not pile up across items in this thread.
+        clear_allowed_imports()
         try:
             if self.project is not None:
                 with using_project(self.project):

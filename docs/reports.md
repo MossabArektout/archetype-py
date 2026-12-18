@@ -29,7 +29,8 @@ Each rule includes:
 - `escalate_date`
 - `policy`
 - `violations`
-- `diagnostics`
+- `diagnostics`: warnings about the rule itself, such as a pattern that matched no modules or a stale `Allow` exception
+- `allowed`: imports the rule would report but an [`Allow` exception](rules.md#allowing-specific-imports) permits, each with `module`, `file`, `line`, `target` and `reason`
 
 Each violation includes:
 
@@ -76,7 +77,8 @@ Example:
           "owners": ["@acme/api-team"]
         }
       ],
-      "diagnostics": []
+      "diagnostics": [],
+      "allowed": []
     }
   ]
 }
@@ -95,6 +97,8 @@ archetype check . --format sarif > archetype.sarif
 ```
 
 Each Archetype rule is emitted as a SARIF rule descriptor using the rule name as the stable `ruleId`. Each violation is emitted as a SARIF result with a readable message, severity level, source module, imported target, and file/line location when available.
+
+An import allowed by an [`Allow` exception](rules.md#allowing-specific-imports) is also emitted, with a `suppressions` entry (`kind: inSource`, `status: accepted`) whose `justification` is the exception's reason. GitHub Code Scanning shows such results as dismissed rather than as open alerts.
 
 ## Import graph export
 

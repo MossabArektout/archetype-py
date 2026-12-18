@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import archetype.dsl.query as query_module
+from archetype.analysis.allow import Allow, Allowances
 from archetype.analysis.deadline import check_deadline
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
@@ -20,14 +23,21 @@ class LayerOrderRule:
             raise RuntimeError(query_module._not_loaded_project_message())
         return graph
 
-    def are_ordered(self, *, indirect: bool = False) -> None:
+    def are_ordered(
+        self, *, indirect: bool = False, allow: Iterable[Allow] | None = None
+    ) -> None:
         """Assert that lower layers do not import upper layers.
 
         By default only direct imports are checked. With ``indirect=True``,
         a lower layer also must not reach an upper layer through modules
         that belong to no layer, such as ``low -> utils -> high``. Each such
         chain is reported once, at its first import.
+
+        ``allow`` lists imports to permit anyway, each with a reason. With
+        ``indirect=True``, an allowed import is also left out of the chain
+        search.
         """
+        allowances = Allowances(allow, method="are_ordered")
         graph = self._require_graph()
 
         violations: list[Violation] = []
@@ -72,9 +82,11 @@ class LayerOrderRule:
                                 )
                             )
 
+        violations = allowances.split(violations)
         if indirect:
-            violations.extend(self._indirect_upward_chains(graph))
+            violations.extend(self._indirect_upward_chains(graph, allowances))
 
+        allowances.report_stale()
         if violations:
             exc = ArchitectureViolation(
                 f"Layer ordering violated by {len(violations)} upward import(s)."
@@ -82,7 +94,7 @@ class LayerOrderRule:
             setattr(exc, "violations", violations)
             raise exc
 
-    def _indirect_upward_chains(self, graph) -> list[Violation]:
+    def _indirect_upward_chains(self, graph, allowances: Allowances) -> list[Violation]:
         all_nodes = list(graph.nodes)
         node_layer_index: dict[str, int] = {}
         for index, pattern in enumerate(self.layer_patterns):
@@ -92,7 +104,14 @@ class LayerOrderRule:
         declared = set(node_layer_index)
         # One expanded copy for the whole rule: rebuilding it per source module
         # is quadratic, and the chain search only reads it.
-        dependencies = query_module._dependency_graph(graph)
+        dependencies = query_module._dependency_graph(allowances.without_allowed(graph))
+        if allowances:
+            allowances.note_chain_imports(
+                graph,
+                query_module._dependency_graph(graph),
+                sources=declared,
+                targets=declared,
+            )
         violations: list[Violation] = []
         for source in sorted(declared):
             check_deadline()
@@ -107,7 +126,7 @@ class LayerOrderRule:
                 violations.append(query_module._indirect_violation(dependencies, path))
         return violations
 
-    def are_adjacent(self) -> None:
+    def are_adjacent(self, *, allow: Iterable[Allow] | None = None) -> None:
         """Assert that cross-layer imports only reach the immediately next
         layer -- no upward imports, and no skipping over a layer.
 
@@ -117,7 +136,10 @@ class LayerOrderRule:
         it, which is what "layered architecture" usually means in review.
         It is a strict superset of `are_ordered()` -- call one or the
         other, not both, to avoid the same edge being reported twice.
+
+        ``allow`` lists imports to permit anyway, each with a reason.
         """
+        allowances = Allowances(allow, method="are_adjacent")
         graph = self._require_graph()
         all_nodes = list(graph.nodes)
 
@@ -175,6 +197,8 @@ class LayerOrderRule:
                     )
                 )
 
+        violations = allowances.split(violations)
+        allowances.report_stale()
         if violations:
             exc = ArchitectureViolation(
                 f"Layer adjacency violated by {len(violations)} import(s)."

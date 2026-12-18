@@ -1,6 +1,13 @@
 """Archetype public package exports."""
 
-from archetype.analysis.models import ArchitectureViolation, RuleResult, Violation, fail
+from archetype.analysis.allow import Allow
+from archetype.analysis.models import (
+    AllowedImport,
+    ArchitectureViolation,
+    RuleResult,
+    Violation,
+    fail,
+)
 from archetype.api import Report, run
 from archetype.dsl.query import current_project, imports, load_project
 from archetype.project import Project, using_project
@@ -19,6 +26,7 @@ __all__ = [
     "registry",
     "imports",
     "module",
+    "Allow",
     # Custom checks
     "current_project",
     "fail",
@@ -28,6 +36,7 @@ __all__ = [
     "run",
     "Report",
     "RuleResult",
+    "AllowedImport",
     "Project",
     "using_project",
     "load_project",
