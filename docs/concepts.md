@@ -150,7 +150,9 @@ For a cycle, dependency path or check without a single import target, `target` i
 - **Renaming a rule or a module** makes its entries stop matching.
 - **Fixing a violation** leaves its entry unused. Unused entries cause no errors; regenerate the baseline from time to time so it shrinks with the code.
 
-A rule passes when all its violations are suppressed. Rules that were skipped or that crashed are not affected by a baseline. To adopt archetype with a baseline step by step, see [Adopting archetype](adopting.md#2-freeze-what-exists-with-a-baseline).
+A rule passes when all its violations are suppressed. Rules that were skipped or that crashed are not affected by a baseline.
+
+A baseline is for debt you mean to remove. For an import that is fine and should stay, add an [`Allow` exception](rules.md#allowing-specific-imports) to the rule instead: it sits next to the rule, needs a reason, and warns when it is no longer needed. To adopt archetype with a baseline step by step, see [Adopting archetype](adopting.md#2-freeze-what-exists-with-a-baseline).
 
 ## Caching
 

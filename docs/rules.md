@@ -306,6 +306,46 @@ These chains also follow package initializers. Importing a submodule runs the `_
 
 `must_not_import()` still reports only the imports written in the code, and the graph itself is unchanged. A module does not inherit the initializer of its own package: what `myapp/db/__init__.py` imports is not a dependency of `myapp.db.session`.
 
+## Allowing specific imports
+
+Sometimes one import breaks a rule for a good reason. A health-check endpoint has to ping the database, even though the API layer must not import it. Instead of dropping the rule, list that import in `allow=`, with the reason:
+
+```python
+from archetype import Allow, imports, rule
+
+
+@rule("api-must-not-import-db")
+def api_must_not_import_db() -> None:
+    imports("myapp.api").must_not_import(
+        "myapp.db",
+        allow=[
+            Allow("myapp.api.health", "myapp.db.ping", reason="liveness probe needs the database"),
+        ],
+    )
+```
+
+`myapp.api.health` may now import `myapp.db.ping`. Every other import from `myapp.api` into `myapp.db` still fails.
+
+- **Patterns.** `source` and `target` are module patterns like everywhere else: `Allow("myapp.api.**", "myapp.db", reason=...)` lets any module under `myapp.api` import `myapp.db` or its submodules. `target` can also name a third-party or standard library module.
+- **A reason is required.** `Allow(source, target)` without `reason=` raises an error, so every exception explains itself in code review.
+- **Allowed imports stay visible.** Reports list them under the rule, with the reason. JSON reports have them in each rule's `allowed` list, and SARIF marks them as suppressed results, see [report formats](reports.md).
+- **Stale exceptions are reported.** When an `Allow` no longer matches any import the rule would report, because the code changed, the rule warns:
+
+  ```text
+  ⚠ api-must-not-import-db
+      Stale exception: Allow('myapp.api.health', 'myapp.db.ping') matches no import this rule reports. Remove it.
+  ```
+
+  With `--strict` (or `strict = true`), that warning fails the run, so dead exceptions cannot pile up.
+
+`allow=` works on every check that reports imports: `must_not_import()`, `must_not_depend_on()`, `must_only_import_from()`, `max_depth()`, `module(...).only_imported_within()`, `layers(...).are_ordered()`, `layers(...).are_adjacent()` and `independent()`.
+
+For checks that follow chains of imports (`must_not_depend_on()`, and `indirect=True`), an allowed import is left out of the search: no reported chain passes through it. Another chain to the same target is still reported. Allowing `myapp.db.ping` also covers running `myapp/db/__init__.py`, which importing it implies.
+
+Cycle checks do not take `allow=`; for the Flask-style package cycle, see [package init cycles](#package-init-cycles).
+
+**`Allow` or a baseline?** A [baseline](concepts.md#baselines) freezes debt you plan to fix, in a generated file. `Allow` records a decision that an import is fine, next to the rule it bends, with the reason.
+
 ## Package init cycles
 
 Some layouts make a package's `__init__.py` and one of its own submodules import each other on purpose. Flask blueprints are the common case:

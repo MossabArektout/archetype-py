@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import archetype.dsl.query as query_module
+from archetype.analysis.allow import Allow, Allowances
 from archetype.analysis.deadline import check_deadline
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
@@ -31,8 +34,14 @@ class ModuleBoundaryRule:
         self.graph = graph
         self.protected_pattern = protected_pattern
 
-    def only_imported_within(self, parent_pattern: str) -> None:
-        """Assert protected modules are imported only from inside parent_pattern."""
+    def only_imported_within(
+        self, parent_pattern: str, *, allow: Iterable[Allow] | None = None
+    ) -> None:
+        """Assert protected modules are imported only from inside parent_pattern.
+
+        ``allow`` lists outside imports to permit anyway, each with a reason.
+        """
+        allowances = Allowances(allow, method="only_imported_within")
         violations: list[Violation] = []
         all_nodes = list(self.graph.nodes)
         parent_nodes = set(find_matching_nodes(parent_pattern, all_nodes))
@@ -80,6 +89,8 @@ class ModuleBoundaryRule:
                         )
                     )
 
+        violations = allowances.split(violations)
+        allowances.report_stale()
         if violations:
             exc = ArchitectureViolation(
                 f"Module boundary violated by {len(violations)} import(s) into '{self.protected_pattern}'."

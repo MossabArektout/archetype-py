@@ -11,7 +11,7 @@ from urllib.parse import quote
 from rich.console import Console
 
 from archetype.analysis.codeowners import Codeowners
-from archetype.analysis.models import RuleResult, Violation
+from archetype.analysis.models import AllowedImport, RuleResult, Violation
 from archetype.baseline import ViolationCounts
 
 JSON_SCHEMA_VERSION = 2
@@ -214,6 +214,23 @@ def _violation_lines(
     return lines
 
 
+def _allowed_location(allowed: AllowedImport) -> str | None:
+    return _violation_location(
+        Violation(module=allowed.module, file=allowed.file, line=allowed.line, message="")
+    )
+
+
+def _allowed_lines(result: RuleResult) -> list[str]:
+    """Lines listing the imports an ``Allow`` exception permitted, with reasons."""
+    lines: list[str] = []
+    for allowed in result.allowed_imports:
+        location = _allowed_location(allowed)
+        subject = f"{allowed.module} -> {allowed.target}"
+        lines.append(f"    allowed: {location} {subject}" if location else f"    allowed: {subject}")
+        lines.append(f"        reason: {allowed.reason}")
+    return lines
+
+
 def _should_render_result(result: RuleResult, quiet: bool) -> bool:
     if not quiet:
         return True
@@ -284,6 +301,8 @@ def format_results(
                 lines.extend(_violation_lines(result, codeowners))
                 if result.error is not None:
                     lines.append(f"    - Rule error: {result.error}")
+            if not quiet:
+                lines.extend(_allowed_lines(result))
 
         timeout_segment = ""
         group_timed_out = _group_timed_out(visible_group_results)
@@ -383,6 +402,18 @@ def format_results_json(
                     for violation in result.violations
                 ],
                 "diagnostics": list(result.violation_context),
+                "allowed": [
+                    {
+                        "module": allowed.module,
+                        "file": None
+                        if str(allowed.file) in {"", "<unknown>"}
+                        else Path(allowed.file).as_posix(),
+                        "line": allowed.line,
+                        "target": allowed.target,
+                        "reason": allowed.reason,
+                    }
+                    for allowed in result.allowed_imports
+                ],
             }
             for result in results
         ],
@@ -492,6 +523,43 @@ def _sarif_result_properties(
     return properties
 
 
+def _sarif_allowed_result(
+    result: RuleResult,
+    allowed: AllowedImport,
+    *,
+    rule_index: int,
+    project_root: Path,
+) -> dict[str, object]:
+    """A SARIF result for an allowed import, marked as an accepted suppression.
+
+    Code scanning tools show suppressed results as dismissed rather than as
+    open alerts, and keep the reason as the justification.
+    """
+    sarif_result: dict[str, object] = {
+        "ruleId": result.name,
+        "ruleIndex": rule_index,
+        "level": _sarif_level(result),
+        "kind": "fail",
+        "message": {
+            "text": (
+                f"{result.name}: '{allowed.module}' imports '{allowed.target}' "
+                f"(allowed: {allowed.reason})"
+            )
+        },
+        "suppressions": [
+            {"kind": "inSource", "status": "accepted", "justification": allowed.reason}
+        ],
+        "properties": {"module": allowed.module, "target": allowed.target},
+    }
+    location = _sarif_location(
+        Violation(module=allowed.module, file=allowed.file, line=allowed.line, message=""),
+        project_root=project_root,
+    )
+    if location is not None:
+        sarif_result["locations"] = [location]
+    return sarif_result
+
+
 def format_results_sarif(
     results: list[RuleResult],
     *,
@@ -511,7 +579,18 @@ def format_results_sarif(
 
     sarif_results: list[dict[str, object]] = []
     for result in results:
-        if result.skipped or result.passed:
+        if result.skipped:
+            continue
+        sarif_results.extend(
+            _sarif_allowed_result(
+                result,
+                allowed,
+                rule_index=rule_index_by_id[result.name],
+                project_root=project_root,
+            )
+            for allowed in result.allowed_imports
+        )
+        if result.passed:
             continue
 
         for violation in result.violations:
@@ -608,6 +687,12 @@ def format_github_annotations(
     return annotations
 
 
+def _print_allowed(console: Console, result: RuleResult) -> None:
+    for line in _allowed_lines(result):
+        # markup=False: module names and reasons are printed as written.
+        console.print(line, style="dim", markup=False, highlight=False)
+
+
 def print_results(
     results: list[RuleResult],
     quiet: bool = False,
@@ -669,10 +754,14 @@ def print_results(
                             console.print(f"[yellow]        owner: {', '.join(owners)}[/yellow]")
                     if result.error is not None:
                         console.print(f"[yellow]    - Rule error: {result.error}[/yellow]")
+                if not quiet:
+                    _print_allowed(console, result)
                 continue
 
             if result.passed:
                 console.print(f"[green]  ✓ {_format_rule_name(result)}[/green]")
+                if not quiet:
+                    _print_allowed(console, result)
                 continue
 
             console.print(f"[red]  ✗ {_format_rule_name(result)}[/red]")
@@ -691,6 +780,8 @@ def print_results(
                     console.print(f"[red]        owner: {', '.join(owners)}[/red]")
             if result.error is not None:
                 console.print(f"[red]    - Rule error: {result.error}[/red]")
+            if not quiet:
+                _print_allowed(console, result)
 
         timeout_segment = ""
         group_timed_out = _group_timed_out(visible_group_results)

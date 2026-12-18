@@ -3,6 +3,19 @@
 ## Unreleased
 
 ### Added
+- Per-import exceptions (#128). Rules that report imports take
+  `allow=[Allow(source, target, reason="...")]` to permit specific imports,
+  documented next to the rule: `must_not_import()`, `must_not_depend_on()`,
+  `must_only_import_from()`, `max_depth()`, `only_imported_within()`,
+  `are_ordered()`, `are_adjacent()` and `independent()`.
+  - `reason` is required, and `source` and `target` accept wildcards.
+  - An exception that matches no import the rule reports is a warning
+    ("stale exception, remove it"), so `--strict` fails on it.
+  - Allowed imports are still listed: under the rule in text output, in a
+    new per-rule `allowed` list in JSON (schema version unchanged), and as
+    suppressed results with the reason as justification in SARIF.
+  - Chain checks leave allowed imports out of the search, so no reported
+    chain passes through one.
 - `archetype add` installs curated rule sets into `architecture.py` (#36):
   `django-best-practices`, `fastapi-best-practices`, `flask-best-practices`,
   `celery-best-practices`, `layered-architecture`, `hexagonal-architecture`

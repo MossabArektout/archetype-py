@@ -303,6 +303,7 @@ def test_format_results_json_contract_shape_is_stable() -> None:
                 "policy": "error",
                 "violations": [],
                 "diagnostics": [],
+                "allowed": [],
             },
             {
                 "name": "fail-rule",
@@ -322,6 +323,7 @@ def test_format_results_json_contract_shape_is_stable() -> None:
                     }
                 ],
                 "diagnostics": [],
+                "allowed": [],
             },
         ],
     }

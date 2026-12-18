@@ -127,6 +127,18 @@ def get_pattern_diagnostics() -> list[str]:
     return list(getattr(_pattern_state, "diagnostics", []))
 
 
+def record_diagnostic(message: str) -> None:
+    """Record a diagnostic for the rule being evaluated.
+
+    A rule that passes but records a diagnostic is reported as a warning,
+    the same as a pattern that matched no modules.
+    """
+    diagnostics = getattr(_pattern_state, "diagnostics", [])
+    if message not in diagnostics:
+        diagnostics.append(message)
+        setattr(_pattern_state, "diagnostics", diagnostics)
+
+
 def _record_unmatched_pattern(
     pattern: str,
     all_nodes: list[str],
@@ -137,10 +149,7 @@ def _record_unmatched_pattern(
     message = f"{role} pattern '{pattern}' matched 0 modules."
     if suggestions:
         message += f" Did you mean: {', '.join(suggestions)}?"
-    diagnostics = getattr(_pattern_state, "diagnostics", [])
-    if message not in diagnostics:
-        diagnostics.append(message)
-        setattr(_pattern_state, "diagnostics", diagnostics)
+    record_diagnostic(message)
 
 
 def suggest_patterns(pattern: str, all_nodes: list[str], *, limit: int = 3) -> list[str]:
