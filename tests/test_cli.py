@@ -239,6 +239,10 @@ def test_cli_reports_syntax_error_in_imported_helper(tmp_path: Path) -> None:
     package = tmp_path / "src" / "myapp"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.archetype]\npackages = ["myapp"]\n',
+        encoding="utf-8",
+    )
     (tmp_path / "architecture.py").write_text("import broken_helper\n", encoding="utf-8")
     (tmp_path / "broken_helper.py").write_text("\n\n\ndef broken(:\n", encoding="utf-8")
 
@@ -946,11 +950,12 @@ def test_cli_group_flag_passes_group_filter_to_registry_run_all(
     (project_path / "architecture.py").write_text(
         "\n".join(
             [
-                "from archetype import rule",
+                "from archetype import group, rule",
                 "",
-                "@rule('simple-rule')",
-                "def _simple_rule() -> None:",
-                "    return None",
+                "with group('Layer boundaries'):",
+                "    @rule('simple-rule')",
+                "    def _simple_rule() -> None:",
+                "        return None",
                 "",
             ]
         ),
@@ -964,6 +969,7 @@ def test_cli_group_flag_passes_group_filter_to_registry_run_all(
         group_filter: str | None = None,
         workers: int = 1,
         rule_policies=None,
+        rule_filter=(),
     ):
         _ = rule_policies
         captured["group_filter"] = group_filter
@@ -982,7 +988,7 @@ def test_cli_group_flag_passes_group_filter_to_registry_run_all(
     assert captured["workers"] == 1
 
 
-def test_cli_group_flag_with_unknown_group_returns_zero_rules(
+def test_cli_group_flag_with_unknown_group_exits_one(
     tmp_path: Path,
 ) -> None:
     project_path = _make_project_copy(tmp_path)
@@ -1004,9 +1010,12 @@ def test_cli_group_flag_with_unknown_group_returns_zero_rules(
 
     result = runner.invoke(cli, ["check", str(project_path), "--group", "No such group"])
 
-    assert result.exit_code == 0
-    assert "No rules matched group 'No such group'." in result.output
-    assert "Summary: 0 passed, 0 failed, 0 warned, 0 skipped, 0 total rules." in result.output
+    assert result.exit_code == 1
+    assert (
+        "Error: no rules in group 'No such group'. "
+        "Available groups: Layer boundaries." in result.output
+    )
+    assert "Summary:" not in result.output
 
 
 def test_cli_no_cache_flag_passes_no_cache_to_load_project(
@@ -1026,6 +1035,7 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -1034,7 +1044,7 @@ def test_cli_no_cache_flag_passes_no_cache_to_load_project(
     monkeypatch.setattr("archetype.check.load_project", fake_load_project)
     monkeypatch.setattr(
         "archetype.check.registry.run_all",
-        lambda *, group_filter=None, workers=1, rule_policies=None: [],
+        lambda *, group_filter=None, workers=1, rule_policies=None, rule_filter=(): [],
     )
     runner = CliRunner()
 
@@ -1062,6 +1072,7 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         _ = no_cache
@@ -1070,7 +1081,7 @@ def test_cli_exclude_flag_is_repeatable_and_passes_patterns_to_load_project(
     monkeypatch.setattr("archetype.check.load_project", fake_load_project)
     monkeypatch.setattr(
         "archetype.check.registry.run_all",
-        lambda *, group_filter=None, workers=1, rule_policies=None: [],
+        lambda *, group_filter=None, workers=1, rule_policies=None, rule_filter=(): [],
     )
     runner = CliRunner()
 
@@ -1126,12 +1137,18 @@ def test_cli_exclude_patterns_from_pyproject_are_applied(tmp_path: Path) -> None
         encoding="utf-8",
     )
     runner = CliRunner()
+    pyproject_path = project_path / "pyproject.toml"
+    pyproject_path.write_text(
+        '[tool.archetype]\npackages = ["simple_project", "vendor"]\n',
+        encoding="utf-8",
+    )
 
     without_config = runner.invoke(cli, ["check", str(project_path)])
-    (project_path / "pyproject.toml").write_text(
+    pyproject_path.write_text(
         "\n".join(
             [
                 "[tool.archetype]",
+                'packages = ["simple_project", "vendor"]',
                 'exclude = ["/vendor/"]',
             ]
         ),
@@ -1194,7 +1211,8 @@ def test_cli_defaults_from_archetype_toml_are_applied(
 ) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
-        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        "from archetype import group, rule\n\n\nwith group('core'):\n"
+        "    @rule('noop')\n    def _noop() -> None:\n        return None\n",
         encoding="utf-8",
     )
     (project_path / "archetype.toml").write_text(
@@ -1228,6 +1246,7 @@ def test_cli_defaults_from_archetype_toml_are_applied(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -1238,6 +1257,7 @@ def test_cli_defaults_from_archetype_toml_are_applied(
         group_filter: str | None = None,
         workers: int = 1,
         rule_policies=None,
+        rule_filter=(),
     ):
         captured["group_filter"] = group_filter
         captured["workers"] = workers
@@ -1287,7 +1307,8 @@ def test_cli_flags_override_archetype_toml_defaults(
 ) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
-        "from archetype import rule\n\n\n@rule('noop')\ndef _noop() -> None:\n    return None\n",
+        "from archetype import group, rule\n\n\nwith group('override-group'):\n"
+        "    @rule('noop')\n    def _noop() -> None:\n        return None\n",
         encoding="utf-8",
     )
     (project_path / "archetype.toml").write_text(
@@ -1317,6 +1338,7 @@ def test_cli_flags_override_archetype_toml_defaults(
         no_cache: bool = False,
         exclude_patterns=None,
         include_type_checking: bool = False,
+        packages: list[str] | None = None,
     ) -> None:
         _ = src_root
         captured["no_cache"] = no_cache
@@ -1327,6 +1349,7 @@ def test_cli_flags_override_archetype_toml_defaults(
         group_filter: str | None = None,
         workers: int = 1,
         rule_policies=None,
+        rule_filter=(),
     ):
         _ = rule_policies
         captured["group_filter"] = group_filter
@@ -2359,3 +2382,84 @@ def test_cli_changed_from_keeps_transitive_violation_when_middle_module_changed(
 
     assert result.exit_code == 1
     assert "✗ api-must-not-depend-on-db" in result.output
+def _write_two_rules(project_path: Path) -> None:
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import rule",
+                "",
+                "@rule('rule-a')",
+                "def _rule_a() -> None:",
+                "    return None",
+                "",
+                "@rule('rule-b')",
+                "def _rule_b() -> None:",
+                "    return None",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_cli_rule_flag_runs_only_named_rule(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_two_rules(project_path)
+
+    result = CliRunner().invoke(cli, ["check", str(project_path), "--rule", "rule-a"])
+
+    assert result.exit_code == 0
+    assert "1 total rules" in result.output
+    assert "rule-b" not in result.output
+
+
+def test_cli_rule_flag_can_be_repeated(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_two_rules(project_path)
+
+    result = CliRunner().invoke(
+        cli, ["check", str(project_path), "--rule", "rule-a", "--rule", "rule-b"]
+    )
+
+    assert result.exit_code == 0
+    assert "2 total rules" in result.output
+
+
+def test_cli_rule_flag_unknown_name_exits_one(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    _write_two_rules(project_path)
+
+    result = CliRunner().invoke(cli, ["check", str(project_path), "--rule", "nope"])
+
+    assert result.exit_code == 1
+    assert "unknown rule 'nope'" in result.output
+    assert "rule-a, rule-b" in result.output
+
+
+def test_cli_group_and_rule_with_no_overlap_exits_one(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "\n".join(
+            [
+                "from archetype import group, rule",
+                "",
+                "with group('A'):",
+                "    @rule('rule-a')",
+                "    def _rule_a() -> None:",
+                "        return None",
+                "",
+                "with group('B'):",
+                "    @rule('rule-b')",
+                "    def _rule_b() -> None:",
+                "        return None",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["check", str(project_path), "--group", "A", "--rule", "rule-b"])
+
+    assert result.exit_code == 1
+    assert "no rules match both group 'A' and rule 'rule-b'." in result.output

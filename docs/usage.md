@@ -25,6 +25,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype add <template> [path] --keep-missing` | Keep patterns that match no module yet instead of commenting them out. |
 | `archetype check [path]` | Load `architecture.py` and run all registered rules. |
 | `archetype check [path] --group <name>` | Run only rules in one group. |
+| `archetype check [path] --rule <name>` | Run only the named rule. Can be repeated. |
 | `archetype check [path] --format json` | Emit machine-readable JSON report output. |
 | `archetype check [path] --format sarif` | Emit SARIF 2.1.0 output for code scanning integrations. |
 | `archetype check [path] --quiet` (or `-q`) | Show only failures and warnings (`--no-quiet` overrides `quiet = true` in the config file). |
@@ -51,6 +52,9 @@ Common check flag examples:
 ```bash
 # Run only rules in one group
 archetype check . --group "Layer boundaries"
+
+# Run specific rules by name:
+archetype check . --rule "no import cycles" --rule "core layers are ordered"
 
 # Emit machine-readable JSON
 archetype check . --format json
@@ -155,7 +159,7 @@ Use `doctor` when a rule does not behave as expected:
 archetype doctor .
 ```
 
-It reports detected layout, package roots, Python module count, import edge count, config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
+It reports the resolved analysis scope (the packages whose modules are graphed), detected layout, package roots, Python module count, import edge count, config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
 
 Export the import graph for debugging or documentation:
 

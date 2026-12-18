@@ -38,7 +38,7 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import RuleResult, Violation
 from archetype.analysis.path_filters import normalize_exclude_patterns
-from archetype.config import load_check_config
+from archetype.config import load_check_config, resolve_packages
 from archetype.init import detect_project_structure
 from archetype.project import Project, using_project
 from archetype.rule import RuleRegistry, using_registry
@@ -624,7 +624,7 @@ def _build_rules(
             ]
 
         flow = []
-        for upper, lower in zip(chain, chain[1:]):
+        for upper, lower in zip(chain, chain[1:], strict=False):
             edge = component_edges[(upper, lower)]
             plural = "import" if edge.count == 1 else "imports"
             flow.append(f"  {upper} -> {lower} ({edge.count} {plural})")
@@ -964,7 +964,16 @@ def build_inferred_architecture(
     analysis_root = resolved_root / "src" if structure.get("layout") == "src" else resolved_root
     config = load_check_config(resolved_root)
     excludes = normalize_exclude_patterns(config.exclude_patterns)
-    graph = build_import_graph(analysis_root, exclude_patterns=excludes)
+    packages = resolve_packages(resolved_root, config.packages or [])
+    build_kwargs: dict[str, object] = (
+        {"project_root_override": resolved_root} if analysis_root != resolved_root else {}
+    )
+    graph = build_import_graph(
+        analysis_root,
+        exclude_patterns=excludes,
+        packages=packages,
+        **build_kwargs,  # type: ignore[arg-type]
+    )
     # Infer from production code only, but verify against the same graph
     # `archetype check` will see.
     production_graph = build_import_graph(
@@ -972,6 +981,8 @@ def build_inferred_architecture(
         exclude_patterns=normalize_exclude_patterns(
             [*excludes, *_IGNORED_DIRECTORIES, *_IGNORED_TEST_FILES]
         ),
+        packages=packages,
+        **build_kwargs,  # type: ignore[arg-type]
     )
     if not config.include_type_checking_imports:
         graph = without_type_checking_imports(graph)

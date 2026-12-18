@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import archetype.dsl.query as query_module
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
 
@@ -42,6 +43,7 @@ def independent(module_patterns: list[str], *, indirect: bool = False) -> None:
 
     violations: list[Violation] = []
     for source, target in graph.edges:
+        check_deadline()
         source_owner = node_owner.get(source)
         target_owner = node_owner.get(target)
         if source_owner is None or target_owner is None or source_owner == target_owner:
@@ -68,6 +70,7 @@ def independent(module_patterns: list[str], *, indirect: bool = False) -> None:
         # is quadratic, and the chain search only reads it.
         dependencies = query_module._dependency_graph(graph)
         for source in sorted(declared):
+            check_deadline()
             owner = node_owner[source]
             for path in query_module._indirect_paths(
                 dependencies,

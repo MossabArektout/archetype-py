@@ -16,6 +16,24 @@ import click
 from click.core import ParameterSource
 from click.shell_completion import CompletionItem, get_completion_class
 
+from archetype import graph_export, templates
+from archetype.analysis.cache import (
+    compute_file_signatures,
+    get_cache_path,
+    is_cache_valid,
+    load_cached_graph,
+)
+from archetype.analysis.codeowners import load_codeowners
+from archetype.analysis.git_utils import get_files_changed_from
+from archetype.analysis.imports import (
+    ImportGraphBuildError,
+    build_import_graph,
+    discover_package_roots,
+    format_rules_syntax_error,
+)
+from archetype.analysis.models import RuleResult, Violation
+from archetype.analysis.path_filters import filter_excluded_paths, is_path_excluded
+from archetype.analysis.pattern import find_matching_nodes
 from archetype.baseline import (
     ViolationCounts,
     apply_baseline,
@@ -23,22 +41,11 @@ from archetype.baseline import (
     load_baseline,
     write_baseline,
 )
-from archetype.analysis.codeowners import load_codeowners
-from archetype.analysis.git_utils import get_files_changed_from
-from archetype.analysis.cache import (
-    compute_file_signatures,
-    get_cache_path,
-    is_cache_valid,
-    load_cached_graph,
+from archetype.config import (
+    load_check_config,
+    resolve_packages,
+    top_level_modules_out_of_scope,
 )
-from archetype.analysis.imports import (
-    ImportGraphBuildError,
-    build_import_graph,
-    discover_package_roots,
-    format_rules_syntax_error,
-)
-from archetype.analysis.path_filters import filter_excluded_paths
-from archetype.config import load_check_config
 from archetype.dsl.query import load_project
 from archetype.infer import Inference, build_inferred_architecture, summarize_names
 from archetype.init import (
@@ -47,9 +54,6 @@ from archetype.init import (
     generate_architecture_py,
     write_architecture_py,
 )
-from archetype.analysis.models import RuleResult, Violation
-from archetype import graph_export, templates
-from archetype.analysis.pattern import find_matching_nodes
 from archetype.reporter import (
     format_github_annotations,
     format_results_json,
@@ -241,6 +245,13 @@ def cli() -> None:
     help="Run only rules in the specified group name (exact match).",
 )
 @click.option(
+    "--rule",
+    "rule_filter",
+    multiple=True,
+    type=str,
+    help="Run only the named rule (exact match). Can be repeated.",
+)
+@click.option(
     "--quiet",
     "-q",
     "quiet",
@@ -346,6 +357,7 @@ def check(
     ctx: click.Context,
     path: Path,
     group_filter: str | None,
+    rule_filter: tuple[str, ...],
     quiet: bool | None,
     strict: bool | None,
     output_format: str,
@@ -406,6 +418,7 @@ def check(
         effective_excludes = list(exclude_patterns)
 
     use_cache = True if effective_cache is None else effective_cache
+    effective_packages = resolve_packages(project_path, config.packages or [])
     try:
         load_project(
             project_path,
@@ -413,20 +426,63 @@ def check(
             no_cache=not use_cache,
             exclude_patterns=effective_excludes,
             include_type_checking=bool(config.include_type_checking_imports),
+            packages=effective_packages,
         )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
 
+    # A restricted scope can silently drop top-level modules (e.g. an
+    # ``app.py`` next to a packaged ``models/``). Tooling modules such as
+    # ``setup.py``/``conftest.py``/the root ``architecture.py`` are excluded
+    # by ``top_level_modules_out_of_scope``; warn about the rest so dropped
+    # code is visible, as ``doctor`` does.
+    left_out = [
+        name
+        for name in top_level_modules_out_of_scope(project_path, effective_packages)
+        if not is_path_excluded(project_path / name, project_path, effective_excludes)
+    ]
+    if left_out:
+        click.echo(f"Warning: Left out of scope: {', '.join(left_out)}", err=True)
+
     _exec_architecture_file(project_path, architecture_file)
+
+    if rule_filter:
+        available = [getattr(func, "_rule_name", func.__name__) for func in registry.rules]
+        unknown = [name for name in rule_filter if name not in available]
+        if unknown:
+            click.echo(
+                f"Error: unknown rule {', '.join(repr(name) for name in unknown)}. "
+                f"Available rules: {', '.join(available) or '(none)'}.",
+                err=True,
+            )
+            raise SystemExit(1)
+    # Fail rather than pass vacuously when --group names no registered
+    # group: a typo in a CI command must not look like a pass.
+    if effective_group_filter is not None and effective_group_filter not in registry.groups:
+        available = ", ".join(registry.groups) if registry.groups else "none"
+        click.echo(
+            f"Error: no rules in group '{effective_group_filter}'. "
+            f"Available groups: {available}.",
+            err=True,
+        )
+        raise SystemExit(1)
 
     results = registry.run_all(
         group_filter=effective_group_filter,
         workers=effective_workers or 1,
         rule_policies=config.rule_policies,
+        rule_filter=rule_filter,
     )
-    # Fail rather than pass vacuously when architecture.py registered no
-    # rules. A group filter keeps its own no-match message below instead.
+    if rule_filter and effective_group_filter is not None and not results:
+        click.echo(
+            f"Error: no rules match both group '{effective_group_filter}' "
+            f"and rule {', '.join(repr(name) for name in rule_filter)}.",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    # Fail rather than pass vacuously when architecture.py registered no rules
     if effective_group_filter is None and not registry.rules and not results:
         click.echo("Warning: architecture.py defines no rules.", err=True)
         raise SystemExit(1)
@@ -486,8 +542,6 @@ def check(
                 for changed_path in changed_files
             ),
         }
-    if effective_group_filter is not None and not results and effective_output_format == "text":
-        click.echo(f"No rules matched group '{effective_group_filter}'.")
     failed = sum(
         1
         for result in results
@@ -628,20 +682,32 @@ def doctor(path: Path) -> None:
         raise SystemExit(1) from exc
 
     effective_excludes = config.exclude_patterns or []
+    effective_packages = resolve_packages(project_path, config.packages or [])
     structure = detect_project_structure(project_path)
     analysis_root = _analysis_root(project_path)
     package_roots = discover_package_roots(
-        analysis_root,
+        project_path,
         exclude_patterns=effective_excludes,
+        packages=effective_packages or None,
     )
     try:
-        graph = build_import_graph(analysis_root, exclude_patterns=effective_excludes)
+        graph = build_import_graph(
+            analysis_root,
+            exclude_patterns=effective_excludes,
+            packages=effective_packages,
+            **(
+                {"project_root_override": project_path}
+                if analysis_root != project_path
+                else {}
+            ),
+        )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
     current_signatures = compute_file_signatures(
         project_path,
         exclude_patterns=effective_excludes,
+        packages=effective_packages,
     )
     _cached_graph, cached_signatures = load_cached_graph(project_path)
     cache_path = get_cache_path(project_path)
@@ -660,6 +726,15 @@ def doctor(path: Path) -> None:
         + ("found" if (project_path / "architecture.py").is_file() else "missing")
     )
     click.echo(f"Config: {_config_source(project_path)}")
+    scope_label = ", ".join(effective_packages) if effective_packages else "not restricted"
+    click.echo(f"Scope: {scope_label}")
+    left_out = [
+        name
+        for name in top_level_modules_out_of_scope(project_path, effective_packages)
+        if not is_path_excluded(project_path / name, project_path, effective_excludes)
+    ]
+    if left_out:
+        click.echo(f"Left out of scope: {', '.join(left_out)}")
     click.echo(f"Layout: {structure.get('layout')}")
     click.echo(f"Package: {structure.get('top_level_package') or 'not detected'}")
     click.echo(f"Analysis root: {_relative_or_absolute(analysis_root, project_path)}")
@@ -773,10 +848,18 @@ def graph(
         raise SystemExit(1) from exc
 
     effective_excludes = list(exclude_patterns) or list(config.exclude_patterns or [])
+    effective_packages = resolve_packages(project_path, config.packages or [])
     try:
+        graph_root = _analysis_root(project_path)
         import_graph = build_import_graph(
-            _analysis_root(project_path),
+            graph_root,
             exclude_patterns=effective_excludes,
+            packages=effective_packages,
+            **(
+                {"project_root_override": project_path}
+                if graph_root != project_path
+                else {}
+            ),
         )
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)

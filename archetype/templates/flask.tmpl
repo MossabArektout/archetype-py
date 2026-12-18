@@ -57,8 +57,14 @@ with group("Flask"):
     def flask_blueprints_keep_their_routes_private() -> None:
         """A blueprint's route handlers never import another blueprint's handlers; share helpers through a common module."""
         handlers = sorted(
-            set(current_project().modules("myapp.*.routes"))
-            | set(current_project().modules("myapp.*.views"))
+            {
+                module
+                for pattern in (
+                    "myapp.*.routes",
+                    "myapp.*.views",
+                )
+                for module in current_project().modules(pattern)
+            }
         )
         if len(handlers) > 1:
             independent(handlers)

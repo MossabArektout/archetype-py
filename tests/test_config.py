@@ -11,6 +11,26 @@ from archetype.check import cli
 from archetype.config import load_check_config
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        "tool.archetype",
+        "tool.archetype.check",
+        "tool.archetype.defaults",
+        "tool.archetype.defaults.check",
+    ],
+)
+def test_packages_is_a_known_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        f'[{table}]\npackages = ["lib/myapp"]\n', encoding="utf-8"
+    )
+
+    assert load_check_config(tmp_path).packages == ["myapp"]
+    assert capsys.readouterr().err == ""
+
+
 def test_unknown_key_in_tool_archetype_warns_with_suggestion(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import pickle
 import tomllib
+from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
-from typing import Iterable
 
 import networkx as nx
 
@@ -57,12 +58,30 @@ def get_cache_path(project_root: Path) -> Path:
     return project_root.resolve() / ".archetype_cache"
 
 
+def _content_signature(file_path: Path) -> str:
+    """The file's digest and mtime, so a rewrite the timestamp cannot show still invalidates the cache.
+
+    A file rewritten inside one mtime tick, or restored by a tool that keeps the
+    mtime, looks unchanged to a timestamp alone and would leave a stale graph
+    accepted as valid; an import swapped for another of the same length is
+    exactly that. The mtime stays in the signature so that touching a file still
+    rebuilds, as it always has.
+    """
+    stat = file_path.stat()
+    try:
+        digest = hashlib.blake2b(file_path.read_bytes(), digest_size=16).hexdigest()
+    except OSError:
+        digest = f"unreadable:{stat.st_size}"
+    return f"{digest}:{stat.st_mtime_ns}"
+
+
 def compute_file_signatures(
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
 ) -> _Signatures:
-    """Compute file mtime and cache compatibility signatures."""
+    """Compute a digest per source file and the cache compatibility signatures."""
     signatures: _Signatures = {}
     root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
@@ -75,9 +94,11 @@ def compute_file_signatures(
             continue
         if is_path_excluded(file_path, root, normalized_excludes):
             continue
-        signatures[str(file_path.resolve())] = file_path.stat().st_mtime
+        signatures[str(file_path.resolve())] = _content_signature(file_path)
     for excluded in normalized_excludes:
         signatures[f"__archetype_exclude__:{excluded}"] = -1.0
+    for package in packages or ():
+        signatures[f"__archetype_package__:{package}"] = -1.0
     signatures[_GRAPH_FORMAT_KEY] = float(GRAPH_FORMAT_VERSION)
     signatures[_ANALYZER_VERSION_KEY] = _analyzer_version()
 

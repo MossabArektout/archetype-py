@@ -4,20 +4,19 @@ from __future__ import annotations
 
 import contextvars
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date
 from functools import wraps
 from pathlib import Path
 from types import ModuleType
-from typing import Callable, Iterable
 
+from archetype.analysis.deadline import RuleTimeout, set_deadline
 from archetype.analysis.git_utils import get_files_modified_after, parse_date_string
 from archetype.analysis.models import ArchitectureViolation, RuleResult, Violation, fail
 from archetype.dsl import query as query_module
 from archetype.project import Project, get_current_project, using_project
-
 
 RuleFn = Callable[[], None | RuleResult | list[Violation]]
 RuleEntry = tuple[RuleFn, str | None]
@@ -186,9 +185,15 @@ class RuleRegistry:
             outcome: None | RuleResult = None
             caught_error: BaseException | None = None
 
+            timeout_seconds = float(timeout)
+
             def run_rule() -> None:
                 nonlocal outcome, caught_error, captured_diagnostics
                 query_module.clear_pattern_diagnostics()
+                # Graph traversals check this deadline and raise RuleTimeout,
+                # so the thread stops soon after the rule is reported as
+                # timed out instead of running on in the background.
+                set_deadline(timeout_seconds)
                 try:
                     outcome = _invoke(func)
                 except BaseException as exc:  # noqa: BLE001
@@ -196,9 +201,9 @@ class RuleRegistry:
                 finally:
                     captured_diagnostics = query_module.get_pattern_diagnostics()
 
-            timeout_seconds = float(timeout)
             # A new thread starts with an empty context; copy ours so the rule
-            # sees the same active project.
+            # sees the same active project. The deadline set inside the copy
+            # never leaks back into this thread.
             thread = threading.Thread(
                 target=contextvars.copy_context().run,
                 args=(run_rule,),
@@ -206,7 +211,7 @@ class RuleRegistry:
             )
             thread.start()
             thread.join(timeout_seconds)
-            if thread.is_alive():
+            if thread.is_alive() or isinstance(caught_error, RuleTimeout):
                 return RuleResult(
                     name=rule_name,
                     passed=False,
@@ -282,6 +287,7 @@ class RuleRegistry:
         workers: int = 1,
         rule_policies: dict[str, str] | None = None,
         *,
+        rule_filter: Sequence[str] = (),
         project: Project | None = None,
     ) -> list[RuleResult]:
         """Execute all registered rules and collect results.
@@ -291,11 +297,12 @@ class RuleRegistry:
         """
         if project is not None:
             with using_project(project):
-                return self.run_all(group_filter, workers, rule_policies)
+                return self.run_all(group_filter, workers, rule_policies, rule_filter=rule_filter)
         entries = [
             (func, group_name)
             for func, group_name in self._entries
-            if group_filter is None or group_name == group_filter
+            if (group_filter is None or group_name == group_filter)
+            and (not rule_filter or getattr(func, "_rule_name", func.__name__) in rule_filter)
         ]
         policies = [
             (rule_policies or {}).get(getattr(func, "_rule_name", func.__name__), "error")
@@ -320,6 +327,11 @@ class RuleRegistry:
                 for (func, group_name), policy in zip(entries, policies, strict=True)
             ]
             return [future.result() for future in futures]
+
+    @property
+    def groups(self) -> list[str]:
+        """The group names rules are registered under, sorted, without repeats."""
+        return sorted({group_name for _func, group_name in self._entries if group_name})
 
     @property
     def rules(self) -> list[RuleFn]:

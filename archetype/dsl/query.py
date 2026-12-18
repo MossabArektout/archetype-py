@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-import threading
 import types
 from collections import deque
 from collections.abc import Callable, Iterable
@@ -13,6 +12,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import (
     edge_import_sites,
     external_import_sites,
@@ -20,9 +20,12 @@ from archetype.analysis.imports import (
 )
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import (
+    _pattern_state as _pattern_state,
+    _record_unmatched_pattern as _record_unmatched_pattern,
+    clear_pattern_diagnostics as clear_pattern_diagnostics,
     find_matching_nodes,
+    get_pattern_diagnostics as get_pattern_diagnostics,
     matches_pattern,
-    suggest_patterns,
     validate_pattern,
 )
 from archetype.project import (
@@ -31,7 +34,12 @@ from archetype.project import (
     set_default_project,
 )
 
-_pattern_state = threading.local()
+# ``clear_pattern_diagnostics``, ``get_pattern_diagnostics``,
+# ``_record_unmatched_pattern`` and ``_pattern_state`` are re-exported here
+# for backwards compatibility; they now live in
+# ``archetype.analysis.pattern`` so ``archetype.project`` can record
+# unmatched ``Project.modules()`` patterns without importing this module
+# (which would be an import cycle: ``dsl.query -> project -> dsl.query``).
 
 
 def _not_loaded_project_message() -> str:
@@ -60,16 +68,6 @@ def current_project() -> Project:
     if project is None or project.graph is None:
         raise RuntimeError(_not_loaded_project_message())
     return project
-
-
-def clear_pattern_diagnostics() -> None:
-    """Clear pattern diagnostics recorded while evaluating one rule."""
-    setattr(_pattern_state, "diagnostics", [])
-
-
-def get_pattern_diagnostics() -> list[str]:
-    """Return pattern diagnostics recorded while evaluating one rule."""
-    return list(getattr(_pattern_state, "diagnostics", []))
 
 
 STDLIB = "stdlib"
@@ -144,28 +142,13 @@ def _external_violation_locations(
     return locations or [(Path("<unknown>"), 0)]
 
 
-def _record_unmatched_pattern(
-    pattern: str,
-    all_nodes: list[str],
-    *,
-    role: str,
-) -> None:
-    suggestions = suggest_patterns(pattern, all_nodes)
-    message = f"{role} pattern '{pattern}' matched 0 modules."
-    if suggestions:
-        message += f" Did you mean: {', '.join(suggestions)}?"
-    diagnostics = getattr(_pattern_state, "diagnostics", [])
-    if message not in diagnostics:
-        diagnostics.append(message)
-        setattr(_pattern_state, "diagnostics", diagnostics)
-
-
 def load_project(
     project_root: Path,
     src_root: Path | None = None,
     no_cache: bool = False,
     exclude_patterns: tuple[str, ...] | list[str] | None = None,
     include_type_checking: bool = False,
+    packages: list[str] | None = None,
 ) -> Project:
     """Load a project and make it the process-wide default for rules.
 
@@ -179,6 +162,7 @@ def load_project(
         use_cache=not no_cache,
         exclude=exclude_patterns,
         include_type_checking=include_type_checking,
+        packages=packages,
     )
     set_default_project(project)
     return project
@@ -244,6 +228,7 @@ def _dependency_graph(graph: nx.DiGraph) -> nx.DiGraph:
     """
     expanded = graph.copy()
     for source, target, data in graph.edges(data=True):
+        check_deadline()
         parts = target.split(".")
         for index in range(1, len(parts)):
             ancestor = ".".join(parts[:index])
@@ -279,6 +264,7 @@ def _indirect_paths(
     queue: deque[str] = deque([source])
     paths: list[list[str]] = []
     while queue:
+        check_deadline()
         node = queue.popleft()
         for successor in graph.successors(node):
             if successor in parents:
@@ -330,7 +316,7 @@ def _indirect_violation(graph: nx.DiGraph, path: list[str]) -> Violation:
 def _path_edge_files(graph: nx.DiGraph, nodes: list[str]) -> tuple[Path, ...]:
     """Return the file of every consecutive import edge along ``nodes``."""
     files: list[Path] = []
-    for source, target in zip(nodes, nodes[1:]):
+    for source, target in zip(nodes, nodes[1:], strict=False):
         file_path, _ = _edge_violation_location(graph, source, target)
         if file_path not in files:
             files.append(file_path)
@@ -391,6 +377,7 @@ class ImportQuery:
 
         external = external_imports(self.graph)
         for source in self.matched_nodes:
+            check_deadline()
             found = [
                 (target, _edge_violation_locations)
                 for target in self.graph.successors(source)
@@ -460,8 +447,10 @@ class ImportQuery:
                 self._external_dependency_violations(dependencies, external_targets)
             )
         for source in self.matched_nodes:
+            check_deadline()
             reachable = nx.descendants(dependencies, source)
             for target in target_nodes:
+                check_deadline()
                 if target not in reachable:
                     continue
                 path = nx.shortest_path(dependencies, source=source, target=target)
@@ -496,6 +485,7 @@ class ImportQuery:
         external = external_imports(self.graph)
         violations: list[Violation] = []
         for source in self.matched_nodes:
+            check_deadline()
             # Paths in breadth-first order, so the first importer found for a
             # target is the one with the shortest chain.
             paths = nx.single_source_shortest_path(dependencies, source)
@@ -601,6 +591,7 @@ class ImportQuery:
             violations.extend(self._disallowed_external_imports(external_allowlist))
 
         for source in self.matched_nodes:
+            check_deadline()
             for target in self.graph.successors(source):
                 if target not in allowed_nodes:
                     for violation_file, violation_line in _edge_violation_locations(
@@ -638,6 +629,7 @@ class ImportQuery:
         external = external_imports(self.graph)
         violations: list[Violation] = []
         for source in self.matched_nodes:
+            check_deadline()
             for target in sorted(external.get(source, {})):
                 if allow_stdlib and _is_stdlib(target):
                     continue
@@ -680,6 +672,7 @@ class ImportQuery:
 
         violations: list[Violation] = []
         for source in self.matched_nodes:
+            check_deadline()
             for target in self.graph.successors(source):
                 depth = target.count(".") + 1
                 if depth <= max_segments:
@@ -721,6 +714,7 @@ class ImportQuery:
 
         violations: list[Violation] = []
         for node in self.matched_nodes:
+            check_deadline()
             importers = list(self.graph.predecessors(node))
             count = len(importers)
             if count <= max_count:
@@ -758,6 +752,7 @@ class ImportQuery:
 
         violations: list[Violation] = []
         for node in self.matched_nodes:
+            check_deadline()
             dependencies = list(self.graph.successors(node))
             count = len(dependencies)
             if count <= max_count:

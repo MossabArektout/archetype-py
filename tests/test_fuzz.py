@@ -14,8 +14,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from hypothesis import given, settings
-from hypothesis import strategies as st
+from hypothesis import given, settings, strategies as st
 
 from archetype.analysis.codeowners import _matches, parse_codeowners_text
 from archetype.analysis.git_utils import parse_date_string

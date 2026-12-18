@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import difflib
 import sys
 import tomllib
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,7 @@ class CheckConfig:
     cache: bool | None = None
     rule_policies: dict[str, str] | None = None
     include_type_checking_imports: bool | None = None
+    packages: list[str] | None = None
     strict: bool | None = None
 
 
@@ -32,6 +33,7 @@ _CHECK_KEYS = frozenset(
         "format",
         "group",
         "include_type_checking_imports",
+        "packages",
         "quiet",
         "strict",
         "workers",
@@ -107,6 +109,20 @@ def _ensure_str_list(raw: object, *, field: str, source: str) -> list[str]:
             f"Invalid {source} '{field}': expected a string or array of strings."
         )
     return list(raw)
+
+
+def _normalize_packages(raw: object, *, field: str, source: str) -> list[str]:
+    packages: list[str] = []
+    for name in _ensure_str_list(raw, field=field, source=source):
+        candidate = name.strip().replace("\\", "/").strip("/")
+        for prefix in ("src/", "lib/"):
+            if candidate.startswith(prefix):
+                candidate = candidate[len(prefix) :]
+                break
+        candidate = candidate.rstrip("/").rstrip("*").replace("/", ".").strip(".")
+        if candidate and candidate not in packages:
+            packages.append(candidate)
+    return packages
 
 
 def _ensure_workers(raw: object, *, source: str) -> int:
@@ -208,6 +224,7 @@ def _parse_check_config(
     workers: int | None = None
     cache: bool | None = None
     include_type_checking_imports: bool | None = None
+    packages: list[str] | None = None
     strict: bool | None = None
     rule_policies = _parse_rule_policies(payload.get("rules"), source=scope)
 
@@ -247,6 +264,8 @@ def _parse_check_config(
             source=scope,
         )
 
+    if "packages" in check_cfg:
+        packages = _normalize_packages(check_cfg["packages"], field="packages", source=scope)
     if "strict" in check_cfg:
         strict = _ensure_bool(check_cfg["strict"], field="strict", source=scope)
 
@@ -259,6 +278,7 @@ def _parse_check_config(
         cache=cache,
         rule_policies=rule_policies,
         include_type_checking_imports=include_type_checking_imports,
+        packages=packages,
         strict=strict,
     )
 
@@ -289,3 +309,258 @@ def load_check_config(project_root: Path) -> CheckConfig:
 def load_exclude_patterns(project_root: Path) -> list[str]:
     """Backward-compatible helper for exclusion-only lookups."""
     return list(load_check_config(project_root).exclude_patterns or [])
+
+
+_SCOPE_EXCLUDED_DIRS = {
+    "tests",
+    "test",
+    "docs",
+    "doc",
+    "scripts",
+    "build",
+    "examples",
+    "example",
+    "benchmarks",
+}
+
+# Tooling modules left out of the fallback scope wherever they sit at a
+# scope root. ``architecture`` is deliberately not here: only the
+# project-root ``architecture.py`` (the rules file) is tooling, so a real
+# module such as ``myapp/architecture.py`` or ``src/architecture.py``
+# stays in scope. The root case is handled where the project root is known
+# (``_scope_names`` / ``top_level_modules_out_of_scope`` below, and the
+# project-root path check in ``build_import_graph``).
+_TOOLING_MODULE_NAMES = {
+    "conftest",
+    "noxfile",
+    "setup",
+}
+
+_SCOPE_IGNORED_DIRS = {
+    "__pycache__",
+    "venv",
+    "env",
+    "node_modules",
+    "site-packages",
+}
+
+
+def _last_path_part(names: list[str]) -> list[str]:
+    """Return the import name of each package path (``lib/myapp`` -> ``myapp``)."""
+    parts: list[str] = []
+    for name in names:
+        normalized = name.strip().replace("\\", "/").rstrip("/")
+        if normalized:
+            parts.append(normalized.rsplit("/", 1)[-1])
+    return parts
+
+
+def _package_names_in_build_value(raw: object) -> list[str]:
+    if isinstance(raw, str):
+        return [raw]
+    if not isinstance(raw, list):
+        return []
+    names: list[str] = []
+    for item in raw:
+        if isinstance(item, str):
+            names.append(item)
+        elif isinstance(item, dict) and isinstance(item.get("include"), str):
+            names.append(item["include"])
+    return names
+
+
+def _detect_packages_from_pyproject(project_root: Path) -> tuple[list[str], bool]:
+    """Return declared package names and whether detection was uncertain."""
+    pyproject_path = project_root.resolve() / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return [], False
+    try:
+        payload = _read_toml(pyproject_path)
+    except ValueError:
+        return [], False
+
+    tool = payload.get("tool")
+    if not isinstance(tool, dict):
+        return [], False
+
+    found: list[str] = []
+    uncertain = False
+    hatch = tool.get("hatch")
+    if isinstance(hatch, dict):
+        build = hatch.get("build")
+        if isinstance(build, dict):
+            if "packages" in build:
+                found.extend(
+                    _last_path_part(_package_names_in_build_value(build["packages"]))
+                )
+            targets = build.get("targets")
+            if isinstance(targets, dict):
+                for target in targets.values():
+                    if isinstance(target, dict) and "packages" in target:
+                        found.extend(
+                            _last_path_part(
+                                _package_names_in_build_value(target["packages"])
+                            )
+                        )
+
+    setuptools = tool.get("setuptools")
+    if isinstance(setuptools, dict):
+        declared = setuptools.get("packages")
+        if isinstance(declared, dict):
+            find = declared.get("find")
+            if isinstance(find, dict):
+                if "include" in find:
+                    found.extend(_package_names_in_build_value(find["include"]))
+                elif "where" in find:
+                    # Without ``include`` every package under ``where`` may be
+                    # part of the project; leave the scope unrestricted.
+                    uncertain = True
+        elif declared is not None:
+            found.extend(_package_names_in_build_value(declared))
+
+    poetry = tool.get("poetry")
+    if isinstance(poetry, dict) and "packages" in poetry:
+        found.extend(_package_names_in_build_value(poetry["packages"]))
+
+    uv = tool.get("uv")
+    if isinstance(uv, dict):
+        build_backend = uv.get("build-backend")
+        if isinstance(build_backend, dict) and "module-name" in build_backend:
+            found.extend(_package_names_in_build_value(build_backend["module-name"]))
+
+    return (
+        _normalize_packages(found, field="packages", source="pyproject.toml"),
+        uncertain,
+    )
+
+
+def detect_packages_from_pyproject(project_root: Path) -> list[str]:
+    """Read package names declared by hatch, setuptools, poetry or uv."""
+    found, uncertain = _detect_packages_from_pyproject(project_root)
+    return [] if uncertain else found
+
+
+def _is_container_dir(path: Path) -> bool:
+    """Return whether ``path`` is a package-container dir like ``src/``/``lib/``.
+
+    A container holds packages but is not itself a package (no
+    ``__init__.py``), so its children are the top-level import names.
+    """
+    return path.is_dir() and not (path / "__init__.py").is_file()
+
+
+def _scope_roots(project_root: Path) -> list[Path]:
+    root = project_root.resolve()
+    roots = [root]
+    src = root / "src"
+    if src.is_dir():
+        roots.append(src)
+    lib = root / "lib"
+    if _is_container_dir(lib):
+        roots.append(lib)
+    return roots
+
+
+def _scope_names(root: Path, *, project_root: Path) -> list[str]:
+    """Return the top-level package and module names under one scope root."""
+    # Only the project-root ``architecture.py`` is the rules file; an
+    # ``architecture.py`` under ``src/``/``lib/`` (or inside a package) is a
+    # real top-level module and belongs in the fallback scope.
+    at_project_root = root == project_root.resolve()
+    names: list[str] = []
+    try:
+        children = sorted(root.iterdir())
+    except OSError:
+        return names
+    for child in children:
+        if (
+            child.name.startswith(".")
+            or child.name in _SCOPE_EXCLUDED_DIRS
+            or child.name in _SCOPE_IGNORED_DIRS
+        ):
+            continue
+        if child.is_dir():
+            if root == project_root and (
+                child.name == "src" or (child.name == "lib" and _is_container_dir(child))
+            ):
+                continue
+            names.append(child.name)
+        elif (
+            child.suffix == ".py"
+            and child.stem not in _TOOLING_MODULE_NAMES
+            and not (at_project_root and child.stem == "architecture")
+        ):
+            names.append(child.stem)
+    return names
+
+
+def resolve_packages(project_root: Path, configured: list[str] | None = None) -> list[str]:
+    """Resolve the packages that define the import-graph analysis scope.
+
+    An explicit ``packages`` setting wins. Otherwise the packages declared by
+    the build backend in ``pyproject.toml`` are used, followed by top-level
+    packages, namespace directories and modules. An empty result leaves the
+    scope unrestricted, so projects without a package still work.
+
+    ``configured=None`` (the default) loads the setting from the project
+    config; pass ``[]`` when the caller has already loaded that config (or
+    deliberately disabled it) so the scope is resolved only once per command
+    and the config file is not re-read.
+    """
+    if configured is None:
+        try:
+            configured = load_check_config(project_root).packages
+        except ValueError:
+            configured = None
+    if configured:
+        return _normalize_packages(configured, field="packages", source="configuration")
+    detected, uncertain = _detect_packages_from_pyproject(project_root)
+    if uncertain:
+        return []
+    if detected:
+        return detected
+    packages: list[str] = []
+    for root in _scope_roots(project_root):
+        for name in _scope_names(root, project_root=project_root):
+            if name not in packages:
+                packages.append(name)
+    return packages
+
+
+def top_level_modules_out_of_scope(project_root: Path, packages: list[str]) -> list[str]:
+    """Return top-level ``.py`` files (project-relative) left out of ``packages``.
+
+    Tooling modules (``setup.py``, ``conftest.py``, ``noxfile.py`` and the
+    root ``architecture.py``) are never reported: they are left out on
+    purpose. An unrestricted scope (empty ``packages``) leaves nothing out.
+    """
+    if not packages:
+        return []
+    root = project_root.resolve()
+    scope_names = {package.split(".", 1)[0] for package in packages if package}
+    candidates: list[Path] = [root]
+    src = root / "src"
+    if src.is_dir():
+        candidates.append(src)
+    lib = root / "lib"
+    if _is_container_dir(lib):
+        candidates.append(lib)
+    left_out: list[str] = []
+    for candidate in candidates:
+        # Only the project-root ``architecture.py`` is tooling; one under
+        # ``src/``/``lib/`` is a real module, so it is reported when the
+        # scope leaves it out instead of being silently exempted.
+        at_project_root = candidate == root
+        try:
+            children = sorted(candidate.glob("*.py"))
+        except OSError:
+            continue
+        for child in children:
+            if (
+                child.stem in _TOOLING_MODULE_NAMES
+                or (at_project_root and child.stem == "architecture")
+                or child.stem in scope_names
+            ):
+                continue
+            left_out.append(child.relative_to(root).as_posix())
+    return left_out

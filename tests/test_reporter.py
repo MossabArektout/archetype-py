@@ -12,13 +12,13 @@ from archetype.reporter import (
     JSON_SCHEMA_VERSION,
     SARIF_SCHEMA_URI,
     SARIF_VERSION,
+    _violation_detail,
     format_github_annotations,
-    format_violation,
     format_results,
     format_results_json,
     format_results_sarif,
+    format_violation,
     print_results,
-    _violation_detail,
 )
 
 

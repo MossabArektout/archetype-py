@@ -14,7 +14,6 @@ from archetype.dsl.query import load_project
 from archetype.init import detect_project_structure, generate_architecture_py
 from archetype.rule import registry
 
-
 EXPECTED_STRUCTURE_KEYS = {
     "top_level_package",
     "detected_layers",

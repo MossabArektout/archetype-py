@@ -7,6 +7,7 @@ from pathlib import Path
 
 import archetype.dsl.query as query_module
 from archetype.analysis.ast_utils import read_source
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import discover_package_roots
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes, validate_pattern
@@ -151,6 +152,7 @@ class PublicApiRule:
         violations: list[Violation] = []
 
         for source, target in self.graph.edges:
+            check_deadline()
             if source == package or source.startswith(prefix):
                 continue  # traffic within the package itself, including re-exports
             if not target.startswith(prefix):

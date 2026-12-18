@@ -17,6 +17,13 @@
     refused.
   - After installing, the new rules run once and the command reports which
     pass and which fail on today's code.
+- `archetype check --rule NAME` runs only the named rule. It can be repeated,
+  and an unknown name exits `1` and lists the available rules. (#187)
+- `[tool.archetype] packages = ["myapp"]` defines the packages that make up
+  the project. When it is not set, the packages declared by hatch, setuptools,
+  poetry or uv in `pyproject.toml` are used, then the top-level packages,
+  namespace directories and modules. `archetype doctor` prints the resolved
+  scope, including any top-level modules left out of it.
 - Rules can target standard library and third-party packages (#127):
   - `imports("myapp.domain").must_not_import("sqlalchemy")` reports
     `from sqlalchemy.orm import Session` in the domain.
@@ -54,6 +61,15 @@
   (`Did you mean 'workers'?`). Such keys used to be ignored silently. (#166)
 
 ### Fixed
+- `archetype check --group <name>` with a group no rule is registered
+  under now prints `Error: no rules in group '<name>'. Available groups:
+  ...` and exits `1`, instead of reporting zero rules and exiting `0`.
+  A typo in a CI command no longer looks like a pass. (#186)
+- A rule that runs past its `@rule(timeout=...)` no longer keeps running in the
+  background (#139). The built-in rules and the `imports()` DSL check the
+  deadline as they walk the graph and stop soon after it passes. Your own code
+  inside a rule, such as a `time.sleep` or a custom loop, still can't be
+  interrupted.
 - `archetype init --infer` no longer puts `settings` or `config` on top of
   the layer order. Packages named `settings`, `config`, `conf`,
   `configuration` or `constants` are treated as shared: every layer may
@@ -81,8 +97,19 @@
 - A file that fails to parse now says which Python read it, and to run
   archetype with a newer Python when the file uses newer syntax such as
   `def f[T]()`.
+- A rule pattern that matches no modules (for example `tests.**` when
+  `tests/` is out of scope) is now reported as a warning on every entry
+  point, including the pytest plugin and custom checks using
+  `project.modules(...)`, instead of passing silently. Hatch `lib/`
+  layouts (`packages = ["lib/myapp"]`) keep their package modules in the
+  graph.
 
 ### Changed
+- The root `architecture.py` is left out of the import graph; a module named
+  `architecture.py` inside a package is still analyzed. In flat layouts,
+  root scripts and `tests/` are no longer modules unless they are explicitly
+  listed in `packages`, which removes noisy "Did you mean" suggestions and
+  false cycles through test helpers.
 - The `[check]` table (`[tool.archetype.check]`) accepts every setting, not
   only `strict`, and wins over the same setting at the top level or in
   `[defaults]`. Before, a top-level `strict` won over `[check]`. Top-level

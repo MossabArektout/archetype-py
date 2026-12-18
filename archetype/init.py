@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-
 _EXCLUDED_TOP_LEVEL_DIRS = {"tests", "test", "docs", "doc", "scripts", "build"}
 _LAYER_GROUPS = [
     ("top", ["api", "views", "routes", "handlers", "endpoints"]),

@@ -132,6 +132,8 @@ Rules are plain Python functions registered with decorators.
 | `group("name")` | Assign enclosed rules to a group. | `with group("Layer boundaries"):` |
 | `use(module)` | Register the rules defined in another module or package. | `use(acme_archetype_rules)` |
 
+A rule that times out is reported as failed, and the run moves on. The built-in rules and the `imports()` DSL then stop at their next step through the graph. Python can't stop other code from outside, so a loop or a slow call you wrote yourself inside the rule keeps running in the background until it finishes.
+
 Decorator order tip: write `@rule(...)` as the top decorator, above wrappers such as `@warn`, `@skip`, `@since`, or `@escalate`.
 
 ```python

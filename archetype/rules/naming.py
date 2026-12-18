@@ -12,6 +12,7 @@ from archetype.analysis.ast_utils import (
     get_top_level_function_names,
     read_source,
 )
+from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import path_to_module
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
@@ -45,6 +46,14 @@ def _matched_python_files(module_pattern: str) -> list[Path]:
         module_name = path_to_module(file_path, root)
         if module_name and module_name in matched_modules:
             matched.append(file_path)
+    # A top-level module at the project root (``app.py`` beside a ``src/``
+    # layout) is in the graph but not under the analysis root; scan those
+    # files too so naming rules do not silently skip them.
+    project_root = query_module._project_root
+    if project_root is not None and Path(project_root).resolve() != Path(root).resolve():
+        for file_path in sorted(Path(project_root).glob("*.py")):
+            if file_path.stem in matched_modules and file_path not in matched:
+                matched.append(file_path)
     return matched
 
 
@@ -61,6 +70,7 @@ class ClassesInQuery:
         regex = re.compile(name_pattern)
 
         for file_path in self.files:
+            check_deadline()
             tree = ast.parse(read_source(file_path), filename=str(file_path))
             for class_name in get_class_names(tree):
                 if not regex.fullmatch(class_name):
@@ -70,8 +80,8 @@ class ClassesInQuery:
                             file=file_path,
                             line=0,
                             message=(
-                                f"Class '{class_name}' in '{file_path}' does not match "
-                                f"required pattern '{name_pattern}'."
+                                f"Class '{class_name}' does not match required pattern "
+                                f"'{name_pattern}'."
                             ),
                         )
                     )
@@ -96,6 +106,7 @@ class FunctionsInQuery:
         violations: list[Violation] = []
 
         for file_path in self.files:
+            check_deadline()
             tree = ast.parse(read_source(file_path), filename=str(file_path))
             top_level_functions = get_top_level_function_names(tree)
             if function_name not in top_level_functions:
@@ -105,8 +116,7 @@ class FunctionsInQuery:
                         file=file_path,
                         line=0,
                         message=(
-                            f"File '{file_path}' is missing required top-level function "
-                            f"'{function_name}'."
+                            f"Missing required top-level function '{function_name}'."
                         ),
                     )
                 )

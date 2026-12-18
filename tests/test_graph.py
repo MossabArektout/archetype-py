@@ -6,6 +6,7 @@ from unittest.mock import Mock, PropertyMock
 
 import pytest
 
+import archetype
 import archetype.analysis.cache as cache_module
 import archetype.dsl.query as query_module
 import archetype.project as project_module
@@ -80,10 +81,11 @@ def test_graph_excludes_paths_by_directory_pattern(tmp_path: Path) -> None:
     (app_pkg / "db.py").write_text("", encoding="utf-8")
     (app_pkg / "api.py").write_text("from vendor import helpers\n", encoding="utf-8")
 
-    included_graph = build_import_graph(tmp_path)
+    included_graph = build_import_graph(tmp_path, packages=["app", "vendor"])
     excluded_graph = build_import_graph(
         tmp_path,
         exclude_patterns=("/vendor/", "/migrations/"),
+        packages=["app", "vendor"],
     )
 
     assert "vendor.helpers" in included_graph.nodes
@@ -132,17 +134,27 @@ def test_build_import_graph_reports_rules_file_syntax_error_without_version_hint
     package = tmp_path / "app"
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "architecture.py").write_text(
+    rules_file = tmp_path / "architecture.py"
+    rules_file.write_text(
         "from archetype import rule\n\ndef r(:\n    pass\n",
         encoding="utf-8",
     )
 
+    # The root architecture.py is the rules file, not a project module, so
+    # graph building skips it rather than parsing it as application code.
+    graph = build_import_graph(tmp_path)
+    assert "architecture" not in graph.nodes
+
+    # When archetype check executes the broken rules file, its syntax error is
+    # formatted without the newer-Python version hint.
+    from archetype.analysis.imports import format_rules_syntax_error
+
     try:
-        build_import_graph(tmp_path)
-    except ImportGraphBuildError as exc:
-        message = str(exc)
+        compile(rules_file.read_text(encoding="utf-8"), str(rules_file), "exec")
+    except SyntaxError as exc:
+        message = format_rules_syntax_error(rules_file, exc)
     else:
-        raise AssertionError("Expected rules file syntax error to fail graph building.")
+        raise AssertionError("Expected rules file to have a syntax error.")
 
     assert message == "architecture.py has a syntax error on line 3, column 7: invalid syntax"
     assert "archetype reads code with the Python it runs on" not in message
@@ -307,6 +319,40 @@ def test_cache_rejects_different_analyzer_version(
     assert not cache_module.is_cache_valid(versioned_signatures, current)
 
 
+def test_cache_rejects_a_rewrite_the_mtime_cannot_show(tmp_path: Path) -> None:
+    source = tmp_path / "pkg" / "a.py"
+    source.parent.mkdir()
+    source.write_text("import pkg.b\n", encoding="utf-8")
+    before = cache_module.compute_file_signatures(tmp_path)
+
+    stat = source.stat()
+    source.write_text("import pkg.c\n", encoding="utf-8")
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    after = cache_module.compute_file_signatures(tmp_path)
+    assert not cache_module.is_cache_valid(before, after)
+
+
+def test_load_project_sees_a_rewrite_that_kept_the_mtime(tmp_path: Path) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "b.py").write_text("X = 1\n", encoding="utf-8")
+    (package / "c.py").write_text("Y = 2\n", encoding="utf-8")
+    source = package / "a.py"
+    source.write_text("import pkg.b\n", encoding="utf-8")
+
+    first = archetype.load_project(tmp_path)
+    assert ("pkg.a", "pkg.b") in first.graph.edges()
+
+    stat = source.stat()
+    source.write_text("import pkg.c\n", encoding="utf-8")
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    second = archetype.load_project(tmp_path)
+    assert ("pkg.a", "pkg.c") in second.graph.edges()
+
+
 def test_cache_accepts_matching_signatures(tmp_path: Path, versioned_signatures) -> None:
     assert cache_module.is_cache_valid(
         versioned_signatures, cache_module.compute_file_signatures(tmp_path)
@@ -385,10 +431,10 @@ def test_load_project_uses_cached_graph_when_files_unchanged(
     build_calls = 0
     original = project_module.build_import_graph
 
-    def counting_build(root: Path, *, exclude_patterns=None):
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
         nonlocal build_calls
         build_calls += 1
-        return original(root, exclude_patterns=exclude_patterns)
+        return original(root, exclude_patterns=exclude_patterns, packages=packages)
 
     monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
@@ -406,10 +452,10 @@ def test_load_project_rebuilds_when_file_timestamp_changes(
     build_calls = 0
     original = project_module.build_import_graph
 
-    def counting_build(root: Path, *, exclude_patterns=None):
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
         nonlocal build_calls
         build_calls += 1
-        return original(root, exclude_patterns=exclude_patterns)
+        return original(root, exclude_patterns=exclude_patterns, packages=packages)
 
     monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
@@ -429,10 +475,10 @@ def test_load_project_rebuilds_when_new_python_file_is_added(
     build_calls = 0
     original = project_module.build_import_graph
 
-    def counting_build(root: Path, *, exclude_patterns=None):
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
         nonlocal build_calls
         build_calls += 1
-        return original(root, exclude_patterns=exclude_patterns)
+        return original(root, exclude_patterns=exclude_patterns, packages=packages)
 
     monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
@@ -452,10 +498,10 @@ def test_load_project_ignores_corrupted_cache_and_rebuilds(
     build_calls = 0
     original = project_module.build_import_graph
 
-    def counting_build(root: Path, *, exclude_patterns=None):
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
         nonlocal build_calls
         build_calls += 1
-        return original(root, exclude_patterns=exclude_patterns)
+        return original(root, exclude_patterns=exclude_patterns, packages=packages)
 
     monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
@@ -469,10 +515,10 @@ def test_load_project_no_cache_always_rebuilds(tmp_path: Path, monkeypatch) -> N
     build_calls = 0
     original = project_module.build_import_graph
 
-    def counting_build(root: Path, *, exclude_patterns=None):
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
         nonlocal build_calls
         build_calls += 1
-        return original(root, exclude_patterns=exclude_patterns)
+        return original(root, exclude_patterns=exclude_patterns, packages=packages)
 
     monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
@@ -489,10 +535,10 @@ def test_load_project_rebuilds_when_exclusion_patterns_change(
     build_calls = 0
     original = project_module.build_import_graph
 
-    def counting_build(root: Path, *, exclude_patterns=None):
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
         nonlocal build_calls
         build_calls += 1
-        return original(root, exclude_patterns=exclude_patterns)
+        return original(root, exclude_patterns=exclude_patterns, packages=packages)
 
     monkeypatch.setattr(project_module, "build_import_graph", counting_build)
 
@@ -567,7 +613,9 @@ def test_graph_retains_base_package_edge_for_mixed_from_import(tmp_path: Path) -
     _write_mixed_import_project(tmp_path)
     (tmp_path / "consumer.py").write_text("from pkg import child, VALUE\n", encoding="utf-8")
 
-    graph = build_import_graph(tmp_path)
+    graph = build_import_graph(
+        tmp_path, packages=["pkg", "database", "consumer"]
+    )
 
     assert graph.has_edge("consumer", "pkg.child")
     assert graph.has_edge("consumer", "pkg")
@@ -578,7 +626,9 @@ def test_graph_keeps_submodule_only_from_import_scoped_to_submodule(tmp_path: Pa
     _write_mixed_import_project(tmp_path)
     (tmp_path / "consumer.py").write_text("from pkg import child\n", encoding="utf-8")
 
-    graph = build_import_graph(tmp_path)
+    graph = build_import_graph(
+        tmp_path, packages=["pkg", "database", "consumer"]
+    )
 
     assert graph.has_edge("consumer", "pkg.child")
     assert not graph.has_edge("consumer", "pkg")
@@ -588,7 +638,9 @@ def test_graph_retains_base_package_edge_for_name_only_from_import(tmp_path: Pat
     _write_mixed_import_project(tmp_path)
     (tmp_path / "consumer.py").write_text("from pkg import VALUE\n", encoding="utf-8")
 
-    graph = build_import_graph(tmp_path)
+    graph = build_import_graph(
+        tmp_path, packages=["pkg", "database", "consumer"]
+    )
 
     assert graph.has_edge("consumer", "pkg")
     assert not graph.has_edge("consumer", "pkg.child")
@@ -598,7 +650,9 @@ def test_graph_retains_base_package_edge_for_star_from_import(tmp_path: Path) ->
     _write_mixed_import_project(tmp_path)
     (tmp_path / "consumer.py").write_text("from pkg import *\n", encoding="utf-8")
 
-    graph = build_import_graph(tmp_path)
+    graph = build_import_graph(
+        tmp_path, packages=["pkg", "database", "consumer"]
+    )
 
     assert graph.has_edge("consumer", "pkg")
 
@@ -613,7 +667,9 @@ def test_graph_treats_init_as_an_ordinary_module(tmp_path: Path) -> None:
     (tmp_path / "direct.py").write_text("import pkg.init\n", encoding="utf-8")
     (tmp_path / "from_import.py").write_text("from pkg import init\n", encoding="utf-8")
 
-    graph = build_import_graph(tmp_path)
+    graph = build_import_graph(
+        tmp_path, packages=["pkg", "direct", "from_import"]
+    )
 
     assert graph.has_edge("direct", "pkg.init")
     assert graph.has_edge("from_import", "pkg.init")
@@ -646,7 +702,7 @@ def test_graph_keeps_submodule_only_imports_out_of_the_package(tmp_path: Path) -
     _write_mixed_import_project(tmp_path)
     (tmp_path / "consumer.py").write_text("import pkg.child\n", encoding="utf-8")
 
-    graph = build_import_graph(tmp_path)
+    graph = build_import_graph(tmp_path, packages=["pkg", "database", "consumer"])
 
     # The graph records the imports as written; the package edge belongs to the
     # dependency rules, which know that importing a submodule runs the parent

@@ -349,6 +349,7 @@ def test_rule_violated_only_by_tests_is_downgraded_with_its_location(tmp_path: P
             "myapp/auth/internal/tokens.py": "",
             "myapp/api/routes.py": "from myapp.auth import login\n",
             "tests/test_tokens.py": "from myapp.auth.internal import tokens\n",
+            "pyproject.toml": '[tool.archetype]\npackages = ["myapp", "tests"]\n',
         },
     )
 
@@ -486,8 +487,8 @@ def test_generated_source_is_valid_python_with_minimal_imports(tmp_path: Path) -
 
 
 def test_inference_does_not_leak_registry_or_loaded_project_state(tmp_path: Path) -> None:
-    from archetype.rule import registry
     import archetype.dsl.query as query_module
+    from archetype.rule import registry
 
     before_rules = list(registry._entries)
     before_graph = query_module._current_graph
