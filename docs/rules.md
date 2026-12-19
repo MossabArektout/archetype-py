@@ -42,7 +42,7 @@ Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. 
 | `layers([...]).are_ordered()` | A lower layer imports a higher one. With `indirect=True`, also through modules outside the layers. See [strict layering](#strict-layering-no-skipping) and [indirect imports](#indirect-imports). |
 | `layers([...]).are_adjacent()` | Any cross-layer import other than to the layer directly below. |
 | `independent([...])` | Two of the listed packages import each other. With `indirect=True`, also through modules outside the packages. See [independent packages](#independent-packages). |
-| `module(protected).only_imported_within(parent)` | `protected` is imported from outside `parent`. Imports inside the protected package itself are always allowed. |
+| `module(protected).only_imported_within(parent, ...)` | `protected` is imported from outside `parent`. Pass several parents to allow importers from each. Imports inside the protected package itself are always allowed. |
 | `public_api(package).enforce()` | An import reaches past the package's `__all__` into its internals. See [public API enforcement](#public-api-enforcement). |
 | `deprecated(pattern, sunset=..., reason=...)` | The module is imported from anywhere outside itself. See [deprecating a module](#deprecating-a-module). |
 | `classes_in(pattern).all_match(regex)` | A class in the matched modules has a name that doesn't fully match `regex`. |

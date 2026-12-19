@@ -16,7 +16,7 @@ import click
 from click.core import ParameterSource
 from click.shell_completion import CompletionItem, get_completion_class
 
-from archetype import graph_export, templates
+from archetype import graph_export, migrate, templates
 from archetype.analysis.cache import (
     compute_file_signatures,
     get_cache_path,
@@ -1407,6 +1407,109 @@ def add(
         rendered, graph, analysis_root=analysis_root, project_root=project_path
     )
     _echo_template_results(results, path)
+    raise SystemExit(0)
+
+
+@cli.group("migrate")
+def migrate_group() -> None:
+    """Translate another tool's architecture rules into architecture.py."""
+
+
+@migrate_group.command("import-linter")
+@click.argument(
+    "path",
+    required=False,
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+)
+@click.option(
+    "--config",
+    "config_file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help=(
+        "The import-linter configuration file to read. By default, the first of "
+        f"{', '.join(migrate.CONFIG_FILES)} in PATH that configures import-linter, "
+        "as import-linter itself picks."
+    ),
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Print the generated architecture.py instead of writing it.",
+)
+def migrate_import_linter(path: Path, config_file: Path | None, dry_run: bool) -> None:
+    """Write architecture.py from import-linter contracts.
+
+    Each contract becomes a rule named after it, or a group of rules when it
+    needs several checks; its ignored_imports become Allow exceptions. A
+    contract with no archetype equivalent is kept as a comment that says why.
+    The new rules then run once against your code.
+
+    \b
+    Examples:
+      archetype migrate import-linter                      Read the config in .
+      archetype migrate import-linter --dry-run            Preview the rules only
+      archetype migrate import-linter --config ci.ini      Read another file
+    """
+    try:
+        migration = migrate.migrate_import_linter(path, config_file)
+    except (migrate.MigrationError, ImportGraphBuildError) as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+
+    if dry_run:
+        click.echo(migration.content, nl=False)
+        raise SystemExit(0)
+
+    project_path = path.resolve()
+    display_file = (
+        "./architecture.py"
+        if str(path) in {".", ""}
+        else f"{str(path).rstrip('/')}/architecture.py"
+    )
+    existing_file = find_existing_architecture_py(project_path)
+    if existing_file is not None:
+        click.echo(f"architecture.py already exists at {display_file}")
+        if not click.confirm("Overwrite?", default=False):
+            click.echo("\nExisting file kept unchanged.")
+            click.echo(f"Tip: preview the rules with archetype migrate import-linter {path} --dry-run")
+            raise SystemExit(0)
+        existing_file.unlink()
+    write_architecture_py(project_path, migration.content)
+
+    contract_count = len(migration.config.contracts)
+    rule_count = len(migration.rule_names)
+    click.echo(
+        f"Read {contract_count} import-linter contract{'s' if contract_count != 1 else ''} "
+        f"from {migration.config.path.name}."
+    )
+    translated = migration.contract_count
+    click.echo(
+        f"Wrote {display_file}: {rule_count} rule{'s' if rule_count != 1 else ''} "
+        f"for {translated} contract{'s' if translated != 1 else ''}."
+    )
+    if migration.skipped:
+        click.echo(
+            f"\nNot translated ({len(migration.skipped)}), kept as comments in the file:"
+        )
+        for label, reason in migration.skipped:
+            click.echo(f"  {label}: {reason}")
+    if migration.notes:
+        click.echo("\nDifferences from import-linter, noted in the file:")
+        for rule_name, note in migration.notes:
+            click.echo(f"  {rule_name}: {note}")
+    if migration.missing_root_packages:
+        click.echo(
+            f"\nNote: root package {', '.join(migration.missing_root_packages)} has no "
+            f"module in {path}. Run archetype doctor {path} to see what archetype checks."
+        )
+    if migration.type_checking_differs:
+        click.echo(
+            "\nNote: import-linter also checked imports under `if TYPE_CHECKING:`. "
+            "archetype skips them; set include_type_checking_imports = true to check them."
+        )
+
+    _echo_template_results(migrate.check_migration(migration, project_path), path)
     raise SystemExit(0)
 
 

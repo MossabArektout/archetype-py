@@ -121,19 +121,19 @@ See [rule templates](https://github.com/MossabArektout/archetype-py/blob/main/do
 
 ## How It Compares
 
-| | archetype-py | [import-linter](https://github.com/seddonym/import-linter) | [Tach](https://github.com/tach-org/tach) |
+| | archetype-py | [import-linter](https://github.com/import-linter/import-linter) 2.18 | [Tach](https://github.com/tach-org/tach) 0.35 |
 |---|---|---|---|
 | Rules are written in | Python functions | INI / TOML contracts | TOML |
 | Forbidden imports, layers, independent packages | ✅ | ✅ | ✅ |
 | Custom checks | ✅ Plain functions next to the rules | Custom contract types | — |
-| Naming conventions, deprecated modules with a sunset date | ✅ | — | — |
+| Naming conventions, deprecated modules with a sunset date | ✅ | — | Deprecated dependencies, without a date |
 | Generate rules from your current code | ✅ `init --infer` | — | ✅ `tach sync` |
-| Gradual adoption: baselines, changed-files mode, `@since` / `@escalate` | ✅ | Per-contract ignore list | — |
+| Gradual adoption: baselines, changed-files mode, `@since` / `@escalate` | ✅ | Per-contract ignore list | Inline `tach-ignore` comments |
 | SARIF output and inline PR annotations | ✅ | — | — |
-| Checks third-party packages | ✅ Forbidden and allowed imports | ✅ | ✅ `check-external` |
-| Strongest at | Readable rules, gradual rollout, CI reporting | Mature contracts, track record since 2019 | Speed on very large codebases (Rust engine) |
+| Checks third-party packages | ✅ Forbidden and allowed imports | ✅ Also in layers and independence | ✅ Also against declared dependencies (`check-external`) |
+| Exhaustive layers, private modules, cycles between sibling packages | — | ✅ | ◐ Cycles between the modules declared in `tach.toml` |
 
-Already using one of them? See [Coming from import-linter](https://github.com/MossabArektout/archetype-py/blob/main/docs/migrating-from-import-linter.md) and [Coming from Tach](https://github.com/MossabArektout/archetype-py/blob/main/docs/migrating-from-tach.md) for rule-by-rule translations. The tools can run side by side while you switch over.
+Each comparison was checked by running the tools on the same projects; the full tables, with what each tool supports partly or not at all, are in [Coming from import-linter](https://github.com/MossabArektout/archetype-py/blob/main/docs/migrating-from-import-linter.md) and [Coming from Tach](https://github.com/MossabArektout/archetype-py/blob/main/docs/migrating-from-tach.md). `archetype migrate import-linter` turns import-linter contracts into `architecture.py`, and the tools can run side by side while you switch over.
 
 ## A Fuller Example
 
