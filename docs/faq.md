@@ -40,9 +40,11 @@ Both check import contracts statically. The main differences:
 
 - **Rules are Python.** Archetype rules are functions in `architecture.py`, so you can write [custom checks](custom-checks.md) against the import graph, and share rule sets as [installable packages](rules.md#shared-inheritable-rule-packs).
 - **Adoption tools.** Archetype can [infer rules](rules.md#inferring-rules-from-your-code) from existing code, and has baselines, changed-files mode, `@since`, `@escalate` and trend reporting for [rolling rules out gradually](adopting.md).
-- **Reporting.** Each violation names the file and line. Output is available as JSON and SARIF, as GitHub pull request annotations, and routed to CODEOWNERS.
+- **Reporting.** Output is available as JSON and SARIF, as GitHub pull request annotations, and routed to CODEOWNERS. import-linter prints a text report.
 
-For a contract-by-contract translation and an honest comparison, see [Coming from import-linter](migrating-from-import-linter.md). An automatic `archetype migrate` command is planned in [#134](https://github.com/MossabArektout/archetype-py/issues/134).
+import-linter has checks archetype doesn't: exhaustive layers, private modules, cycles between sibling packages, and third-party packages in layer and independence contracts.
+
+`archetype migrate import-linter` translates your contracts into `architecture.py`. For what it writes, a contract-by-contract translation and an honest comparison, see [Coming from import-linter](migrating-from-import-linter.md).
 
 ### Does it work in a monorepo?
 

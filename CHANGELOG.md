@@ -3,6 +3,28 @@
 ## Unreleased
 
 ### Added
+- `archetype migrate import-linter` writes `architecture.py` from import-linter
+  contracts (#134). It reads the file import-linter would read (`setup.cfg`,
+  `.importlinter`, `pyproject.toml` or `importlinter.toml`), or the one given
+  with `--config`; `--dry-run` prints the result.
+  - `forbidden`, `layers` (with containers, optional layers and multi-module
+    layers), `independence` and `protected` contracts become rules named after
+    them. A contract that needs several checks becomes one rule per check, in a
+    `group()` named after the contract, so every violation is reported.
+  - `ignored_imports` and `allowed_imports` become `Allow` exceptions, each
+    kept only on the rules that use it. An exception that allows more than the
+    import-linter expression it came from is pointed out in a comment.
+  - `acyclic_siblings`, `private_modules`, custom contract types, third-party
+    packages in layers, independence and protected contracts, and options with
+    no equivalent are kept as comments that say why.
+  - The new rules run once, and the command reports which pass and which fail.
+- "Coming from import-linter" and "Coming from Tach" were checked against
+  import-linter 2.18 and Tach 0.35.3 by running the tools on the same
+  projects. They now say what each tool supports fully, partly or not at all,
+  and the README comparison table was corrected to match.
+- `module(...).only_imported_within()` accepts several parents:
+  `only_imported_within("myapp.api", "myapp.workers")` allows importers from
+  either.
 - Per-import exceptions (#128). Rules that report imports take
   `allow=[Allow(source, target, reason="...")]` to permit specific imports,
   documented next to the rule: `must_not_import()`, `must_not_depend_on()`,

@@ -23,6 +23,9 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype add <template> [path] --dry-run` | Print the rules that would be added instead of writing them. |
 | `archetype add <template> [path] --force` | Replace an installed template's block with a fresh copy. |
 | `archetype add <template> [path] --keep-missing` | Keep patterns that match no module yet instead of commenting them out. |
+| `archetype migrate import-linter [path]` | Write `architecture.py` from import-linter contracts. See [Coming from import-linter](migrating-from-import-linter.md#translate-your-contracts-automatically). |
+| `archetype migrate import-linter [path] --config <file>` | Read the import-linter configuration from `<file>` instead of the one import-linter would pick. |
+| `archetype migrate import-linter [path] --dry-run` | Print the generated `architecture.py` instead of writing it. |
 | `archetype check [path]` | Load `architecture.py` and run all registered rules. |
 | `archetype check [path] --group <name>` | Run only rules in one group. |
 | `archetype check [path] --rule <name>` | Run only the named rule. Can be repeated. |

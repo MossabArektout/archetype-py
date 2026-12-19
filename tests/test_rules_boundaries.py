@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from archetype.analysis.pattern import (
+    clear_pattern_diagnostics,
+    get_pattern_diagnostics,
+)
 from archetype.dsl.query import load_project
 from archetype.rules import module
 
@@ -97,3 +101,39 @@ def test_only_imported_within_keeps_separate_protected_packages_apart(
 
     violation = error.value.violations[0]
     assert (violation.module, violation.target) == ("myapp.a.internal", "myapp.b.internal")
+
+
+def test_only_imported_within_accepts_several_parents(write_modules, tmp_path: Path) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.core": "",
+            "myapp.api.views": "from myapp import core\n",
+            "myapp.workers.jobs": "from myapp import core\n",
+            "myapp.cli": "from myapp import core\n",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    with pytest.raises(AssertionError) as error:
+        module("myapp.core").only_imported_within("myapp.api", "myapp.workers")
+
+    violations = error.value.violations
+    assert [(violation.module, violation.target) for violation in violations] == [
+        ("myapp.cli", "myapp.core")
+    ]
+    assert "(allowed only within 'myapp.api' or 'myapp.workers')" in violations[0].message
+
+
+def test_only_imported_within_warns_for_each_parent_that_matches_nothing(
+    write_modules, tmp_path: Path
+) -> None:
+    write_modules(tmp_path, {"myapp.core": "", "myapp.api": "from myapp import core\n"})
+    load_project(tmp_path, no_cache=True)
+    clear_pattern_diagnostics()
+
+    module("myapp.core").only_imported_within("myapp.api", "myapp.missing")
+
+    diagnostics = get_pattern_diagnostics()
+    assert any("myapp.missing" in message for message in diagnostics)
+    assert not any("'myapp.api'" in message for message in diagnostics)

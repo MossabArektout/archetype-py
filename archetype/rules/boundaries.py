@@ -35,19 +35,30 @@ class ModuleBoundaryRule:
         self.protected_pattern = protected_pattern
 
     def only_imported_within(
-        self, parent_pattern: str, *, allow: Iterable[Allow] | None = None
+        self,
+        parent_pattern: str,
+        *more_parent_patterns: str,
+        allow: Iterable[Allow] | None = None,
     ) -> None:
-        """Assert protected modules are imported only from inside parent_pattern.
+        """Assert protected modules are imported only from inside the parent patterns.
+
+        Pass more than one pattern to allow several importers:
+        ``only_imported_within("myapp.api", "myapp.workers")`` lets modules in
+        either package import the protected one.
 
         ``allow`` lists outside imports to permit anyway, each with a reason.
         """
         allowances = Allowances(allow, method="only_imported_within")
         violations: list[Violation] = []
         all_nodes = list(self.graph.nodes)
-        parent_nodes = set(find_matching_nodes(parent_pattern, all_nodes))
+        parent_patterns = (parent_pattern, *more_parent_patterns)
+        parent_nodes: set[str] = set()
+        for pattern in parent_patterns:
+            matched = find_matching_nodes(pattern, all_nodes)
+            if not matched:
+                query_module._record_unmatched_pattern(pattern, all_nodes, role="Parent")
+            parent_nodes.update(matched)
         protected_nodes = set(find_matching_nodes(self.protected_pattern, all_nodes))
-        if not parent_nodes:
-            query_module._record_unmatched_pattern(parent_pattern, all_nodes, role="Parent")
         if not protected_nodes:
             query_module._record_unmatched_pattern(
                 self.protected_pattern,
@@ -61,6 +72,7 @@ class ModuleBoundaryRule:
         # pattern such as "myapp.**.internal" still keeps two different
         # internal packages apart.
         protected_root = _protected_roots(protected_nodes)
+        allowed_within = " or ".join(f"'{pattern}'" for pattern in parent_patterns)
 
         for source, target in self.graph.edges:
             check_deadline()
@@ -83,7 +95,7 @@ class ModuleBoundaryRule:
                             message=(
                                 f"Boundary violation: outside module '{source}' imports "
                                 f"protected module '{target}' (allowed only within "
-                                f"'{parent_pattern}')."
+                                f"{allowed_within})."
                             ),
                             target=target,
                         )
