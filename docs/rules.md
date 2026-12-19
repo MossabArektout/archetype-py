@@ -171,12 +171,12 @@ General
 =======
   ✗ services-are-named-services
     - myapp/services/payment.py
-        Class 'PaymentHelper' in '/path/to/myapp/services/payment.py' does not match required pattern '[A-Z]\w*Service'.
+        Class 'PaymentHelper' does not match required pattern '[A-Z]\w*Service'.
   0 passed, 1 failed
 Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 ```
 
-Naming violations carry no line, because a class is found by parsing the file rather than by following an import. The message repeats the full path of the file, which the line above shortens to the path within the project.
+Naming violations carry no line, because a class is found by parsing the file rather than by following an import.
 
 ### `functions_in`
 
@@ -193,7 +193,7 @@ General
 =======
   ✗ migrations-define-upgrade
     - myapp/migrations/001_add_users.py
-        File '/path/to/myapp/migrations/001_add_users.py' is missing required top-level function 'upgrade'.
+        Missing required top-level function 'upgrade'.
   0 passed, 1 failed
 Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 ```
@@ -214,13 +214,15 @@ def no_import_cycles() -> None:
 General
 =======
   ✗ no-cycles
+    2 modules import each other: myapp.a, myapp.b.
+    One way to break every cycle in this group is to remove this import: myapp/b.py:1 (myapp.b imports myapp.a).
     - myapp/a.py:1
         myapp.a → myapp.b → myapp.a
   0 passed, 1 failed
 Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 ```
 
-The chain starts and ends at the same module, and the file and line point at the first import in it. A heavily tangled graph reports one short chain per group of modules instead of every cycle; see [package init cycles](#package-init-cycles).
+The two lines above the chain list the modules in the group and the imports that would break it: remove those and the group is acyclic. The chain starts and ends at the same module, and the file and line point at the first import in it. A heavily tangled graph reports one short chain per group of modules instead of every cycle; see [package init cycles](#package-init-cycles).
 
 ## Third-party and standard library packages
 
