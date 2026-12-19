@@ -8,6 +8,22 @@ archetype is in beta (0.x), so a minor release can change behavior. This page li
 2. Upgrade, then run `archetype check .` locally.
 3. If you use a [baseline](concepts.md#baselines) and old violations show up as new, the way a violation is located or worded has changed. Regenerate the baseline with `--write-baseline`, and review the diff before committing it.
 
+## Stability
+
+From 1.0 on, semantic versioning covers the surfaces below. Everything else is internal, and a minor release can change it.
+
+What is covered:
+
+- **CLI commands and flags.** The commands in `archetype --help` (`check`, `init`, `graph`, `doctor`, `trend`, `completion`, `install-hook`) and the options `archetype check --help` lists. Removing or renaming a command or flag, or changing what an existing option means, is a breaking change. Adding a command, a flag or a new accepted value is not.
+- **Configuration keys.** The settings in [configuration](configuration.md), in both `archetype.toml` and a `[tool.archetype]` table: `packages`, `exclude`, `format`, `quiet`, `strict`, `group`, `workers`, `cache`, `include_type_checking_imports`, and the `[rules]` table.
+- **JSON output.** Three shapes carry a `schema_version` of their own: the check report and the import graph export, both described in [reports](reports.md), and each record in the trend history file described in [trend reporting](usage.md#trend-reporting). Additions that do not break an existing reader keep the same version; a change to the shape of an existing field increments it.
+- **The baseline file format**, written by `--write-baseline` and read by `--baseline`.
+- **The Python API documented in [python-api](python-api.md)**: `archetype.run()`, the report and result objects it returns, and `load_project()`.
+
+Everything else is internal: module layout, helpers whose names start with an underscore, the cached graph file, and anything that is not on this page. Importing internals keeps working until it doesn't.
+
+When a feature is going away, it keeps working and warns with its replacement when you use it, for at least one minor release before it is removed. [The changelog](changelog.md) records what each release changed; the sections below say what you have to do about it.
+
 ## 0.7.0
 
 - **Imports under `if TYPE_CHECKING:` are no longer checked.** They never run, so they no longer cause layer violations or import cycles. Violations that came only from type hints disappear. To keep checking them, set [`include_type_checking_imports = true`](configuration.md#include_type_checking_imports).

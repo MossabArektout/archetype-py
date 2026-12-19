@@ -123,7 +123,7 @@ JSON output is useful for integrations:
 archetype graph . --format json
 ```
 
-The graph export includes `nodes` and `edges`. Each edge has `source`, `target`, `file`, `line`, `kind`, `count` (how many module imports it stands for, see `--collapse-to`) and `sites` (every import statement behind it). File paths are relative to the project folder, so the export is the same on every machine and does not show where CI checked out the code. With `--highlight-violations`, each edge also has `violation: true` or `false`.
+The graph export includes `nodes` and `edges`. Each edge has `source`, `target`, `file`, `line`, `kind`, `count` (how many module imports it stands for, see `--collapse-to`) and `sites` (every import statement behind it). File paths are relative to the project folder, so the export is the same on every machine and does not show where CI checked out the code. The export also carries `schema_version`, currently `1`, so an integration can tell which shape it is reading. With `--highlight-violations`, each edge also has `violation: true` or `false`.
 
 Graphviz DOT output works with `dot` and any tool that reads DOT:
 

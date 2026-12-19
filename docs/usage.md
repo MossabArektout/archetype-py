@@ -225,6 +225,15 @@ ever reading the existing history first. Concurrent writes from parallel
 CI jobs aren't guaranteed to interleave safely; record trend data from a
 single job per run if that matters for your setup.
 
+Each line is one record:
+
+```json
+{"schema_version": 1, "recorded_at": "2026-12-17T12:37:55Z", "summary": {"passed": 1, "failed": 0, "warned": 0, "skipped": 0, "total": 1}, "violations": {"total": 0, "new": 0, "suppressed": 0}}
+```
+
+`schema_version` is `1` today. Additions that do not break an existing reader
+keep the same version; a change to the shape of an existing field increments it.
+
 ## Exit codes
 
 | Code | Meaning |
