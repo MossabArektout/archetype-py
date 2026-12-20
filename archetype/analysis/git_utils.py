@@ -94,25 +94,48 @@ def get_files_modified_after(
     return modified_files
 
 
+def _run_git(args: list[str], cwd: Path) -> str:
+    completed = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        check=True,
+    )
+    return completed.stdout
+
+
 def get_files_changed_from(
     ref: str,
     project_root: Path,
     *,
     exclude_patterns: Iterable[str] | None = None,
 ) -> set[Path]:
-    """Return Python files changed from ref...HEAD."""
+    """Return Python files under project_root changed since the branch left ref.
+
+    Covers commits since the merge base of ref and HEAD, plus staged, unstaged
+    and untracked (not ignored) files in the working tree, so uncommitted work
+    is checked too. project_root may be a subdirectory of the repository.
+    """
     resolved_root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
-    completed = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{ref}...HEAD", "--", "*.py"],
-        cwd=resolved_root,
-        capture_output=True,
-        text=True,
-        check=True,
+    merge_base = _run_git(["merge-base", ref, "HEAD"], resolved_root).strip()
+    # Diffing the merge base against the working tree (no second revision)
+    # picks up committed, staged and unstaged changes. --relative makes paths
+    # relative to project_root instead of the repository top level, and leaves
+    # out files outside it. -z prints paths as-is, without quoting non-ASCII.
+    diffed = _run_git(
+        ["diff", "--name-only", "-z", "--relative", "--diff-filter=ACMR", merge_base, "--", "*.py"],
+        resolved_root,
+    )
+    # New files git doesn't track yet; paths are already relative to cwd.
+    untracked = _run_git(
+        ["ls-files", "-z", "--others", "--exclude-standard", "--", "*.py"],
+        resolved_root,
     )
     changed_files: set[Path] = set()
-    for line in completed.stdout.splitlines():
-        rel = line.strip()
+    for rel in (diffed + "\0" + untracked).split("\0"):
         if not rel:
             continue
         changed_file = (resolved_root / rel).resolve()

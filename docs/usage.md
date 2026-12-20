@@ -36,7 +36,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype check [path] --no-cache` | Force a fresh import graph rebuild (`--cache` turns the cache back on when the config file disables it). |
 | `archetype check [path] --workers <n>` | Run rules on `n` threads at once. |
 | `archetype check [path] --exclude <pattern>` | Exclude paths from analysis and reporting. |
-| `archetype check [path] --changed-from <ref>` | Report only violations in Python files changed from a Git ref. |
+| `archetype check [path] --changed-from <ref>` | Report only violations in Python files changed since the branch left a Git ref, including uncommitted and untracked files. |
 | `archetype check [path] --write-baseline <file>` | Write the current violations to a baseline file. |
 | `archetype check [path] --baseline <file>` | Suppress matching baseline violations. |
 | `archetype check [path] --github-annotations` | Emit GitHub Actions inline annotation commands. |

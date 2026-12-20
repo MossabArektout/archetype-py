@@ -96,6 +96,10 @@
   (`Did you mean 'workers'?`). Such keys used to be ignored silently. (#166)
 
 ### Fixed
+- `--changed-from` now finds changed files when the project is in a
+  subdirectory of the repository. Before, it built wrong paths, reported
+  no violations and passed. It also includes staged, unstaged and untracked
+  files now, not only commits, so it works before you commit. (#198)
 - `archetype check --group <name>` with a group no rule is registered
   under now prints `Error: no rules in group '<name>'. Available groups:
   ...` and exits `1`, instead of reporting zero rules and exiting `0`.
