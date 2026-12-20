@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import uuid
 from pathlib import Path
@@ -18,9 +19,41 @@ from archetype.reporter import format_violation
 from archetype.rule import RuleRegistry, using_registry
 
 
+def _is_archetype_module_name(name: str) -> bool:
+    return name == "archetype" or name.startswith("archetype.")
+
+
+def _imports_archetype(file_path: Path) -> bool:
+    """Return whether a file imports archetype, read from its source without running it.
+
+    The plugin is active in every pytest run where archetype is installed,
+    and pytest offers it every file it walks past. A file that does not
+    import archetype cannot define rules, so it is left alone: it is not
+    executed, and no import graph or cache is built for its folder.
+    """
+    try:
+        source = file_path.read_bytes()
+    except OSError:
+        return False
+    try:
+        tree = ast.parse(source, filename=str(file_path))
+    except (SyntaxError, ValueError):
+        # Collect a broken rules file so its error is reported; leave a
+        # broken unrelated file to whatever else reads it.
+        return b"archetype" in source
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(_is_archetype_module_name(alias.name) for alias in node.names):
+                return True
+        elif isinstance(node, ast.ImportFrom):
+            if not node.level and node.module and _is_archetype_module_name(node.module):
+                return True
+    return False
+
+
 def pytest_collect_file(file_path: Path, parent: pytest.Collector):  # type: ignore[override]
-    """Collect only architecture.py files as Archetype rule containers."""
-    if file_path.name == "architecture.py":
+    """Collect architecture.py files that import archetype as Archetype rule containers."""
+    if file_path.name == "architecture.py" and _imports_archetype(file_path):
         return ArchetypeFile.from_parent(parent, path=file_path)
     return None
 

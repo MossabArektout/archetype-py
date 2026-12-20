@@ -665,3 +665,87 @@ def test_violation_with_a_target_reads_imports_target(
     assert format_results_json([result])["rules"][0]["violations"][0]["target"] == (
         "myapp.db.session"
     )
+
+
+def test_format_results_json_writes_file_paths_relative_to_the_project_root(
+    tmp_path: Path,
+) -> None:
+    inside = tmp_path / "project" / "myapp" / "api.py"
+    outside = tmp_path / "elsewhere" / "shared.py"
+    results = [
+        RuleResult(
+            name="rule",
+            passed=False,
+            violations=[
+                Violation(module="myapp.api", file=inside, line=3, message="m", target="x"),
+                Violation(module="shared", file=outside, line=1, message="m", target="x"),
+                Violation(
+                    module="myapp.db", file=Path("myapp/db.py"), line=2, message="m", target="x"
+                ),
+            ],
+        )
+    ]
+
+    payload = format_results_json(results, project_root=tmp_path / "project")
+
+    files = [violation["file"] for violation in payload["rules"][0]["violations"]]
+    assert files == ["myapp/api.py", outside.resolve().as_posix(), "myapp/db.py"]
+
+
+def test_print_results_prints_brackets_in_names_and_messages_as_written(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Regression: rule text is not Rich markup.
+
+    A rule error containing ``[/settings]`` used to crash the report with
+    a MarkupError, and ``[v2]`` or ``[bold]`` in names were swallowed.
+    """
+    violation = Violation(
+        module="myapp.api",
+        file=Path("myapp/api.py"),
+        line=1,
+        message="Module 'myapp.api' must not import 'myapp.db'",
+        target="myapp.db[x]",
+    )
+    results = [
+        RuleResult(
+            name="db [bold]legacy",
+            passed=False,
+            group="core [v2]",
+            violations=[violation],
+            violation_context=["Did you mean [red]?"],
+        ),
+        RuleResult(
+            name="custom check",
+            passed=False,
+            group="core [v2]",
+            error=ValueError("bad config at [/settings]"),
+        ),
+        RuleResult(
+            name="soft [/yellow]",
+            passed=False,
+            warned=True,
+            is_warning=True,
+            group="core [v2]",
+            error=ValueError("[/red] in a warning"),
+        ),
+        RuleResult(
+            name="later [dim]",
+            passed=False,
+            skipped=True,
+            skip_reason="see [/link]",
+            group="core [v2]",
+        ),
+    ]
+
+    print_results(results)
+    output = capsys.readouterr().out
+
+    assert "core [v2]" in output
+    assert "db [bold]legacy" in output
+    assert "Did you mean [red]?" in output
+    assert "imports myapp.db[x]" in output
+    assert "Rule error: bad config at [/settings]" in output
+    assert "soft [/yellow]" in output
+    assert "Rule error: [/red] in a warning" in output
+    assert "later [dim] (see [/link])" in output

@@ -15,7 +15,6 @@ Every class and function mentioned here is documented in full in the [API refere
 - [Working with a `Project`](#working-with-a-project)
 - [Writing a custom check](#writing-a-custom-check)
 - [Checking several projects](#checking-several-projects)
-- [Compatibility with `load_project()`](#compatibility-with-load_project)
 
 ## Running checks from Python
 
@@ -120,7 +119,3 @@ with using_project(Project.load("services/billing")):
 ```
 
 The active project is tracked per thread and per async task, so code running elsewhere doesn't see it.
-
-## Compatibility with `load_project()`
-
-`load_project(path)` still works as it always has: it loads a project and makes it the default for the whole process. It now also returns the `Project`. A project made active with `using_project()` (or by `run()`) takes precedence over that default. New code should prefer `archetype.run()` or `Project.load()`, since they don't change process-wide state.

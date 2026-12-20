@@ -9,7 +9,7 @@ Machine-readable output for CI systems, code scanning, and dashboards.
 Current report schema:
 
 ```text
-schema_version: 2
+schema_version: 3
 ```
 
 Top-level fields:
@@ -35,7 +35,7 @@ Each rule includes:
 Each violation includes:
 
 - `module`
-- `file`
+- `file`: the path relative to the project folder, with forward slashes, so the report is the same on every machine. A file outside the project folder keeps its absolute path. `null` when the violation has no file.
 - `line`
 - `target`
 - `message`
@@ -46,7 +46,7 @@ Example:
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": {
     "passed": 2,
     "failed": 1,

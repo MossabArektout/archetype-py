@@ -351,3 +351,44 @@ def test_plugin_ignores_unrelated_architecture_py_in_a_misrooted_project(pyteste
 
     assert result.ret == 0
     result.stdout.no_fnmatch_line("*did not resolve*")
+
+
+def test_plugin_leaves_architecture_py_that_does_not_import_archetype_alone(pytester) -> None:
+    """Regression: an unrelated architecture.py is not run, analyzed or cached.
+
+    Before, the plugin built an import graph for its folder first, so one
+    file that does not parse (here Python 2) stopped the whole test run, and
+    a graph cache was written inside the package.
+    """
+    domain = pytester.path / "shop" / "domain"
+    domain.mkdir(parents=True)
+    (pytester.path / "shop" / "__init__.py").write_text("", encoding="utf-8")
+    (domain / "__init__.py").write_text("", encoding="utf-8")
+    (domain / "architecture.py").write_text(
+        "from pathlib import Path\n"
+        "Path(__file__).with_name('ran.txt').write_text('ran')\n",
+        encoding="utf-8",
+    )
+    (domain / "legacy.py").write_text('print "python 2"\n', encoding="utf-8")
+    (pytester.path / "test_ok.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+
+    result = pytester.runpytest_inprocess("-q", "-p", "no:cacheprovider")
+
+    result.assert_outcomes(passed=1)
+    assert not (domain / "ran.txt").exists()
+    assert not (domain / ".archetype_cache").exists()
+
+
+def test_plugin_reports_syntax_error_in_a_rules_file(pytester) -> None:
+    """A rules file that does not parse is still collected, so the error shows."""
+    _write_simple_project(pytester.path)
+    (pytester.path / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "@rule('broken'\n",
+        encoding="utf-8",
+    )
+
+    result = pytester.runpytest_inprocess("-q", "-p", "no:cacheprovider")
+
+    assert result.ret != 0
+    result.stdout.fnmatch_lines(["*architecture.py*"])

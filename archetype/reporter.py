@@ -14,7 +14,8 @@ from archetype.analysis.codeowners import Codeowners
 from archetype.analysis.models import AllowedImport, RuleResult, Violation
 from archetype.baseline import ViolationCounts
 
-JSON_SCHEMA_VERSION = 2
+# 3: `file` paths are relative to the project root (they were absolute in 2).
+JSON_SCHEMA_VERSION = 3
 SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
 
@@ -351,14 +352,43 @@ def _violation_counts(results: list[RuleResult]) -> ViolationCounts:
     return ViolationCounts(total=total, new=total - suppressed, suppressed=suppressed)
 
 
+def _json_file_path(file: object, project_root: Path | None) -> str | None:
+    """Return a report ``file`` value: relative to the project root, with forward slashes.
+
+    A file outside the project root, or any file when no root is known,
+    keeps the path it was recorded with.
+    """
+    file_value = str(file)
+    if file_value in {"", "<unknown>"}:
+        return None
+    file_path = Path(file_value)
+    if project_root is not None and file_path.is_absolute():
+        try:
+            file_path = file_path.resolve().relative_to(project_root.resolve())
+        except ValueError:
+            pass
+    return file_path.as_posix()
+
+
 def format_results_json(
     results: list[RuleResult],
     *,
     violation_counts: ViolationCounts | None = None,
     scope: Mapping[str, object] | None = None,
     codeowners: Codeowners | None = None,
+    project_root: Path | None = None,
 ) -> Mapping[str, object]:
-    """Build a JSON-serializable report for rule execution results."""
+    """Build a JSON-serializable report for rule execution results.
+
+    ``file`` paths are written relative to ``project_root``. Without it, the
+    root of the project rules are running against is used, if there is one.
+    """
+    if project_root is None:
+        from archetype.project import get_current_project
+
+        current = get_current_project()
+        if current is not None:
+            project_root = current.project_root or current.root
     skipped = sum(1 for result in results if result.skipped)
     warned = sum(1 for result in results if result.warned)
     timed_out = sum(1 for result in results if result.timed_out)
@@ -391,9 +421,7 @@ def format_results_json(
                 "violations": [
                     {
                         "module": violation.module,
-                        "file": None
-                        if str(violation.file) in {"", "<unknown>"}
-                        else Path(violation.file).as_posix(),
+                        "file": _json_file_path(violation.file, project_root),
                         "line": violation.line,
                         "target": _extract_target(violation),
                         "message": violation.message,
@@ -405,9 +433,7 @@ def format_results_json(
                 "allowed": [
                     {
                         "module": allowed.module,
-                        "file": None
-                        if str(allowed.file) in {"", "<unknown>"}
-                        else Path(allowed.file).as_posix(),
+                        "file": _json_file_path(allowed.file, project_root),
                         "line": allowed.line,
                         "target": allowed.target,
                         "reason": allowed.reason,
@@ -717,69 +743,69 @@ def print_results(
             console.print("")
 
         section_name = "General" if group_name is None else group_name
-        console.print(f"[bold]{section_name}[/bold]")
-        console.print(f"[bold]{'=' * len(section_name)}[/bold]")
+        console.print(section_name, style="bold", markup=False)
+        console.print("=" * len(section_name), style="bold", markup=False)
 
         for result in visible_group_results:
             if result.skipped:
                 line = f"  — {result.name}"
                 if result.skip_reason:
                     line += f" ({result.skip_reason})"
-                console.print(f"[dim]{line}[/dim]")
+                console.print(line, style="dim", markup=False)
                 continue
             if result.timed_out:
                 console.print(
-                    "[yellow]"
                     f"  ⏱ {_format_rule_name(result)} "
-                    f"(timed out after {_format_timeout_seconds(result.timeout_seconds)})"
-                    "[/yellow]"
+                    f"(timed out after {_format_timeout_seconds(result.timeout_seconds)})",
+                    style="yellow",
+                    markup=False,
                 )
                 continue
 
             if result.is_warning:
-                console.print(f"[yellow]  ⚠ {_format_rule_name(result)}[/yellow]")
+                console.print(f"  ⚠ {_format_rule_name(result)}", style="yellow", markup=False)
                 if result.warned:
                     for context_line in result.violation_context:
-                        console.print(f"[yellow]    {context_line}[/yellow]")
+                        console.print(f"    {context_line}", style="yellow", markup=False)
                     for violation in result.violations:
                         location = _violation_location(violation)
                         if location is not None:
-                            console.print(f"[yellow]    - {location}[/yellow]")
+                            console.print(f"    - {location}", style="yellow", markup=False)
                             detail = _violation_detail(violation)
-                            console.print(f"[yellow]        {detail}[/yellow]")
+                            console.print(f"        {detail}", style="yellow", markup=False)
                         else:
-                            console.print(f"[yellow]    - {format_violation(violation)}[/yellow]")
+                            console.print(f"    - {format_violation(violation)}", style="yellow", markup=False)
                         owners = _violation_owners(violation, codeowners)
                         if owners:
-                            console.print(f"[yellow]        owner: {', '.join(owners)}[/yellow]")
+                            console.print(f"        owner: {', '.join(owners)}", style="yellow", markup=False)
                     if result.error is not None:
-                        console.print(f"[yellow]    - Rule error: {result.error}[/yellow]")
+                        console.print(f"    - Rule error: {result.error}", style="yellow", markup=False)
                 if not quiet:
                     _print_allowed(console, result)
                 continue
 
             if result.passed:
-                console.print(f"[green]  ✓ {_format_rule_name(result)}[/green]")
+                console.print(f"  ✓ {_format_rule_name(result)}", style="green", markup=False)
                 if not quiet:
                     _print_allowed(console, result)
                 continue
 
-            console.print(f"[red]  ✗ {_format_rule_name(result)}[/red]")
+            console.print(f"  ✗ {_format_rule_name(result)}", style="red", markup=False)
             for context_line in result.violation_context:
-                console.print(f"[red]    {context_line}[/red]")
+                console.print(f"    {context_line}", style="red", markup=False)
             for violation in result.violations:
                 location = _violation_location(violation)
                 if location is not None:
-                    console.print(f"[red]    - {location}[/red]")
+                    console.print(f"    - {location}", style="red", markup=False)
                     detail = _violation_detail(violation)
-                    console.print(f"[red]        {detail}[/red]")
+                    console.print(f"        {detail}", style="red", markup=False)
                 else:
-                    console.print(f"[red]    - {format_violation(violation)}[/red]")
+                    console.print(f"    - {format_violation(violation)}", style="red", markup=False)
                 owners = _violation_owners(violation, codeowners)
                 if owners:
-                    console.print(f"[red]        owner: {', '.join(owners)}[/red]")
+                    console.print(f"        owner: {', '.join(owners)}", style="red", markup=False)
             if result.error is not None:
-                console.print(f"[red]    - Rule error: {result.error}[/red]")
+                console.print(f"    - Rule error: {result.error}", style="red", markup=False)
             if not quiet:
                 _print_allowed(console, result)
 

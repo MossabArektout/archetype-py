@@ -587,6 +587,7 @@ def check(
                     violation_counts=violation_counts,
                     scope=scope_metadata,
                     codeowners=codeowners,
+                    project_root=project_path,
                 ),
                 ensure_ascii=False,
                 indent=2,

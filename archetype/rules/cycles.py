@@ -102,10 +102,9 @@ def no_cycles(
             "To fix this, run your rules using one of these commands:\n"
             "  archetype check .\n"
             "  pytest\n\n"
-            "If you need to load a project programmatically use:\n"
-            "  from archetype import load_project\n"
-            "  from pathlib import Path\n"
-            "  load_project(Path(\".\"))"
+            "To run the checks from Python code, use:\n"
+            "  import archetype\n"
+            "  report = archetype.run(\".\")"
         )
 
     if module_pattern is None:

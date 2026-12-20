@@ -80,7 +80,7 @@ class Report:
 
     def to_dict(self) -> Mapping[str, object]:
         """Return the same JSON-serializable payload as ``archetype check --format json``."""
-        return format_results_json(self.results)
+        return format_results_json(self.results, project_root=self.project.project_root)
 
 
 # sys.path is process-wide: serialize the temporary insertion so concurrent
@@ -137,7 +137,9 @@ def run(
     Raises:
         FileNotFoundError: No ``architecture.py`` (or given rules file) exists.
         ValueError: The project's Archetype configuration is invalid.
-        archetype.analysis.coverage.IncompleteAnalysisError: At least as many
+        archetype.ImportGraphBuildError: A Python file in the project cannot
+            be read or parsed (a ``ValueError``). The message names the file.
+        archetype.IncompleteAnalysisError: At least as many
             of the project's own imports failed to resolve as resolved, because
             the code imports its modules from another folder than ``path``
             (a ``ValueError``). Rules would pass without seeing those imports;

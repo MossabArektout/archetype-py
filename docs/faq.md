@@ -77,10 +77,10 @@ Archetype looks for `architecture.py` in the path you pass to `archetype check`.
 
 ### A rule reports `Rule error: ...`
 
-The rule function raised an exception instead of finishing its checks. Archetype counts it as a failed rule and keeps running the others. Only the exception's message is shown, so to see the traceback, call the function directly:
+The rule function raised an exception instead of finishing its checks. Archetype counts it as a failed rule and keeps running the others. Only the exception's message is shown, so to see the traceback, run that one rule from Python and print its error:
 
 ```bash
-python -c "import archetype, architecture; archetype.load_project('.'); architecture.my_rule()"
+python -c "import archetype, architecture, traceback; r = archetype.run('.', rules=architecture.my_rule); traceback.print_exception(r.results[0].error)"
 ```
 
 Replace `my_rule` with the function's name.

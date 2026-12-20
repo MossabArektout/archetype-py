@@ -8,8 +8,28 @@ archetype is in beta (0.x), so a minor release can change behavior. This page li
 2. Upgrade, then run `archetype check .` locally.
 3. If you use a [baseline](concepts.md#baselines) and old violations show up as new, the way a violation is located or worded has changed. Regenerate the baseline with `--write-baseline`, and review the diff before committing it.
 
+## Stability policy
+
+From 1.0, archetype follows [semantic versioning](https://semver.org/): a minor or patch release does not break the public API below. Only a major release can.
+
+The public API is:
+
+- The `archetype`, `archetype.rules` and `archetype.presets` modules: every name they export.
+- The `architecture.py` decorator API: `@rule`, `group()`, `@warn`, `@skip`, `@since`, `@escalate` and `use()`.
+- The CLI: its commands, flags and exit codes.
+- The configuration keys in `archetype.toml` and `[tool.archetype]`.
+- The JSON and SARIF report schemas. The JSON report's `schema_version` increments with every breaking change to it.
+- The attributes of the import graph's edges (`file`, `line`, `kind` and `sites`), as custom checks read them through `current_project().graph`.
+
+Everything else is internal and may change in any release, including `archetype.analysis.*`, `archetype.check` and every other module not listed above.
+
+Before a public API is removed, it is deprecated: using it emits a `DeprecationWarning` for at least one minor release first. Python hides these warnings by default outside your own scripts; pytest shows them, and `python -W default::DeprecationWarning` shows them anywhere.
+
 ## Unreleased
 
+- **`archetype.load_project` and `archetype.registry` are deprecated.** They still work, but importing them from `archetype` now emits a `DeprecationWarning`, and they are no longer listed in `archetype.__all__` or the documentation. Instead of `load_project(path)`, use `archetype.run(path)` to check a project, or `archetype.Project.load(path)` with `archetype.using_project()` to load one; neither changes process-wide state. `registry` is internal: use `archetype.run()` to run a project's rules. See [Python API](python-api.md).
+- **`archetype.ImportGraphBuildError` and `archetype.IncompleteAnalysisError` can be imported from `archetype`.** `archetype.run()` raises them when a file can't be read or parsed, or when most of the project's own imports don't resolve. Both are `ValueError` subclasses, so existing `except ValueError` code keeps working.
+- **JSON reports give file paths relative to the project folder, and `schema_version` is now 3.** In `archetype check --format json` and `archetype.run(...).to_dict()`, a violation's or allowed import's `file` used to be an absolute path, such as `/home/runner/work/shop/shop/myapp/api.py`; it is now `myapp/api.py`, the same as in SARIF output, baselines and `archetype graph`. A file outside the project folder keeps its absolute path. Scripts that read the report and need an absolute path should join `file` to the project folder; scripts that check `schema_version == 2` need to accept 3. Baselines are not affected. See [Report formats](reports.md#json-report-contract).
 - **`no_cycles()` reports each group of modules that import each other once**, instead of each cycle. A group with 40 cycles is now one violation, with the imports to remove. A baseline records the group by its modules, so it no longer breaks when the cycle shown changes. Cycle entries in an existing baseline don't match the new violations: regenerate the baseline with `--write-baseline`. To keep one violation per cycle, and your existing baseline entries, pass `report="cycles"`. See [import cycles](rules.md#import-cycles).
 
 ## 0.7.0

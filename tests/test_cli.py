@@ -75,7 +75,7 @@ def test_cli_shows_full_dependency_path(
     violation = json.loads(json_result.output)["rules"][0]["violations"][0]
     assert violation == {
         "module": "myapp.a",
-        "file": (package / "a.py").as_posix(),
+        "file": "myapp/a.py",
         "line": 1,
         # The module the chain reaches, not a guess from the message.
         "target": f"myapp.{modules[-1]}",
@@ -1507,7 +1507,7 @@ def test_cli_format_flag_is_accepted(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "No such option" not in result.output
     payload = json.loads(result.output)
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3
     assert payload["summary"]["total"] == 1
 
 
@@ -1520,10 +1520,31 @@ def test_cli_format_json_outputs_parseable_json(tmp_path: Path) -> None:
 
     payload = json.loads(result.output)
     assert isinstance(payload, dict)
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3
     assert "summary" in payload
     assert "violations" in payload
     assert "rules" in payload
+
+
+def test_cli_format_json_file_paths_are_relative_to_the_project(tmp_path: Path) -> None:
+    """Schema 3: `file` is relative to the project root, as in SARIF and baselines."""
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "\n"
+        "@rule('api-must-not-import-db')\n"
+        "def _rule_api_not_db() -> None:\n"
+        "    imports('simple_project.api').must_not_import('simple_project.db')\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(cli, ["check", str(project_path), "--format", "json"])
+
+    assert result.exit_code == 1
+    payload = json.loads(result.output)
+    [violation] = payload["rules"][0]["violations"]
+    assert violation["file"] == "simple_project/api.py"
+    assert str(tmp_path.as_posix()) not in result.output
 
 
 def test_cli_format_sarif_outputs_parseable_sarif(tmp_path: Path) -> None:

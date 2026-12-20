@@ -82,10 +82,14 @@ From `archetype.presets`. See [Architecture presets](presets.md) for a guide.
 
 ::: archetype.dsl.query.current_project
 
-::: archetype.dsl.query.load_project
-
 ::: archetype.analysis.models.Violation
 
 ::: archetype.analysis.models.fail
 
 ::: archetype.analysis.models.ArchitectureViolation
+
+## Errors
+
+::: archetype.analysis.imports.ImportGraphBuildError
+
+::: archetype.analysis.coverage.IncompleteAnalysisError

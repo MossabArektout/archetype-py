@@ -375,7 +375,8 @@ def test_project_helpers_describe_the_graph(tmp_path: Path) -> None:
 
 
 def test_load_project_still_sets_the_default_project() -> None:
-    project = archetype.load_project(Path(__file__).parent / "fixtures" / "simple_project")
+    with pytest.warns(DeprecationWarning, match="archetype.load_project is deprecated"):
+        project = archetype.load_project(Path(__file__).parent / "fixtures" / "simple_project")
 
     assert get_current_project() is project
     with pytest.raises(AssertionError):

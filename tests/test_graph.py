@@ -6,7 +6,6 @@ from unittest.mock import Mock, PropertyMock
 
 import pytest
 
-import archetype
 import archetype.analysis.cache as cache_module
 import archetype.dsl.query as query_module
 import archetype.project as project_module
@@ -342,14 +341,14 @@ def test_load_project_sees_a_rewrite_that_kept_the_mtime(tmp_path: Path) -> None
     source = package / "a.py"
     source.write_text("import pkg.b\n", encoding="utf-8")
 
-    first = archetype.load_project(tmp_path)
+    first = query_module.load_project(tmp_path)
     assert ("pkg.a", "pkg.b") in first.graph.edges()
 
     stat = source.stat()
     source.write_text("import pkg.c\n", encoding="utf-8")
     os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
 
-    second = archetype.load_project(tmp_path)
+    second = query_module.load_project(tmp_path)
     assert ("pkg.a", "pkg.c") in second.graph.edges()
 
 
