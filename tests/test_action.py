@@ -28,3 +28,11 @@ def test_action_scripts_read_every_input_they_need_from_the_environment() -> Non
     for variable in ("ARCHETYPE_VERSION", "ARCHETYPE_PATH", "ARCHETYPE_ARGS", "ARCHETYPE_ANNOTATIONS"):
         assert f"{variable}: ${{{{ inputs." in text
         assert text.count(variable) >= 2, f"{variable} is set but never read"
+
+
+def test_action_defaults_to_the_newest_python() -> None:
+    """Regression: a 3.11 default could not parse 3.12+ syntax such as def f[T]()."""
+    text = ACTION.read_text(encoding="utf-8")
+
+    python_input = text.split("  python-version:\n", 1)[1].split("\n  version:", 1)[0]
+    assert 'default: "3.x"' in python_input

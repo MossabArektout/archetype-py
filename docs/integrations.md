@@ -34,7 +34,7 @@ Inputs (all optional):
 | Input | Default | Purpose |
 |---|---|---|
 | `path` | `.` | Path to the project to check. |
-| `python-version` | `3.11` | Python version to run Archetype with. |
+| `python-version` | `3.x` (the newest stable Python) | Python version to run Archetype with. Archetype parses your code with it, so it must be at least as new as the syntax your code uses. |
 | `version` | the action's version | The `archetype-py` version to install, such as `1.0.0`, or `latest` for the newest release. |
 | `args` | *(none)* | Extra arguments appended to `archetype check`, e.g. `--format json`. |
 | `github-annotations` | `true` | Emit inline PR annotations when supported. |

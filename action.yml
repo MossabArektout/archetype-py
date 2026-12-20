@@ -16,9 +16,9 @@ inputs:
     required: false
     default: "."
   python-version:
-    description: "Python version to run Archetype with."
+    description: "Python version to run Archetype with. Archetype parses your code with this Python, so it must be at least as new as the syntax your code uses. Defaults to the newest stable Python."
     required: false
-    default: "3.11"
+    default: "3.x"
   version:
     description: "archetype-py version to install, e.g. '1.0.0', or 'latest' for the newest release on PyPI. Defaults to the version of this action's tag, so @v1.0.0 installs 1.0.0."
     required: false
