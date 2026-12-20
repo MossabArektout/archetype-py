@@ -6,6 +6,7 @@ import time
 from datetime import date
 from pathlib import Path
 
+import networkx as nx
 import pytest
 from click.testing import CliRunner
 
@@ -245,6 +246,7 @@ def test_leak_between_non_chain_packages_gets_its_own_warning(tmp_path: Path) ->
                 **LAYERED_APP,
                 "myapp/web/a.py": "from myapp.util import x\nfrom myapp.util import y\n",
                 "myapp/web/b.py": "from myapp.util import z\n",
+                "myapp/web/c.py": "from myapp.util import x\nfrom myapp.util import z\n",
                 "myapp/util/x.py": "",
                 "myapp/util/y.py": "",
                 "myapp/util/z.py": "from myapp.web import b\n",
@@ -519,7 +521,8 @@ def test_cli_init_infer_writes_file_and_prints_summary(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "Analyzed myapp: 13 modules" in result.output
     assert "api → services → repositories → db" in result.output
-    assert "Likely leaks" in result.output
+    assert "Possible leaks" in result.output
+    assert "Likely leaks" not in result.output
     assert "db → api (1×)" in result.output
     assert "3 rules, no failures today, 1 warning" in result.output
     assert (project / "architecture.py").is_file()
@@ -759,3 +762,183 @@ def test_cli_init_infer_explains_rejected_layers(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "none proposed (11 imports go against the best order found)" in result.output
+
+
+# --- possible leaks: evidence, not just the lightest edge of a loop ---------------
+# Each case below reproduces a false positive from real projects (Poetry,
+# Django, NetBox), next to the true positive that must survive.
+
+
+def _leak_pairs(inferred) -> list[tuple[str, str]]:
+    return [(leak.source, leak.target) for leak in inferred.inference.leaks]
+
+
+def test_import_inside_a_function_is_not_reported_as_a_leak(tmp_path: Path) -> None:
+    """Poetry: the CLI imports the installer lazily; that is deliberate."""
+    inferred = _infer(
+        _project(
+            tmp_path,
+            {
+                **LEAKY_APP,
+                "myapp/db/models.py": "def load():\n    from myapp.api import deps\n",
+            },
+        )
+    )
+
+    assert _leak_pairs(inferred) == []
+    assert inferred.inference.leaks_set_aside == 1
+    assert "must-not-import" not in inferred.content
+
+
+def test_rare_import_against_an_equally_narrow_one_is_ambiguous(tmp_path: Path) -> None:
+    """Poetry/Django: one import each way, or many modules importing one facade
+    module, says nothing about which way the packages are meant to depend."""
+    inferred = _infer(
+        _project(
+            tmp_path,
+            {
+                "myapp/apps/config.py": "from myapp.utils import loading\n",
+                "myapp/apps/registry.py": "",
+                "myapp/utils/loading.py": "",
+                # four utils modules all import the one apps.registry module
+                "myapp/utils/a.py": "from myapp.apps import registry\n",
+                "myapp/utils/b.py": "from myapp.apps import registry\n",
+                "myapp/utils/c.py": "from myapp.apps import registry\n",
+                "myapp/utils/d.py": "from myapp.apps import registry\n",
+            },
+        )
+    )
+
+    assert _leak_pairs(inferred) == []
+    assert inferred.inference.leaks_set_aside == 1
+
+
+def test_loop_closed_only_through_another_cut_import_is_not_a_leak(tmp_path: Path) -> None:
+    """Poetry: console -> publishing closed a loop only through utils -> console,
+    itself the real leak. Only that one is reported."""
+    inferred = _infer(
+        _project(
+            tmp_path,
+            {
+                "myapp/console/app.py": "from myapp.publishing import publisher\n",
+                "myapp/console/errors.py": "",
+                "myapp/publishing/publisher.py": (
+                    "from myapp.utils import a\nfrom myapp.utils import b\n"
+                    "from myapp.utils import c\n"
+                ),
+                "myapp/publishing/upload.py": (
+                    "from myapp.utils import a\nfrom myapp.utils import b\n"
+                    "from myapp.utils import c\n"
+                ),
+                "myapp/publishing/auth.py": (
+                    "from myapp.utils import a\nfrom myapp.utils import b\n"
+                    "from myapp.utils import c\n"
+                ),
+                "myapp/utils/a.py": "from myapp.console import errors\n",
+                "myapp/utils/b.py": "",
+                "myapp/utils/c.py": "",
+            },
+        )
+    )
+
+    assert ("myapp.console", "myapp.publishing") not in _leak_pairs(inferred)
+
+
+def test_composition_module_importing_every_app_is_not_a_leak(tmp_path: Path) -> None:
+    """NetBox: netbox/graphql/schema.py gathers every app's schema, and every app
+    builds on the netbox package. The schema module wires the program together."""
+    files: dict[str, str] = {
+        "proj/core/schema.py": "".join(
+            f"from proj.{app} import schema as {app}_schema\n"
+            for app in ("billing", "orders", "shipping", "users")
+        ),
+    }
+    for app in ("billing", "orders", "shipping", "users"):
+        files[f"proj/{app}/schema.py"] = ""
+        for index in range(4):
+            files[f"proj/{app}/m{index}.py"] = (
+                f"from proj.core import base{index}\n"
+            )
+    for index in range(4):
+        files[f"proj/core/base{index}.py"] = ""
+
+    inferred = _infer(_project(tmp_path, files))
+
+    assert _leak_pairs(inferred) == []
+    assert inferred.inference.leaks_set_aside >= 1
+
+
+@pytest.mark.parametrize("entry_point", ["urls", "cli", "main", "management/commands/seed"])
+def test_entry_point_import_is_not_a_leak(tmp_path: Path, entry_point: str) -> None:
+    """Django's root urls.py and a CLI entry point import upward by design."""
+    files = dict(LEAKY_APP)
+    files["myapp/db/models.py"] = ""
+    files[f"myapp/db/{entry_point}.py"] = "from myapp.api import deps\n"
+
+    inferred = _infer(_project(tmp_path, files))
+
+    assert _leak_pairs(inferred) == []
+
+
+def test_genuine_inversion_is_still_reported(tmp_path: Path) -> None:
+    """FastAPI RealWorld: a domain model imports the service layer, against a
+    broad services -> models dependency. This must survive the filters."""
+    inferred = _infer(
+        _project(
+            tmp_path,
+            {
+                "app/services/articles.py": (
+                    "from app.models import article\nfrom app.models import comment\n"
+                ),
+                "app/services/users.py": "from app.models import user\nfrom app.models import profile\n",
+                "app/services/security.py": "from app.models import user\nfrom app.models import token\n",
+                "app/models/article.py": "",
+                "app/models/comment.py": "",
+                "app/models/profile.py": "",
+                "app/models/token.py": "",
+                "app/models/user.py": "from app.services import security\n",
+            },
+        )
+    )
+
+    assert _leak_pairs(inferred) == [("app.models", "app.services")]
+    assert "may be an accident" in inferred.content
+    assert "Most likely an accident" not in inferred.content
+
+
+def test_mutual_candidates_are_both_set_aside(tmp_path: Path) -> None:
+    """NetBox core <-> users: when both directions qualify, neither is evidence."""
+    from archetype.infer import ComponentEdge, _classify_leaks
+
+    graph = nx.DiGraph()
+    rollup: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for source, target in (("a", "b"), ("b", "a")):
+        pairs = [(f"p.{source}.m{index}", f"p.{target}.n{index}") for index in range(1)]
+        rollup[(f"p.{source}", f"p.{target}")] = pairs
+        graph.add_edges_from(pairs, kind="runtime")
+    # A broad third route makes each direction look clearly established.
+    for source, target in (("a", "c"), ("c", "b"), ("b", "c"), ("c", "a")):
+        pairs = [(f"p.{source}.x{index}", f"p.{target}.y{index}") for index in range(9)]
+        rollup[(f"p.{source}", f"p.{target}")] = pairs
+        graph.add_edges_from(pairs, kind="runtime")
+    layering = nx.DiGraph(list(rollup))
+    edges = {key: ComponentEdge(key[0], key[1], len(pairs), []) for key, pairs in rollup.items()}
+
+    kept = _classify_leaks(
+        [("p.a", "p.b"), ("p.b", "p.a")], edges, layering, rollup, graph, "p"
+    )
+
+    assert kept == []
+
+
+def test_cli_summary_says_how_many_loop_imports_were_set_aside(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        {**LEAKY_APP, "myapp/db/models.py": "def load():\n    from myapp.api import deps\n"},
+    )
+
+    result = CliRunner().invoke(cli, ["init", str(project), "--infer"])
+
+    assert result.exit_code == 0, result.output
+    assert "Possible leaks" not in result.output
+    assert "1 more import closes a loop between packages but looks deliberate" in result.output

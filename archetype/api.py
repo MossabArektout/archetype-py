@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar, cast
 
+from archetype.analysis.coverage import require_scope_coverage
 from archetype.analysis.models import RuleResult, Violation
 from archetype.config import load_check_config, resolve_packages
 from archetype.init import detect_project_structure
@@ -136,6 +137,11 @@ def run(
     Raises:
         FileNotFoundError: No ``architecture.py`` (or given rules file) exists.
         ValueError: The project's Archetype configuration is invalid.
+        archetype.analysis.coverage.IncompleteAnalysisError: At least as many
+            of the project's own imports failed to resolve as resolved, because
+            the code imports its modules from another folder than ``path``
+            (a ``ValueError``). Rules would pass without seeing those imports;
+            the message names the folder to run from instead.
 
     Errors raised *inside* a rule do not propagate: they are recorded on that
     rule's result (``result.error``) and count as a failure, as in the CLI.
@@ -177,6 +183,7 @@ def run(
         include_type_checking=bool(effective_type_checking),
         packages=packages,
     )
+    require_scope_coverage(project.graph, project_root)
 
     rule_registry = RuleRegistry()
     with using_registry(rule_registry), using_project(project):

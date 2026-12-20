@@ -90,6 +90,22 @@ Replace `my_rule` with the function's name.
 - Check that the function has the `@rule("...")` decorator, and that `@rule` is the top decorator. Functions without it aren't registered.
 - Check the report for a warning like `Source pattern 'myapp.controllers' matched 0 modules`. A pattern that matches nothing usually has a typo, or uses a name from before a rename.
 
+### `Error: N imports of the project's own modules did not resolve`
+
+The code imports its modules from a different folder than the one archetype analyzes. Running `archetype check .` at a repository root whose code lives in `backend/app`, while the code says `from app.models import User`, is the usual case: archetype names the module `backend.app.models`, the import `app.models` resolves to nothing, and no rule would ever see it. Rather than report every rule as passing, archetype stops and names the folder the code imports from:
+
+```text
+Error: 83 imports of the project's own modules did not resolve, so no rule checks them (archetype resolved 0 other internal imports).
+  backend/app/api/deps.py:11 imports app.core, which archetype calls backend.app.core
+  ...
+The code imports its modules from backend/, but archetype is analyzing . as the import root.
+Fix: run archetype on that folder (archetype check backend), with architecture.py and any archetype.toml inside it.
+```
+
+Move `architecture.py` into that folder and run archetype there, as in a [monorepo](monorepo.md). It is an error when at least as many of the project's own imports fail to resolve as resolve; below that (a vendored copy of a library that imports itself by its own name, for example) it is a warning, which fails the run under `--strict`. If those files are not part of your project, leave them out with [`exclude`](configuration.md#exclude). `archetype doctor .` shows the count as `Unresolved own imports`. The same check guards the other ways to run rules: pytest reports it as a collection error for `architecture.py`, and `archetype.run()` raises `IncompleteAnalysisError` (a `ValueError`).
+
+An import only counts when the module it names exists in the project under a longer name, inside a plain folder (no `__init__.py`). A subpackage named like a library, such as `myapp/graphql/` next to `import graphql.error`, is not mistaken for one, and neither is a standard library name.
+
 ### A pattern matches no modules
 
 Patterns use dotted module names, not file paths: `myapp.api`, not `src/myapp/api.py`. Run `archetype doctor .` to see the package roots and modules archetype found, or `archetype graph . --format json` for the full list.
@@ -106,7 +122,7 @@ Use the `YYYY-MM-DD` format. `@since` reads Git history, so the project must be 
 
 ### Results look outdated
 
-The import graph cache is rebuilt when a Python file changes. If something still looks stale, run with `--no-cache` to rebuild from scratch, or delete `.archetype_cache`.
+The import graph cache is rebuilt when a Python file changes. If something still looks stale, run with `--no-cache` to rebuild from scratch, or delete the `.archetype_cache/` folder.
 
 ### The pre-commit hook says the CLI isn't on `PATH`
 

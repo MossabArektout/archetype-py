@@ -179,6 +179,25 @@ checks never see them; only the checks that name a target read this table.
 """
 
 
+MISROOTED_IMPORTS_KEY = "misrooted_imports"
+"""Key in ``graph.graph`` that holds the project's own imports archetype could not resolve.
+
+An absolute import such as ``app.models`` is *misrooted* when the project has
+that module under a longer name, such as ``backend.app.models``: the code is
+written for an import root (``backend/``) that is not the one archetype is
+analyzing from, so the import resolves to nothing and no rule sees it. The
+value maps the imported name to ``{"local": <module archetype knows>,
+"import_root": <directory the code imports from>, "sites": [...]}``, where each
+site has the importing ``module``, ``file`` and ``line``.
+"""
+
+
+def misrooted_imports(graph: nx.DiGraph) -> dict[str, dict[str, Any]]:
+    """Return the misrooted imports recorded on ``graph`` (see ``MISROOTED_IMPORTS_KEY``)."""
+    table = graph.graph.get(MISROOTED_IMPORTS_KEY)
+    return table if isinstance(table, dict) else {}
+
+
 def external_imports(graph: nx.DiGraph) -> dict[str, dict[str, dict[str, Any]]]:
     """Return the external imports recorded on ``graph``, by importing module.
 
@@ -572,6 +591,22 @@ def build_import_graph(
     # Every import site of each edge, in source order.
     edge_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
     external_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    # Absolute dotted names that resolved to nothing local, to find imports
+    # written for a different import root (see ``MISROOTED_IMPORTS_KEY``).
+    # Sites keep the raw path: resolving it is a system call on every import,
+    # and only the rare name that matches a local module is ever reported.
+    unresolved_names: dict[str, list[tuple[str, Path, int]]] = {}
+
+    def note_unresolved(
+        current_module: str, imported_module: str, *, line: int | None, file_path: Path
+    ) -> None:
+        if "." not in imported_module or is_local_module(imported_module):
+            return
+        if imported_module.split(".", 1)[0] in sys.stdlib_module_names:
+            return
+        unresolved_names.setdefault(imported_module, []).append(
+            (current_module, file_path, line or 0)
+        )
 
     def add_import_edge(
         current_module: str,
@@ -589,6 +624,7 @@ def build_import_graph(
             sites = edge_sites.setdefault((current_module, imported_module), [])
         elif not relative and is_external_module(imported_module):
             sites = external_sites.setdefault((current_module, imported_module), [])
+            note_unresolved(current_module, imported_module, line=line, file_path=file_path)
         else:
             return
         site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
@@ -659,6 +695,14 @@ def build_import_graph(
                         )
                     else:
                         needs_base_module = True
+                        if not node.level:
+                            # ``from app import crud`` names ``app.crud``.
+                            note_unresolved(
+                                current_module,
+                                candidate,
+                                line=getattr(node, "lineno", 0),
+                                file_path=file_path,
+                            )
 
                 # Add the base module dependency for names that are not local
                 # submodules (or for star imports).
@@ -679,5 +723,67 @@ def build_import_graph(
     for (source, target), sites in external_sites.items():
         external.setdefault(source, {})[target] = _summarize_edge(sites)
     graph.graph[EXTERNAL_IMPORTS_KEY] = external
+    graph.graph[MISROOTED_IMPORTS_KEY] = _find_misrooted_imports(
+        unresolved_names, python_files, local_modules | local_prefixes
+    )
 
     return graph
+
+
+def _find_misrooted_imports(
+    unresolved_names: dict[str, list[tuple[str, Path, int]]],
+    python_files: list[tuple[Path, Path]],
+    local_names: set[str],
+) -> dict[str, dict[str, Any]]:
+    """Match unresolved imports to local modules known under a longer name.
+
+    ``app.models`` matches the local ``backend.app.models`` because dropping
+    the leading ``backend`` gives the imported name exactly, and ``backend/``
+    is a plain folder, not a package: code can only reach ``app.models`` with
+    ``backend/`` as its import root. When the dropped part *is* a regular
+    package (``saleor/__init__.py``), ``saleor.graphql`` is a subpackage, and
+    ``import graphql.error`` names something else (here the third-party
+    ``graphql`` library), so it is not matched. Only dotted names are
+    matched, and standard library names never reach here, so a local
+    ``myapp/json.py`` next to ``import json`` is not mistaken for one.
+    """
+    if not unresolved_names:
+        return {}
+    module_roots: dict[str, Path] = {}
+    for package_root, file_path in python_files:
+        module_roots.setdefault(path_to_module(file_path, package_root).split(".", 1)[0], package_root)
+    is_package_dir: dict[Path, bool] = {}
+
+    def import_root_of(prefix: str) -> Path | None:
+        package_root = module_roots.get(prefix.split(".", 1)[0])
+        return package_root.joinpath(*prefix.split(".")) if package_root is not None else None
+
+    by_suffix: dict[str, tuple[str, Path]] = {}
+    for name in sorted(local_names):
+        parts = name.split(".")
+        for start in range(1, len(parts) - 1):
+            suffix = ".".join(parts[start:])
+            if suffix in by_suffix:
+                continue
+            import_root = import_root_of(".".join(parts[:start]))
+            if import_root is None:
+                continue
+            if import_root not in is_package_dir:
+                is_package_dir[import_root] = (import_root / "__init__.py").is_file()
+            if not is_package_dir[import_root]:
+                by_suffix[suffix] = (name, import_root)
+    found: dict[str, dict[str, Any]] = {}
+    for imported, sites in sorted(unresolved_names.items()):
+        match = by_suffix.get(imported)
+        if match is None:
+            continue
+        local, import_root = match
+        found[imported] = {
+            "local": local,
+            "import_root": str(import_root),
+            "sites": [
+                {"module": module, "file": str(file_path.resolve()), "line": line}
+                for module, file_path, line in sites
+            ],
+        }
+    return found

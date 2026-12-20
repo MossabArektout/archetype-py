@@ -26,6 +26,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archetype.analysis.coverage import require_scope_coverage
 from archetype.analysis.imports import build_import_graph, without_type_checking_imports
 from archetype.analysis.models import RuleResult
 from archetype.analysis.path_filters import normalize_exclude_patterns
@@ -33,7 +34,12 @@ from archetype.analysis.pattern import find_matching_nodes
 from archetype.config import load_check_config
 from archetype.dsl.query import _external_names, _names_external_package
 from archetype.infer import run_architecture_source
-from archetype.init import detect_project_structure
+from archetype.init import (
+    detect_project_structure,
+    is_settings_package,
+    looks_like_django_app,
+    package_candidates,
+)
 
 PLACEHOLDER_PACKAGE = "myapp"
 ARCHITECTURE_FILE = "architecture.py"
@@ -262,10 +268,98 @@ def validate_package_name(package: str) -> None:
         )
 
 
-def detect_package(project_root: Path) -> str | None:
-    """The project's main package, as ``archetype init`` detects it."""
-    package = detect_project_structure(project_root).get("top_level_package")
+class AmbiguousPackageError(TemplateError):
+    """The project has several top-level packages, and none is clearly *the* package."""
+
+
+_DJANGO_TEMPLATE = "django-best-practices"
+_LISTED_CANDIDATES = 6
+
+
+def detect_package(
+    project_root: Path, template: Template | None = None, *, display_path: str = "PATH"
+) -> str | None:
+    """The package a template should be written for, or ``None`` if there is none.
+
+    Raises ``AmbiguousPackageError`` instead of guessing when the project has
+    several top-level packages: the largest one is not necessarily the
+    project. In a Django project whose apps sit directly in the project
+    folder (NetBox's ``dcim``, ``ipam``, ``circuits`` ...), taking the largest
+    app scoped every rule to that one app and treated its subpackages
+    (``dcim.api``, ``dcim.tests``) as apps.
+    """
+    configured = load_check_config(project_root).packages or []
+    configured_tops = {name.replace("/", ".").split(".", 1)[0] for name in configured}
+    if len(configured_tops) == 1:
+        return next(iter(configured_tops))
+    structure = detect_project_structure(project_root)
+    candidates = package_candidates(structure)
+    container = project_root / "src" if structure.get("layout") == "src" else project_root
+    code_packages = [
+        candidate for candidate in candidates if not is_settings_package(container / candidate)
+    ]
+    if len(code_packages) == 1:
+        return code_packages[0]
+    if len(candidates) > 1:
+        raise AmbiguousPackageError(
+            _ambiguous_package_message(
+                project_root, structure, code_packages or candidates, template, display_path
+            )
+        )
+    package = structure.get("top_level_package")
     return package if isinstance(package, str) else None
+
+
+def _ambiguous_package_message(
+    project_root: Path,
+    structure: dict[str, object],
+    candidates: list[str],
+    template: Template | None,
+    display_path: str,
+) -> str:
+    container = project_root / "src" if structure.get("layout") == "src" else project_root
+    shown = ", ".join(candidates[:_LISTED_CANDIDATES])
+    if len(candidates) > _LISTED_CANDIDATES:
+        shown += f" and {len(candidates) - _LISTED_CANDIDATES} more"
+    name = template.name if template is not None else "TEMPLATE"
+    lines = [
+        f"found {len(candidates)} top-level packages ({shown}), so archetype "
+        "won't guess which one the rules are for.",
+    ]
+    django_apps = [
+        candidate for candidate in candidates if looks_like_django_app(container / candidate)
+    ]
+    if template is not None and template.name == _DJANGO_TEMPLATE and len(django_apps) > 1:
+        apps = ", ".join(django_apps[:_LISTED_CANDIDATES])
+        lines += [
+            f"{len(django_apps)} of them look like Django apps ({apps}) sitting directly "
+            "in the project folder.",
+            "The django-best-practices template expects the apps inside one package "
+            "(mysite/billing, mysite/orders): --package with one of these would apply "
+            "it to a single app and treat that app's subpackages as apps.",
+            "To keep top-level apps apart, list them in an independent([...]) rule "
+            "instead: https://archetype-py.com/rules/#independent-packages",
+        ]
+    else:
+        lines.append(f"Pass the package that holds your code: archetype add {name} {display_path} --package NAME")
+    return "\n".join(lines)
+
+
+def django_app_as_package_warning(project_root: Path, package: str, template: Template) -> str | None:
+    """Warn when the Django template is pointed at a package that is itself one app."""
+    if template.name != _DJANGO_TEMPLATE:
+        return None
+    structure = detect_project_structure(project_root)
+    container = project_root / "src" if structure.get("layout") == "src" else project_root
+    package_dir = container.joinpath(*package.split("."))
+    if not looks_like_django_app(package_dir):
+        return None
+    return (
+        f"{package} looks like a single Django app (it has apps.py, or models and "
+        "migrations). The template treats the packages inside it as apps, so "
+        f"{package}.api or {package}.tests would count as separate apps. Pass the "
+        "package that contains your apps instead."
+    )
 
 
 def load_graph(project_root: Path) -> tuple[nx.DiGraph[str], Path]:
@@ -276,6 +370,7 @@ def load_graph(project_root: Path) -> tuple[nx.DiGraph[str], Path]:
     graph = build_import_graph(
         analysis_root, exclude_patterns=normalize_exclude_patterns(config.exclude_patterns)
     )
+    require_scope_coverage(graph, root)
     if not config.include_type_checking_imports:
         graph = without_type_checking_imports(graph)
     return graph, analysis_root

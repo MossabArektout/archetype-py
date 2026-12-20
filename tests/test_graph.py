@@ -10,7 +10,7 @@ import archetype
 import archetype.analysis.cache as cache_module
 import archetype.dsl.query as query_module
 import archetype.project as project_module
-from archetype.analysis.cache import ensure_gitignore_entry, get_cache_path
+from archetype.analysis.cache import get_cache_path
 from archetype.analysis.imports import (
     ImportGraphBuildError,
     build_import_graph,
@@ -493,6 +493,7 @@ def test_load_project_ignores_corrupted_cache_and_rebuilds(
     tmp_path: Path, monkeypatch
 ) -> None:
     project_root = _make_tmp_project(tmp_path)
+    get_cache_path(project_root).parent.mkdir()
     get_cache_path(project_root).write_bytes(b"corrupted")
 
     build_calls = 0
@@ -548,57 +549,77 @@ def test_load_project_rebuilds_when_exclusion_patterns_change(
     assert build_calls == 2
 
 
-def test_ensure_gitignore_entry_creates_gitignore_when_missing(tmp_path: Path) -> None:
-    project_root = tmp_path / "project"
-    project_root.mkdir(parents=True)
-
-    ensure_gitignore_entry(project_root)
-
-    gitignore = project_root / ".gitignore"
-    assert gitignore.exists()
-    assert gitignore.read_text(encoding="utf-8") == ".archetype_cache\n"
+def _snapshot(root: Path) -> dict[str, bytes]:
+    """Every file outside the cache directory, with its bytes."""
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and ".archetype_cache" not in path.parts
+    }
 
 
-def test_ensure_gitignore_entry_appends_when_missing_entry(tmp_path: Path) -> None:
-    project_root = tmp_path / "project"
-    project_root.mkdir(parents=True)
-    gitignore = project_root / ".gitignore"
-    gitignore.write_text("node_modules/\n", encoding="utf-8")
-
-    ensure_gitignore_entry(project_root)
-
-    content = gitignore.read_text(encoding="utf-8")
-    assert "node_modules/" in content
-    assert ".archetype_cache" in content
-
-
-def test_ensure_gitignore_entry_does_not_duplicate_existing_entry(tmp_path: Path) -> None:
-    project_root = tmp_path / "project"
-    project_root.mkdir(parents=True)
-    gitignore = project_root / ".gitignore"
-    gitignore.write_text(".archetype_cache\n", encoding="utf-8")
-
-    ensure_gitignore_entry(project_root)
-    ensure_gitignore_entry(project_root)
-
-    content = gitignore.read_text(encoding="utf-8")
-    assert content.count(".archetype_cache") == 1
-
-
-def test_ensure_gitignore_entry_preserves_content_without_duplicate_cache_entry(
-    tmp_path: Path,
+@pytest.mark.parametrize("existing_gitignore", [None, "node_modules/\n", "# no newline"])
+def test_load_project_never_touches_project_files(
+    tmp_path: Path, existing_gitignore: str | None
 ) -> None:
-    project_root = tmp_path / "project"
-    project_root.mkdir(parents=True)
-    gitignore = project_root / ".gitignore"
-    gitignore.write_text("# local files\nnode_modules/\n", encoding="utf-8")
+    """Regression: building the cache used to create or append to .gitignore."""
+    project_root = _make_tmp_project(tmp_path)
+    if existing_gitignore is not None:
+        (project_root / ".gitignore").write_text(existing_gitignore, encoding="utf-8")
+    before = _snapshot(project_root)
 
-    ensure_gitignore_entry(project_root)
-    ensure_gitignore_entry(project_root)
+    query_module.load_project(project_root)
+    query_module.load_project(project_root)
 
-    assert gitignore.read_text(encoding="utf-8") == (
-        "# local files\nnode_modules/\n.archetype_cache\n"
+    assert _snapshot(project_root) == before
+
+
+def test_cache_directory_ignores_itself(tmp_path: Path) -> None:
+    project_root = _make_tmp_project(tmp_path)
+
+    query_module.load_project(project_root)
+
+    cache_dir = project_root / ".archetype_cache"
+    assert cache_dir.is_dir()
+    assert get_cache_path(project_root).parent == cache_dir
+    assert get_cache_path(project_root).is_file()
+    assert (cache_dir / ".gitignore").read_text(encoding="utf-8").splitlines()[-1] == "*"
+    assert (cache_dir / "CACHEDIR.TAG").read_text(encoding="utf-8").startswith(
+        "Signature: 8a477f597d28d172789f06886806bc55"
     )
+
+
+def test_legacy_cache_file_is_replaced_by_the_cache_directory(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A .archetype_cache *file* left by an older version must not break caching."""
+    project_root = _make_tmp_project(tmp_path)
+    (project_root / ".archetype_cache").write_bytes(b"old pickle from 0.7")
+    build_calls = 0
+    original = project_module.build_import_graph
+
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
+        nonlocal build_calls
+        build_calls += 1
+        return original(root, exclude_patterns=exclude_patterns, packages=packages)
+
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
+
+    query_module.load_project(project_root)
+    query_module.load_project(project_root)
+
+    assert (project_root / ".archetype_cache").is_dir()
+    assert build_calls == 1
+
+
+def test_unwritable_cache_location_does_not_fail_the_run(tmp_path: Path) -> None:
+    project_root = _make_tmp_project(tmp_path)
+    # The cache file cannot be written: its path is taken by a directory.
+    get_cache_path(project_root).mkdir(parents=True)
+
+    project = query_module.load_project(project_root)
+
+    assert project.graph.number_of_nodes() > 0
 
 
 def _write_mixed_import_project(root: Path) -> None:

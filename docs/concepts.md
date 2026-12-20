@@ -158,7 +158,9 @@ A baseline is for debt you mean to remove. For an import that is fine and should
 
 ## Caching
 
-Building the graph is the slowest step, so archetype saves it in a `.archetype_cache` file at the project root and reuses it when no Python file has changed. It adds `.archetype_cache` to your `.gitignore` automatically. To rebuild from scratch, pass `--no-cache`.
+Building the graph is the slowest step, so archetype saves it in a `.archetype_cache/` folder at the project root and reuses it when no Python file has changed. To rebuild from scratch, pass `--no-cache`.
+
+The folder ignores itself: it holds its own `.gitignore` (`*`) and a [`CACHEDIR.TAG`](https://bford.info/cachedir/), as pytest's and ruff's caches do, so you don't need to add it to your `.gitignore`. Archetype never edits your `.gitignore` or any other file of the project; `archetype check` writes only inside `.archetype_cache/`. Versions before 0.8 kept the cache in a single `.archetype_cache` file and appended that name to `.gitignore`; that line is harmless, and you can delete it.
 
 ## Exit codes
 

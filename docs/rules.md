@@ -152,11 +152,11 @@ $ archetype init . --infer
 
 Analyzed shop: 25 modules, 22 internal imports, 8 top-level components.
 
-  Layers        api → services → repositories → db → core
-  Independent   billing, orders, shipping
-  Protected     core.internal (already leaking)
-  Cycles        found in 2 places (added as a warning)
-  Likely leaks  db → api (1×)
+  Layers          api → services → repositories → db → core
+  Independent     billing, orders, shipping
+  Protected       core.internal (already leaking)
+  Cycles          found in 2 places (added as a warning)
+  Possible leaks  db → api (1×)
 
 Wrote ./architecture.py: 5 rules, no failures today, 3 warnings pointing at problems that already exist.
 Run archetype check . to see them.
@@ -170,9 +170,9 @@ It looks at the top-level packages inside your project (`shop.api`, `shop.billin
 | `independent([...])` | Packages that use other packages but never reach each other, directly or indirectly. Typically feature packages like `billing` / `orders` / `shipping`. |
 | `module(...).only_imported_within(...)` | `internal` and `_private` subpackages that are only imported from inside their parent. |
 | `no_cycles(...)` | Always added. It becomes a `@warn` rule when import cycles already exist. |
-| `imports(...).must_not_import(...)` (`@warn`) | Likely leaks: a rare import that runs against the rest of the code and closes a loop, like a single `db → api` import next to many `api → … → db` imports. |
+| `imports(...).must_not_import(...)` (`@warn`) | Possible leaks: a rare import that runs against the rest of the code and closes a loop, like a single `db → api` import next to many `api → … → db` imports. See [Possible leaks](#possible-leaks) for what is reported and what is set aside. |
 
-Every generated rule runs through the rule engine before the file is written. Rules that hold today are enforced. Rules that describe a problem that already exists are marked `@warn`, so they are reported but never fail the run. Fix the problem, then delete the `@warn` line. When a likely leak breaks the full layering, you get two layer rules: an enforced one that leaves out the layer the leak reaches into, and a `@warn` one for the full stack.
+Every generated rule runs through the rule engine before the file is written. Rules that hold today are enforced. Rules that describe a problem that already exists are marked `@warn`, so they are reported but never fail the run. Fix the problem, then delete the `@warn` line. When an upward import breaks the full layering, you get two layer rules: an enforced one that leaves out the layer the leak reaches into, and a `@warn` one for the full stack.
 
 The generated file is commented with the evidence for each rule (import counts, file and line of each leak, example cycles), so you can review it before committing:
 
@@ -197,6 +197,17 @@ Useful to know:
 - Tests, docs, examples, benchmarks and scripts are left out of inference. Exclusions from `archetype.toml` apply too.
 - Modules that import the root package itself (`import myapp`) hide what they actually use. Those packages are left out of independence rules, and the summary tells you how many there are.
 - Packages that import each other heavily in both directions cannot be layered. They are listed as *tangled* rather than guessed at.
+
+### Possible leaks
+
+A loop between packages can be broken in several places, and the rarest import in it is not necessarily the mistake. A CLI package that imports each feature it runs once, while the features import the CLI's exception classes, has the rare import going the right way. So an import is reported as a possible leak, with a `@warn` rule, only when the evidence points at it:
+
+- **At least one of its imports runs when the module loads.** An import inside a function is a deliberate choice, usually made to break that very loop.
+- **It does not come mostly from a module that wires the program together.** Entry points (`urls`, `wsgi`, `asgi`, `settings`, `main`, `__main__`, `cli`, `manage`, `bootstrap`, anything in a `commands` package) and modules that import most of the packages in their loop (a GraphQL schema or a search registry that gathers every app) import "upward" by design.
+- **The packages it points at reach back to its package on their own.** They do so without any other rare import, through a route that clearly outweighs it: either the route's weakest link involves at least three times as many modules on each side, or the route is a chain of at least three imports between packages. Breadth is counted in modules, not imports, so four modules that all import one `exceptions` module count as a narrow dependency.
+- **The opposite direction does not qualify too.** If it does, the evidence cannot tell which way the packages are meant to depend, and neither is reported.
+
+The rest are set aside, and the summary says how many. Each possible leak is still a judgment call, which the generated comment says: it may be an accident, or a deliberate shortcut. Check before fixing. The layer rules are not affected: an upward import inside the layer order still produces the `@warn` rule for the full stack, whether or not it is reported as a possible leak.
 
 ## Public API enforcement
 

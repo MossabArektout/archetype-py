@@ -76,6 +76,7 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
             "internal_paths": internal_paths,
             "total_python_files": total_python_files,
             "layout": "src",
+            "package_candidates": [child.name for child, _ in src_candidates],
         }
 
     candidates: list[tuple[Path, int]] = []
@@ -97,6 +98,7 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
             "internal_paths": [],
             "total_python_files": 0,
             "layout": "unknown",
+            "package_candidates": [],
         }
 
     candidates.sort(key=lambda item: (-item[1], item[0].name))
@@ -129,7 +131,42 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
         "internal_paths": internal_paths,
         "total_python_files": total_python_files,
         "layout": "flat",
+        "package_candidates": [child.name for child, _ in candidates],
     }
+
+
+def looks_like_django_app(package_dir: Path) -> bool:
+    """Whether a package directory is a Django app (``apps.py``, or models and migrations)."""
+    if (package_dir / "apps.py").is_file():
+        return True
+    has_models = (package_dir / "models.py").is_file() or (package_dir / "models").is_dir()
+    return has_models and (package_dir / "migrations").is_dir()
+
+
+def is_settings_package(package_dir: Path) -> bool:
+    """Whether a package is a Django project's configuration (settings plus urls/wsgi/asgi).
+
+    Such a package (``config/`` in cookiecutter-django, ``mysite/`` in
+    ``startproject``) wires the project together; it is not the code rules
+    are written for.
+    """
+    has_settings = (package_dir / "settings.py").is_file() or (package_dir / "settings").is_dir()
+    return has_settings and any(
+        (package_dir / name).is_file() for name in ("urls.py", "wsgi.py", "asgi.py")
+    )
+
+
+def package_candidates(structure: dict[str, object]) -> list[str]:
+    """Every top-level package detection found, largest first.
+
+    ``top_level_package`` is the first of them. When there are several, it
+    is only the largest, not necessarily the one that holds the project: a
+    Django project whose apps sit directly in the project folder (NetBox's
+    ``dcim``, ``ipam``, ``circuits`` ...) has no single package, and picking
+    the largest app would scope every rule to that one app.
+    """
+    candidates = structure.get("package_candidates")
+    return [name for name in candidates if isinstance(name, str)] if isinstance(candidates, list) else []
 
 
 def generate_architecture_py(structure: dict[str, object]) -> str:

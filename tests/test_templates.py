@@ -702,3 +702,111 @@ def test_template_names_complete_in_the_shell() -> None:
 
     names = [item.value for item in _complete_template_names(None, None, "c")]  # type: ignore[arg-type]
     assert names == ["celery-best-practices", "clean-architecture"]
+
+
+# --- package detection never guesses (NetBox: apps at the top level) -------------
+
+
+def _django_app(root: Path, name: str, *, extra: dict[str, str] | None = None) -> dict[str, str]:
+    files = {
+        f"{name}/__init__.py": "",
+        f"{name}/apps.py": "",
+        f"{name}/models.py": "",
+        f"{name}/views.py": f"from {name}.models import *\n",
+        f"{name}/migrations/__init__.py": "",
+        f"{name}/api/__init__.py": "",
+        f"{name}/api/views.py": "",
+    }
+    files.update(extra or {})
+    return files
+
+
+def _netbox_like(root: Path) -> Path:
+    """Django apps directly in the project folder, next to the settings package."""
+    files: dict[str, str] = {
+        "manage.py": "",
+        "netbox/__init__.py": "",
+        "netbox/settings.py": "",
+        "netbox/urls.py": "from dcim import views\nfrom ipam import views\n",
+    }
+    for app, size in (("dcim", 6), ("ipam", 2), ("circuits", 1)):
+        files.update(_django_app(root, app))
+        for index in range(size):
+            files[f"{app}/extra{index}.py"] = ""
+    _write_project(root, files)
+    return root
+
+
+def test_django_template_refuses_to_pick_one_of_several_top_level_apps(tmp_path: Path) -> None:
+    project = _netbox_like(tmp_path)
+
+    result = CliRunner().invoke(cli, ["add", "django-best-practices", str(project)])
+
+    assert result.exit_code == 1
+    assert "found 3 top-level packages (dcim, ipam, circuits)" in result.output
+    assert "look like Django apps" in result.output
+    assert "independent([...])" in result.output
+    assert not (project / "architecture.py").exists()
+
+
+def test_other_templates_ask_for_the_package_when_several_exist(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {"alpha/__init__.py": "", "alpha/a.py": "", "beta/__init__.py": "", "beta/b.py": ""},
+    )
+
+    result = CliRunner().invoke(cli, ["add", "layered-architecture", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "won't guess" in result.output
+    assert f"archetype add layered-architecture {tmp_path} --package NAME" in result.output
+
+
+@pytest.mark.parametrize("config_name", ["config", "mysite"])
+def test_settings_package_next_to_the_apps_package_is_not_ambiguous(
+    tmp_path: Path, config_name: str
+) -> None:
+    """cookiecutter-django (config/ + project/) and startproject (mysite/ + apps)."""
+    _write_project(
+        tmp_path,
+        {
+            f"{config_name}/__init__.py": "",
+            f"{config_name}/settings.py": "",
+            f"{config_name}/urls.py": "",
+            f"{config_name}/wsgi.py": "",
+            "shop/__init__.py": "",
+            **{key.replace("orders", "shop/orders", 1): value
+               for key, value in _django_app(tmp_path, "orders").items()},
+        },
+    )
+
+    assert templates.detect_package(tmp_path) == "shop"
+
+
+def test_configured_package_resolves_the_ambiguity(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "alpha/__init__.py": "",
+            "beta/__init__.py": "",
+            "archetype.toml": 'packages = ["beta"]\n',
+        },
+    )
+
+    assert templates.detect_package(tmp_path) == "beta"
+
+
+def test_explicit_package_that_is_one_django_app_warns(tmp_path: Path) -> None:
+    project = _netbox_like(tmp_path)
+
+    result = CliRunner().invoke(
+        cli, ["add", "django-best-practices", str(project), "--package", "dcim"]
+    )
+
+    assert "Warning: dcim looks like a single Django app" in result.output
+
+
+def test_single_package_is_still_detected(tmp_path: Path) -> None:
+    _write_project(tmp_path, {"myapp/__init__.py": "", "myapp/api.py": "", "tests/__init__.py": ""})
+
+    assert templates.detect_package(tmp_path) == "myapp"

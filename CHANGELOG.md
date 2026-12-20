@@ -126,6 +126,40 @@
   (`Did you mean 'workers'?`). Such keys used to be ignored silently. (#166)
 
 ### Fixed
+- `archetype check` no longer passes when it cannot see the project's own
+  imports. Run from a repository root whose code lives in `backend/app` and
+  imports itself as `app`, it used to resolve none of those imports and
+  report every rule as passing. It now stops with an error that lists the
+  imports it could not resolve, names the folder the code imports from, and
+  says how to fix it. When only part of the project is affected (a vendored
+  library, say), it is a warning, which fails the run under `--strict`.
+  `init --infer`, `add` and `migrate` refuse in the same case instead of
+  writing rules that check nothing, pytest reports a collection error, and
+  `archetype.run()` raises `IncompleteAnalysisError`. `doctor` shows the
+  count as `Unresolved own imports`.
+- `archetype check` no longer edits the project's `.gitignore`. The cache is
+  now a `.archetype_cache/` folder that ignores itself (its own `.gitignore`
+  and a `CACHEDIR.TAG`), and `check` no longer leaves a `__pycache__` next to
+  `architecture.py`. A cache file left by an older version is replaced.
+- `archetype add` no longer picks the largest of several top-level packages
+  when the project has several. On a Django project whose apps sit in the
+  project folder (NetBox), the Django template was written for one app and
+  treated its subpackages as apps, so the other apps went unchecked. It now
+  lists the packages and asks for `--package`, explains when the packages
+  are Django apps the template cannot cover, and warns when `--package`
+  names a single Django app. A Django settings package (`config/`) next to
+  the apps package no longer counts, and `packages` in `archetype.toml`
+  settles the choice. `init` and `doctor` say when there are several.
+- `init --infer` reports far fewer false "leaks". It used to flag the
+  lightest import of every loop between packages as "most likely an
+  accident", which on real projects often pointed the wrong way: Poetry's
+  CLI calling its installer, Django's `apps` using `utils`, NetBox's URL
+  configuration importing every app. An import is now reported as a
+  possible leak only when the evidence holds: it is not only inside
+  functions, it does not come mostly from an entry point or a module that
+  wires packages together, the reverse route stands on its own and clearly
+  outweighs it, and the opposite direction does not qualify too. The others
+  are counted in the summary. See "Possible leaks" on the Writing rules page.
 - `--changed-from` now finds changed files when the project is in a
   subdirectory of the repository. Before, it built wrong paths, reported
   no violations and passed. It also includes staged, unstaged and untracked
@@ -174,6 +208,12 @@
   graph.
 
 ### Changed
+- The inference summary says `Possible leaks` instead of `Likely leaks`, and
+  the generated rules are grouped under "Possible leaks" and described as
+  worth a look, an accident or a deliberate shortcut, instead of "most
+  likely an accident".
+- The import graph cache moved from the `.archetype_cache` file to
+  `.archetype_cache/graph.pickle`; caches from older versions are rebuilt.
 - `no_cycles()` reports each group of modules that import each other (a
   strongly connected component) as one violation, with one short cycle
   through it, instead of one violation per cycle (#132). Its fingerprint is

@@ -140,7 +140,7 @@ How many rules run at the same time, in threads. Rules only read the import grap
 
 ### `cache`
 
-When `true`, the import graph is saved in `.archetype_cache` and reused while no Python file changes. Set it to `false` to rebuild every time.
+When `true`, the import graph is saved in the `.archetype_cache/` folder and reused while no Python file changes. The folder ignores itself in Git, so the project's own files, `.gitignore` included, are never edited. Set it to `false` to rebuild every time.
 
 ### `include_type_checking_imports`
 

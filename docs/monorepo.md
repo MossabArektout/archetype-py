@@ -51,7 +51,7 @@ General
 Summary: 1 passed, 0 failed, 0 warned, 0 skipped, 1 total rules.
 ```
 
-Running `archetype check .` at the repository root looks for `repo/architecture.py`, and fails with `architecture.py not found` if there isn't one. Each project's configuration (`archetype.toml` or `[tool.archetype]`) is also read from that project's folder.
+Running `archetype check .` at the repository root looks for `repo/architecture.py`, and fails with `architecture.py not found` if there isn't one. If you do put an `architecture.py` at the root while the code imports its modules from a plain subfolder, such as `from app.models import User` for code in `backend/app/`, archetype stops with an error that names that folder (`archetype check backend`) instead of checking rules against imports it cannot resolve. See [troubleshooting](faq.md#error-n-imports-of-the-projects-own-modules-did-not-resolve). Each project's configuration (`archetype.toml` or `[tool.archetype]`) is also read from that project's folder.
 
 Give rules names that include the project, such as `orders-api-must-not-import-db`. Names then stay unique in combined reports, SARIF files and baselines.
 
