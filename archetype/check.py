@@ -46,6 +46,7 @@ from archetype.config import (
     load_check_config,
     resolve_packages,
     top_level_modules_out_of_scope,
+    warn_unknown_rule_policies,
 )
 from archetype.dsl.query import load_project
 from archetype.infer import Inference, build_inferred_architecture, summarize_names
@@ -467,6 +468,9 @@ def check(
         click.echo(f"Warning: Left out of scope: {', '.join(left_out)}", err=True)
 
     _exec_architecture_file(project_path, architecture_file)
+    warn_unknown_rule_policies(
+        config, (getattr(func, "_rule_name", func.__name__) for func in registry.rules)
+    )
 
     if rule_filter:
         available = [getattr(func, "_rule_name", func.__name__) for func in registry.rules]

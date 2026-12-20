@@ -26,7 +26,11 @@ from typing import TypeVar, cast
 
 from archetype.analysis.coverage import require_scope_coverage
 from archetype.analysis.models import RuleResult, Violation
-from archetype.config import load_check_config, resolve_packages
+from archetype.config import (
+    load_check_config,
+    resolve_packages,
+    warn_unknown_rule_policies,
+)
 from archetype.init import detect_project_structure
 from archetype.project import Project, using_project
 from archetype.reporter import format_results_json
@@ -193,6 +197,11 @@ def run(
             _load_rules_file(rules_file, project_root)
         else:
             use(rules)
+        if settings is not None:
+            warn_unknown_rule_policies(
+                settings,
+                (getattr(func, "_rule_name", func.__name__) for func in rule_registry.rules),
+            )
         results = rule_registry.run_all(
             group_filter=effective_group,
             workers=effective_workers or 1,

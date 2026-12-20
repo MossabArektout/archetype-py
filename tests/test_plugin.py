@@ -182,6 +182,27 @@ def test_plugin_rule_policy_off_reports_skipped_test(pytester) -> None:
     result.stdout.fnmatch_lines(["*1 skipped*"])
 
 
+def test_plugin_warns_when_a_rules_policy_names_no_rule(pytester) -> None:
+    """Printed output is hidden during collection, so it is a pytest warning."""
+    _write_simple_project(pytester.path)
+    (pytester.path / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "@rule('main-not-db')\n"
+        "def _main_not_db() -> None:\n"
+        "    imports('simple_project.main').must_not_import('simple_project.db')\n",
+        encoding="utf-8",
+    )
+    (pytester.path / "archetype.toml").write_text(
+        '[rules]\n"main-not-bd" = "off"\n', encoding="utf-8"
+    )
+
+    result = pytester.runpytest_inprocess("-p", "no:cacheprovider")
+
+    result.stdout.fnmatch_lines(
+        ["*archetype: unknown rule 'main-not-bd' in archetype.toml*Did you mean 'main-not-db'?*"]
+    )
+
+
 def test_plugin_shows_allowed_set_summary_once_for_must_only_import_from(pytester) -> None:
     _write_simple_project(pytester.path)
     (pytester.path / "architecture.py").write_text(

@@ -12,7 +12,7 @@ import pytest
 from archetype.analysis.allow import clear_allowed_imports
 from archetype.analysis.coverage import IncompleteAnalysisError, require_scope_coverage
 from archetype.analysis.models import RuleResult
-from archetype.config import load_check_config, resolve_packages
+from archetype.config import load_check_config, resolve_packages, unknown_rule_policies
 from archetype.dsl.query import clear_pattern_diagnostics, get_pattern_diagnostics
 from archetype.project import Project, using_project
 from archetype.reporter import format_violation
@@ -92,6 +92,13 @@ class ArchetypeFile(pytest.File):
         # unrelated architecture.py, such as a model definition, is left
         # alone). Its rules must not pass on imports the graph cannot see.
         if rule_registry.rules:
+            # Output printed while collecting is hidden; a pytest warning
+            # shows in the run's warnings summary.
+            for message in unknown_rule_policies(
+                config,
+                (getattr(func, "_rule_name", func.__name__) for func in rule_registry.rules),
+            ):
+                self.warn(pytest.PytestWarning(f"archetype: {message}"))
             try:
                 require_scope_coverage(project.graph, project_root)
             except IncompleteAnalysisError as exc:

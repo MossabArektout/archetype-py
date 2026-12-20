@@ -1212,7 +1212,7 @@ def test_cli_defaults_from_archetype_toml_are_applied(
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
         "from archetype import group, rule\n\n\nwith group('core'):\n"
-        "    @rule('noop')\n    def _noop() -> None:\n        return None\n",
+        "    @rule('api-not-db')\n    def _noop() -> None:\n        return None\n",
         encoding="utf-8",
     )
     (project_path / "archetype.toml").write_text(

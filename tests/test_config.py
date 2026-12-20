@@ -8,7 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from archetype.check import cli
-from archetype.config import load_check_config
+from archetype.config import load_check_config, unknown_rule_policies
 
 
 @pytest.mark.parametrize(
@@ -345,3 +345,73 @@ def test_cli_check_warns_about_unknown_key(tmp_path: Path) -> None:
         "Warning: unknown key 'exclud' in [tool.archetype.check]. "
         "Did you mean 'exclude'?" in result.output
     )
+
+
+@pytest.mark.parametrize(
+    ("file_name", "content", "label"),
+    [
+        ("archetype.toml", '[rules]\n"api-not-db" = "warning"\n', "archetype.toml [rules]"),
+        (
+            "pyproject.toml",
+            '[tool.archetype.rules]\n"api-not-db" = "warning"\n',
+            "[tool.archetype.rules]",
+        ),
+    ],
+)
+def test_unknown_rule_policies_names_the_typo_and_suggests_the_rule(
+    tmp_path: Path, file_name: str, content: str, label: str
+) -> None:
+    (tmp_path / file_name).write_text(content, encoding="utf-8")
+    config = load_check_config(tmp_path)
+
+    assert unknown_rule_policies(config, ["api-not-db", "other"]) == []
+    assert unknown_rule_policies(config, ["api-must-not-import-db", "api-not-dbs"]) == [
+        f"unknown rule 'api-not-db' in {label}; its policy is not applied. "
+        "Did you mean 'api-not-dbs'?"
+    ]
+
+
+def test_unknown_rule_policies_without_a_close_match_has_no_suggestion(tmp_path: Path) -> None:
+    (tmp_path / "archetype.toml").write_text('[rules]\n"legacy" = "off"\n', encoding="utf-8")
+
+    [message] = unknown_rule_policies(load_check_config(tmp_path), ["no-import-cycles"])
+
+    assert message == "unknown rule 'legacy' in archetype.toml [rules]; its policy is not applied."
+
+
+def test_check_warns_when_a_rules_policy_names_no_rule(tmp_path: Path) -> None:
+    """Regression: a misspelled policy was ignored without a word.
+
+    The rule then failed the run although the configuration says it should
+    only warn, and nothing pointed at the typo.
+    """
+    package = tmp_path / "myapp"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "api.py").write_text("from myapp import db\n", encoding="utf-8")
+    (package / "db.py").write_text("", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "\n"
+        "@rule('api-must-not-import-db')\n"
+        "def api_must_not_import_db() -> None:\n"
+        "    imports('myapp.api').must_not_import('myapp.db')\n",
+        encoding="utf-8",
+    )
+    config_file = tmp_path / "archetype.toml"
+    config_file.write_text('[rules]\n"api-must-not-import-bd" = "warning"\n', encoding="utf-8")
+
+    result = CliRunner().invoke(cli, ["check", str(tmp_path), "--no-cache"])
+
+    assert result.exit_code == 1
+    assert (
+        "Warning: unknown rule 'api-must-not-import-bd' in archetype.toml [rules]; "
+        "its policy is not applied. Did you mean 'api-must-not-import-db'?"
+    ) in result.output
+
+    config_file.write_text('[rules]\n"api-must-not-import-db" = "warning"\n', encoding="utf-8")
+
+    result = CliRunner().invoke(cli, ["check", str(tmp_path), "--no-cache"])
+
+    assert result.exit_code == 0
+    assert "unknown rule" not in result.output

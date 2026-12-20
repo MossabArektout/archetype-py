@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import sys
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,9 @@ class CheckConfig:
     include_type_checking_imports: bool | None = None
     packages: list[str] | None = None
     strict: bool | None = None
+    # Where the settings were read from ("archetype.toml" or
+    # "[tool.archetype]"), for messages; None when there is no config.
+    source: str | None = None
 
 
 _CHECK_KEYS = frozenset(
@@ -280,7 +284,38 @@ def _parse_check_config(
         include_type_checking_imports=include_type_checking_imports,
         packages=packages,
         strict=strict,
+        source=scope,
     )
+
+
+def unknown_rule_policies(config: CheckConfig, rule_names: Iterable[str]) -> list[str]:
+    """Describe each ``[rules]`` entry that names no rule the rules file defines.
+
+    Call it once ``architecture.py`` has registered its rules. A policy is
+    matched to a rule by exact name, so a misspelled one is never applied:
+    the rule keeps its own severity, and a rule meant to be a warning or off
+    fails the run with nothing saying why.
+    """
+    if not config.rule_policies:
+        return []
+    known = sorted(set(rule_names))
+    label = _subtable_label(config.source or "configuration", "rules")
+    messages = []
+    for name in config.rule_policies:
+        if name in known:
+            continue
+        message = f"unknown rule '{name}' in {label}; its policy is not applied."
+        matches = difflib.get_close_matches(name, known)
+        if matches:
+            message += f" Did you mean '{matches[0]}'?"
+        messages.append(message)
+    return messages
+
+
+def warn_unknown_rule_policies(config: CheckConfig, rule_names: Iterable[str]) -> None:
+    """Print a warning for each ``[rules]`` entry that names no rule (see above)."""
+    for message in unknown_rule_policies(config, rule_names):
+        print(f"Warning: {message}", file=sys.stderr)
 
 
 def load_check_config(project_root: Path) -> CheckConfig:

@@ -234,6 +234,24 @@ def test_run_matches_the_cli_json_output(tmp_path: Path) -> None:
     assert json.loads(cli_result.output) == json.loads(json.dumps(report.to_dict()))
 
 
+def test_run_warns_when_a_rules_policy_names_no_rule(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_root = _layered_project(tmp_path, api_imports_db=True)
+    (project_root / "architecture.py").write_text(_API_MUST_NOT_IMPORT_DB, encoding="utf-8")
+    (project_root / "archetype.toml").write_text(
+        '[rules]\n"api-must-not-import-bd" = "warning"\n', encoding="utf-8"
+    )
+
+    report = archetype.run(project_root)
+
+    assert not report.passed
+    assert (
+        "Warning: unknown rule 'api-must-not-import-bd' in archetype.toml [rules]; "
+        "its policy is not applied. Did you mean 'api-must-not-import-db'?"
+    ) in capsys.readouterr().err
+
+
 def test_rule_errors_are_recorded_on_the_result_not_raised(tmp_path: Path) -> None:
     project_root = _layered_project(tmp_path, api_imports_db=False)
 

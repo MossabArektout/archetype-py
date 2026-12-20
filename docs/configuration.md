@@ -168,7 +168,7 @@ policy = "off"
 | `"warning"` | Violations are reported, but don't fail the run or pytest. |
 | `"off"` | The rule is skipped without running. |
 
-Names must match the name passed to `@rule("...")` exactly. Both forms above are equivalent; the table form leaves room for more options later.
+Names must match the name passed to `@rule("...")` exactly. A name that matches no rule is reported as a warning, with the closest rule name, since its policy is never applied. Both forms above are equivalent; the table form leaves room for more options later.
 
 `archetype.run()` accepts the same overrides as its `policies` argument, and they take precedence over the file.
 
