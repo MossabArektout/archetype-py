@@ -334,7 +334,10 @@ def cli() -> None:
     "changed_from",
     type=str,
     default=None,
-    help="Limit reported violations to files changed from the given ref (branch or SHA).",
+    help=(
+        "Limit reported violations to files changed since the branch left the given "
+        "ref (branch or SHA), including uncommitted and untracked files."
+    ),
 )
 @click.option(
     "--github-annotations",

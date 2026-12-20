@@ -58,7 +58,7 @@ For large repositories, check only what a pull request changed:
 archetype check . --changed-from origin/main
 ```
 
-Only violations in files changed since `origin/main` are reported. Cycle and transitive-dependency violations are reported when any file along the path changed.
+Only violations in files changed since your branch left `origin/main` are reported, including changes you haven't committed yet and new files Git doesn't track. It works when the project is in a subdirectory of the repository too. Cycle and transitive-dependency violations are reported when any file along the path changed.
 
 ## 4. Tighten gradually
 
