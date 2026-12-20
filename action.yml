@@ -20,7 +20,7 @@ inputs:
     required: false
     default: "3.11"
   version:
-    description: "archetype-py version to install, e.g. '0.4.0'. Defaults to the latest release on PyPI."
+    description: "archetype-py version to install, e.g. '1.0.0', or 'latest' for the newest release on PyPI. Defaults to the version of this action's tag, so @v1.0.0 installs 1.0.0."
     required: false
     default: ""
   args:
@@ -54,24 +54,49 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
+    # Inputs reach the scripts below as environment variables, never as
+    # script text: a value pasted into a script could run commands.
     - name: Install Archetype
       shell: bash
+      env:
+        ARCHETYPE_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
         python -m pip install --upgrade pip
-        if [ -n "${{ inputs.version }}" ]; then
-          pip install "archetype-py==${{ inputs.version }}"
-        else
+        if [ -z "$ARCHETYPE_VERSION" ]; then
+          # The version this copy of the action belongs to, so a ref such as
+          # @v1.0.0 installs 1.0.0, not whatever release is newest.
+          ARCHETYPE_VERSION="$(python -c 'import os, tomllib; print(tomllib.load(open(os.path.join(os.environ["GITHUB_ACTION_PATH"], "pyproject.toml"), "rb"))["project"]["version"])')"
+        fi
+        if [ "$ARCHETYPE_VERSION" = "latest" ]; then
           pip install archetype-py
+        else
+          pip install "archetype-py==$ARCHETYPE_VERSION"
         fi
 
     - name: Run architecture checks
-      shell: bash
+      shell: python
+      env:
+        ARCHETYPE_PATH: ${{ inputs.path }}
+        ARCHETYPE_ARGS: ${{ inputs.args }}
+        ARCHETYPE_ANNOTATIONS: ${{ inputs.github-annotations }}
       run: |
-        set -euo pipefail
-        annotation_flag=""
-        if [ "${{ inputs.github-annotations }}" = "true" ] \
-          && archetype check --help | grep -q -- '--github-annotations'; then
-          annotation_flag="--github-annotations"
-        fi
-        archetype check "${{ inputs.path }}" $annotation_flag ${{ inputs.args }}
+        import os
+        import shlex
+        import subprocess
+        import sys
+
+        command = ["archetype", "check", os.environ["ARCHETYPE_PATH"]]
+        if os.environ["ARCHETYPE_ANNOTATIONS"] == "true":
+            check_help = subprocess.run(
+                ["archetype", "check", "--help"], capture_output=True, text=True
+            ).stdout
+            if "--github-annotations" in check_help:
+                command.append("--github-annotations")
+        # Split `args` the way a shell would (quotes group words), without
+        # running anything in it.
+        try:
+            command += shlex.split(os.environ["ARCHETYPE_ARGS"])
+        except ValueError as exc:
+            sys.exit(f"Error: could not read the `args` input ({exc}): {os.environ['ARCHETYPE_ARGS']}")
+        sys.exit(subprocess.run(command).returncode)

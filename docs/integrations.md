@@ -35,7 +35,7 @@ Inputs (all optional):
 |---|---|---|
 | `path` | `.` | Path to the project to check. |
 | `python-version` | `3.11` | Python version to run Archetype with. |
-| `version` | latest | Pin a specific `archetype-py` version. |
+| `version` | the action's version | The `archetype-py` version to install, such as `1.0.0`, or `latest` for the newest release. |
 | `args` | *(none)* | Extra arguments appended to `archetype check`, e.g. `--format json`. |
 | `github-annotations` | `true` | Emit inline PR annotations when supported. |
 | `checkout` | `true` | Set to `false` if your job already has its own `actions/checkout` step. |
@@ -52,8 +52,11 @@ The action is versioned with the package: every release tag from `v0.6.0`
 onward can be used as the ref, so bump it the same way you would any other
 dependency. Its definition lives in [`action.yml`](https://github.com/MossabArektout/archetype-py/blob/main/action.yml) at the root
 of this repository, so `main` is always the newest unreleased behavior and
-tagged releases are what's safe to depend on in CI. By default the action
-installs the latest `archetype-py` from PyPI; set `version` to pin it too.
+tagged releases are what's safe to depend on in CI. The tag also decides
+which `archetype-py` is installed: `@v1.0.0` installs 1.0.0 from PyPI, so
+upgrading the action is the only thing that upgrades archetype. Set
+`version: latest` to always get the newest release instead. Tags up to
+`v0.7.1` predate this and install the newest release unless `version` is set.
 
 <details>
 <summary>Or, define the job by hand (equivalent, more control)</summary>

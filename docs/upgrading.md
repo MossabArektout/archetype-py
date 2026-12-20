@@ -4,7 +4,7 @@ archetype is in beta (0.x), so a minor release can change behavior. This page li
 
 ## How to upgrade
 
-1. Pin the version you use, in your dev dependencies and in CI (`version:` for the [GitHub Action](integrations.md#github-actions)), so upgrades happen when you choose.
+1. Pin the version you use, in your dev dependencies and in CI (for the [GitHub Action](integrations.md#github-actions), its tag pins it), so upgrades happen when you choose.
 2. Upgrade, then run `archetype check .` locally.
 3. If you use a [baseline](concepts.md#baselines) and old violations show up as new, the way a violation is located or worded has changed. Regenerate the baseline with `--write-baseline`, and review the diff before committing it.
 
