@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import traceback
 import uuid
 from pathlib import Path
 from typing import TypeVar
@@ -206,6 +207,26 @@ def _is_rules_file_error(exc: SyntaxError, architecture_file: Path) -> bool:
         return architecture_file.samefile(exc.filename)
     except (OSError, ValueError):
         return False
+
+
+def _describe_rules_file_error(exc: Exception, architecture_file: Path) -> str:
+    """Return the end of the error for an exception raised while architecture.py ran.
+
+    That is `` (line N): Type: message``, where N is the last line of
+    architecture.py the traceback passes through: where the error was raised,
+    or the call or import in architecture.py that led to it. Without such a
+    line, it is ``: Type: message``.
+    """
+    rules_file = architecture_file.resolve()
+    line = None
+    for frame, frame_line in traceback.walk_tb(exc.__traceback__):
+        try:
+            if Path(frame.f_code.co_filename).resolve() == rules_file:
+                line = frame_line
+        except (OSError, ValueError):
+            continue
+    text = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    return f" (line {line}): {text}" if line is not None else f": {text}"
 
 
 @click.group()
@@ -652,7 +673,10 @@ def _exec_architecture_file(project_path: Path, architecture_file: Path) -> None
         if isinstance(exc, SyntaxError) and _is_rules_file_error(exc, architecture_file):
             message = format_rules_syntax_error(architecture_file, exc)
         else:
-            message = f"failed to import architecture.py from {architecture_file}: {exc}"
+            message = (
+                f"failed to import architecture.py from {architecture_file}"
+                f"{_describe_rules_file_error(exc, architecture_file)}"
+            )
         click.echo(f"Error: {message}", err=True)
         raise SystemExit(1) from exc
     finally:

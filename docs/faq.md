@@ -70,7 +70,7 @@ Archetype looks for `architecture.py` in the path you pass to `archetype check`.
 
 ### `Error: failed to import architecture.py`
 
-`architecture.py` raised an exception while archetype loaded it, so no rule ran. The message after the colon is the original exception. Common causes:
+`architecture.py` raised an exception while archetype loaded it, so no rule ran. The message gives the line of `architecture.py` the error came from, then the exception's type and message, such as `(line 2): ModuleNotFoundError: No module named 'acme_rules'`. Common causes:
 
 - An import in `architecture.py` that isn't installed in the environment archetype runs in, such as a [shared rule pack](rules.md#shared-inheritable-rule-packs). Install it, or run archetype from the project's environment.
 - A syntax error or typo. Run `python architecture.py` to see the full traceback.

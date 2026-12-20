@@ -255,6 +255,33 @@ def test_cli_reports_syntax_error_in_imported_helper(tmp_path: Path) -> None:
     assert "Traceback" not in result.output
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # Raised inside a function: the line of the raise, not of the call.
+        (
+            "def layers():\n    return {'api': 1}['db']\n\nLAYERS = layers()\n",
+            "architecture.py (line 2): KeyError: 'db'",
+        ),
+        ("import not_installed_rule_pack\n", "(line 1): ModuleNotFoundError: No module named"),
+        ("\n\nraise RuntimeError()\n", "architecture.py (line 3): RuntimeError\n"),
+    ],
+)
+def test_cli_reports_where_and_what_architecture_py_raised(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    """Regression: only the exception's message was shown, without type or line."""
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(source, encoding="utf-8")
+
+    result = CliRunner().invoke(cli, ["check", str(project_path)])
+
+    assert result.exit_code == 1
+    assert "Error: failed to import architecture.py from" in result.output
+    assert expected in result.output
+    assert "Traceback" not in result.output
+
+
 def test_cli_reports_invalid_file_encoding_without_traceback(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     unreadable_file = project_path / "simple_project" / "bad_encoding.py"
