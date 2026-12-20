@@ -127,6 +127,35 @@ def test_build_import_graph_reports_invalid_python_source(tmp_path: Path) -> Non
     assert "run archetype with that Python version" in message
 
 
+@pytest.mark.parametrize(
+    ("layout", "relative"),
+    [("flat", "app/legacy.py"), ("src", "app/legacy.py"), ("flat", "app/old scripts/legacy.py")],
+)
+def test_parse_error_suggests_an_exclude_pattern_that_works(
+    tmp_path: Path, layout: str, relative: str
+) -> None:
+    """Regression: one Python 2 file stopped the run, and nothing said how to leave it out."""
+    analysis_root = tmp_path / "src" if layout == "src" else tmp_path
+    package = analysis_root / "app"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    legacy = analysis_root / relative
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_text('print "python 2"\n', encoding="utf-8")
+    extra = {"project_root_override": tmp_path} if layout == "src" else {}
+
+    with pytest.raises(ImportGraphBuildError) as excinfo:
+        build_import_graph(analysis_root, **extra)
+
+    message = str(excinfo.value)
+    argument = f'"{relative}"' if " " in relative else relative
+    assert f"--exclude {argument} on the command line" in message
+    assert f'exclude = ["{relative}"] in archetype.toml or [tool.archetype]' in message
+
+    graph = build_import_graph(analysis_root, exclude_patterns=[relative], **extra)
+    assert "app" in graph.nodes
+
+
 def test_build_import_graph_reports_rules_file_syntax_error_without_version_hint(
     tmp_path: Path,
 ) -> None:

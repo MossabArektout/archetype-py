@@ -277,8 +277,30 @@ def format_rules_syntax_error(file_path: Path, exc: SyntaxError) -> str:
     return f"{file_path.name} has a syntax error{location}: {exc.msg}"
 
 
-def _parse_python_file(file_path: Path, *, is_rules_file: bool = False) -> ast.AST:
-    """Read and parse a Python file, raising ImportGraphBuildError on failure."""
+def _exclude_hint(file_path: Path, exclude_root: Path | None) -> str:
+    """Say how to leave a file out, with a pattern that matches exactly that file."""
+    pattern = file_path.as_posix()
+    if exclude_root is not None:
+        try:
+            pattern = file_path.resolve().relative_to(exclude_root.resolve()).as_posix()
+        except ValueError:
+            pass
+    argument = f'"{pattern}"' if " " in pattern else pattern
+    return (
+        " If the file is not part of your code (a Python 2 script, a template), leave it out: "
+        f'--exclude {argument} on the command line, or exclude = ["{pattern}"] '
+        "in archetype.toml or [tool.archetype]."
+    )
+
+
+def _parse_python_file(
+    file_path: Path, *, is_rules_file: bool = False, exclude_root: Path | None = None
+) -> ast.AST:
+    """Read and parse a Python file, raising ImportGraphBuildError on failure.
+
+    ``exclude_root`` is the folder exclude patterns are matched against; the
+    error for a file that does not parse suggests excluding it from there.
+    """
     try:
         source = read_source(file_path)
     except OSError as exc:
@@ -294,6 +316,7 @@ def _parse_python_file(file_path: Path, *, is_rules_file: bool = False) -> ast.A
             f"archetype reads code with the Python it runs on ({running}). "
             "If this file is valid in a newer Python, for example generic "
             "syntax like def f[T](), run archetype with that Python version."
+            + _exclude_hint(file_path, exclude_root)
         ) from exc
 
 
@@ -647,6 +670,7 @@ def build_import_graph(
         tree = _parse_python_file(
             file_path,
             is_rules_file=(file_path.resolve() == rules_file),
+            exclude_root=root,
         )
 
         for node, kind in _iter_import_nodes(tree):
