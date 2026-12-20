@@ -381,27 +381,41 @@ def using_registry(target: RuleRegistry) -> Iterator[RuleRegistry]:
         _active_registry.reset(token)
 
 
+def _make_rule(
+    name: str,
+    func: RuleFn,
+    *,
+    group_name: str | None,
+    timeout: float | None = None,
+) -> RuleFn:
+    """Turn ``func`` into a rule named ``name`` without registering it.
+
+    ``@rule`` registers the result at once; presets hand theirs to ``use()``.
+    """
+    setattr(func, "_rule_name", name)
+    setattr(func, "_group", group_name)
+    setattr(func, "_timeout", timeout)
+
+    @wraps(func)
+    def wrapped() -> None | RuleResult:
+        return _invoke(func)
+
+    setattr(wrapped, "_rule_name", name)
+    setattr(wrapped, "_group", group_name)
+    setattr(wrapped, "_timeout", timeout)
+    if getattr(func, "_skipped", False):
+        setattr(wrapped, "_skipped", True)
+        setattr(wrapped, "_skip_reason", getattr(func, "_skip_reason", None))
+    if getattr(func, "_since_date", None) is not None:
+        setattr(wrapped, "_since_date", getattr(func, "_since_date"))
+    return wrapped
+
+
 def rule(name: str, *, timeout: float | None = None) -> Callable[[RuleFn], RuleFn]:
     """Decorator for registering architecture rules with a display name."""
 
     def decorator(func: RuleFn) -> RuleFn:
-        group_name = _get_current_group()
-        setattr(func, "_rule_name", name)
-        setattr(func, "_group", group_name)
-        setattr(func, "_timeout", timeout)
-
-        @wraps(func)
-        def wrapped() -> None | RuleResult:
-            return _invoke(func)
-
-        setattr(wrapped, "_rule_name", name)
-        setattr(wrapped, "_group", group_name)
-        setattr(wrapped, "_timeout", timeout)
-        if getattr(func, "_skipped", False):
-            setattr(wrapped, "_skipped", True)
-            setattr(wrapped, "_skip_reason", getattr(func, "_skip_reason", None))
-        if getattr(func, "_since_date", None) is not None:
-            setattr(wrapped, "_since_date", getattr(func, "_since_date"))
+        wrapped = _make_rule(name, func, group_name=_get_current_group(), timeout=timeout)
         active_registry().register(wrapped)
         return wrapped
 
@@ -436,7 +450,11 @@ def use(*sources: object) -> None:
 
     Each argument may be a module (every ``@rule``-decorated function found
     in it is registered), a single rule function, or an iterable of rule
-    functions.
+    functions, such as a preset from :mod:`archetype.presets`:
+
+        from archetype.presets import layered
+
+        use(layered(["api", "services", "db"], root="myapp"))
 
     Unlike a bare ``import``, calling ``use()`` is safe to repeat: Python
     only executes a module's top-level code — including ``@rule``
