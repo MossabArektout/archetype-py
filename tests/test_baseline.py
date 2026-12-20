@@ -66,3 +66,56 @@ def test_baseline_keeps_distinct_messages_without_a_single_import(
     assert counts == ViolationCounts(total=3, new=2, suppressed=1)
     assert rule.violations == [different, direct]
     assert rule.suppressed_violations == [moved]
+
+
+def test_baseline_matches_a_fingerprinted_finding_by_its_fingerprint(tmp_path: Path) -> None:
+    original = Violation(
+        "a",
+        Path("a.py"),
+        1,
+        "a imports b imports a",
+        edge_files=(Path("a.py"), Path("b.py")),
+        target="b",
+        fingerprint="a, b, c",
+    )
+    rule = RuleResult("no-cycles", passed=False, violations=[original])
+    path = tmp_path / "baseline.json"
+    write_baseline(path, build_baseline_payload([rule], tmp_path))
+
+    # Same group, shown through another cycle from another module.
+    reshown = replace(
+        original, module="c", file=Path("c.py"), message="c imports a imports c", target="a"
+    )
+    grown = replace(original, fingerprint="a, b, c, d")
+    unkeyed = replace(original, fingerprint=None)
+    same_rule = replace(rule, violations=[grown, unkeyed, reshown])
+    counts = apply_baseline([same_rule], load_baseline(path), tmp_path)
+
+    assert counts == ViolationCounts(total=3, new=2, suppressed=1)
+    assert same_rule.suppressed_violations == [reshown]
+    assert same_rule.violations == [grown, unkeyed]
+
+
+def test_baseline_writes_a_fingerprint_only_when_the_finding_has_one(tmp_path: Path) -> None:
+    keyed = Violation("a", Path("a.py"), 1, "a imports b imports a", fingerprint="a, b")
+    plain = Violation("shop.api", Path("api.py"), 4, "missing handler")
+    payload = build_baseline_payload(
+        [RuleResult("check", passed=False, violations=[keyed, plain])], tmp_path
+    )
+
+    entries = {entry["module"]: entry for entry in payload["violations"]}
+    assert entries["a"]["fingerprint"] == "a, b"
+    assert "fingerprint" not in entries["shop.api"]
+
+
+def test_baseline_rejects_a_fingerprint_that_is_not_a_string(tmp_path: Path) -> None:
+    path = tmp_path / "baseline.json"
+    path.write_text(
+        '{"version": 1, "violations": [{"rule": "r", "group": null, "since_date": null,'
+        ' "module": "a", "target": null, "file": "a.py", "line": 1, "message": "m",'
+        ' "fingerprint": 3}]}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="'fingerprint' must be a string or null"):
+        load_baseline(path)

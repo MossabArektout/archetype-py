@@ -640,7 +640,7 @@ def test_no_cycles_stops_enumerating_on_a_heavily_tangled_graph(tmp_path: Path) 
 
     started = time.perf_counter()
     with pytest.raises(AssertionError) as excinfo:
-        no_cycles("tangle")
+        no_cycles("tangle", report="cycles")
     elapsed = time.perf_counter() - started
 
     assert elapsed < 10
@@ -668,7 +668,7 @@ def test_no_cycles_reports_each_tangled_group_once(tmp_path: Path) -> None:
 
     violations = excinfo.value.violations
     assert [violation.module.split(".")[0] for violation in violations] == ["big", "small"]
-    assert "in 2 group(s) of modules" in str(excinfo.value)
+    assert str(excinfo.value) == "Detected 2 group(s) of modules that import each other in a cycle."
 
 
 # --- cycles that close only through imports inside functions ------------------

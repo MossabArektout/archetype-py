@@ -74,6 +74,7 @@ The graph's nodes are your project's own modules only. Imports of the standard l
 - **Give every violation a real location.** For a violation about one import, use `project.import_location(source, target)`. For a violation about a whole file, use `file=project.module_file(module)` and `line=0`: reports show the file without a line number. Reports, baselines, SARIF and GitHub annotations all use the location.
 - **Set `target` for a violation about one import.** Pass the imported module, as in `Violation(..., target=imported)`. The text report then reads `imports <target>` under the location, and JSON and SARIF include it, like the built-in rules.
 - **Otherwise, write the message as what's wrong.** Without a `target`, the text report shows your message under the location, such as `imports requests, an I/O library.`
+- **Set `fingerprint` when the location and message can change but the finding doesn't.** A [baseline](concepts.md#baselines) then matches the violation by rule and fingerprint alone. `no_cycles()` uses it for each group of modules that import each other: the group's sorted modules, as in `fingerprint=", ".join(sorted(modules))`. Leave it unset otherwise: the module, target, file and message already identify most findings.
 
 ## Cookbook
 

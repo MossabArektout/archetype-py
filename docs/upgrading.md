@@ -8,6 +8,10 @@ archetype is in beta (0.x), so a minor release can change behavior. This page li
 2. Upgrade, then run `archetype check .` locally.
 3. If you use a [baseline](concepts.md#baselines) and old violations show up as new, the way a violation is located or worded has changed. Regenerate the baseline with `--write-baseline`, and review the diff before committing it.
 
+## Unreleased
+
+- **`no_cycles()` reports each group of modules that import each other once**, instead of each cycle. A group with 40 cycles is now one violation, with the imports to remove. A baseline records the group by its modules, so it no longer breaks when the cycle shown changes. Cycle entries in an existing baseline don't match the new violations: regenerate the baseline with `--write-baseline`. To keep one violation per cycle, and your existing baseline entries, pass `report="cycles"`. See [import cycles](rules.md#import-cycles).
+
 ## 0.7.0
 
 - **Imports under `if TYPE_CHECKING:` are no longer checked.** They never run, so they no longer cause layer violations or import cycles. Violations that came only from type hints disappear. To keep checking them, set [`include_type_checking_imports = true`](configuration.md#include_type_checking_imports).

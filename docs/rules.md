@@ -36,7 +36,7 @@ Patterns use module names, not file paths: `myapp.api`, not `src/myapp/api.py`. 
 | `imports(src).must_not_import(target)` | A module in `src` directly imports a module in `target`. |
 | `imports(src).must_not_depend_on(target)` | A module in `src` reaches `target` through any chain of imports, including the packages whose `__init__.py` runs. The JSON message shows the full path, e.g. `myapp.api.users → myapp.services.auth → myapp.db.session`. |
 | `imports(src).must_only_import_from(*allowed)` | A module in `src` imports one of your modules outside the `allowed` patterns. With `allow_external=[...]`, also a standard library or third-party package outside that list. |
-| `imports(src).has_no_cycles()` / `no_cycles(pattern)` | The selected modules import each other in a loop. `no_cycles(pattern, allow_init_cycles=True)` allows a package and its own submodule importing each other. See [package init cycles](#package-init-cycles). |
+| `imports(src).has_no_cycles()` / `no_cycles(pattern)` | The selected modules import each other in a loop. `no_cycles()` reports each group of modules that import each other once, with the imports to remove; see [import cycles](#import-cycles). `no_cycles(pattern, allow_init_cycles=True)` allows a package and its own submodule importing each other. See [package init cycles](#package-init-cycles). |
 | `imports(src).max_depth(n)` | An import reaches more than `n` dotted segments deep. See [depth and coupling](#import-depth-and-coupling-limits). |
 | `imports(src).fan_in_at_most(n)` / `fan_out_at_most(n)` | A module is imported by, or imports, more than `n` modules. |
 | `layers([...]).are_ordered()` | A lower layer imports a higher one. With `indirect=True`, also through modules outside the layers. See [strict layering](#strict-layering-no-skipping) and [indirect imports](#indirect-imports). |
@@ -345,6 +345,34 @@ For checks that follow chains of imports (`must_not_depend_on()`, and `indirect=
 Cycle checks do not take `allow=`; for the Flask-style package cycle, see [package init cycles](#package-init-cycles).
 
 **`Allow` or a baseline?** A [baseline](concepts.md#baselines) freezes debt you plan to fix, in a generated file. `Allow` records a decision that an import is fine, next to the rule it bends, with the reason.
+
+## Import cycles
+
+`no_cycles(pattern)` reports each group of modules that import each other in a loop as one violation. In graph terms, a group is a strongly connected component: every module in it can reach every other one through imports. One tangle can contain hundreds of cycles, but they all go away the same way, by removing imports inside the group, so the group is what the report shows:
+
+```text
+  ✗ no-cycles
+    3 modules import each other: myapp.billing, myapp.orders, myapp.shipping.
+    One way to break every cycle in this group is to remove these 2 imports: myapp/orders.py:1 (myapp.orders imports myapp.billing); myapp/shipping.py:1 (myapp.shipping imports myapp.orders).
+    - myapp/orders.py:1
+        myapp.orders → myapp.billing → myapp.orders
+```
+
+- **The modules of the group.** Up to five are named. In a larger group the most connected ones come first, since most of the cycles run through them.
+- **Imports to remove.** Removing them breaks every cycle in the group, and none of them is redundant: keep any one of them while removing the rest, and a cycle stays. It's one way to do it, not the only one: you can often keep one of these imports by removing others instead. Finding the smallest possible set is too slow on a large group, so it isn't always the smallest. Up to eight imports are named, and the rest are counted.
+- **One cycle as an example**, starting at the group's most connected module.
+
+A [baseline](concepts.md#baselines) records a group by its modules. The group stays suppressed while imports inside it change, and shows up as new when a module joins it, because then the tangle has grown. With `--changed-from`, a group is reported when any file in it changed.
+
+To list every cycle as its own violation instead, pass `report="cycles"`:
+
+```python
+@rule("no-cycles")
+def no_import_cycles() -> None:
+    no_cycles("myapp", report="cycles")
+```
+
+Each cycle is then one violation, and a baseline records each cycle separately. The group lines are still shown above the cycles. Listing stops after 1,000 cycles, since a heavily tangled package can have millions: above that, the report shows one violation per group, as without `report="cycles"`.
 
 ## Package init cycles
 
