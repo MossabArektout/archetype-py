@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import importlib
 import os
+import shutil
+import subprocess
 from datetime import date, datetime
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
-from archetype.analysis.git_utils import get_file_last_modified_date, parse_date_string
+from archetype.analysis.git_utils import (
+    get_file_last_modified_date,
+    get_files_modified_after,
+    parse_date_string,
+)
 from archetype.analysis.models import Violation
+from archetype.check import cli
 from archetype.dsl import query as query_module
 from archetype.rule import registry, rule, since
 
@@ -168,3 +176,78 @@ def test_passing_rule_still_passes_with_since_applied() -> None:
     assert results[0].passed is True
     assert results[0].violations == []
     assert results[0].since_date == "2099-01-01"
+
+
+_needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+_OLD_DATE = "2020-01-01T12:00:00"
+
+
+def _git(repo: Path, *args: str, when: str | None = None) -> None:
+    env = {**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when} if when else None
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env=env)
+
+
+def _old_repo(root: Path) -> Path:
+    """A project whose files were all last committed on 2020-01-01."""
+    files = {
+        "architecture.py": (
+            "from archetype import imports, rule, since\n"
+            "\n"
+            "@rule('db-must-not-import-api')\n"
+            "@since('2021-01-01')\n"
+            "def db_must_not_import_api() -> None:\n"
+            "    imports('myapp.db').must_not_import('myapp.api')\n"
+        ),
+        "myapp/__init__.py": "",
+        "myapp/api/__init__.py": "",
+        "myapp/api/views.py": "",
+        "myapp/db/__init__.py": "",
+        "myapp/db/models.py": "",
+    }
+    for relative, source in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    _git(root, "init", "-q")
+    _git(root, "config", "user.name", "Test")
+    _git(root, "config", "user.email", "test@example.com")
+    _git(root, "config", "commit.gpgsign", "false")
+    _git(root, "config", "core.autocrlf", "false")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "old", when=_OLD_DATE)
+    return root
+
+
+@_needs_git
+@pytest.mark.parametrize("staged", [False, True])
+def test_uncommitted_edit_to_an_old_file_counts_as_modified_today(
+    tmp_path: Path, staged: bool
+) -> None:
+    repo = _old_repo(tmp_path)
+    models = repo / "myapp" / "db" / "models.py"
+    models.write_text("from myapp.api import views\n", encoding="utf-8")
+    if staged:
+        _git(repo, "add", "myapp/db/models.py")
+
+    assert get_files_modified_after("2021-01-01", repo) == {models.resolve()}
+
+
+@_needs_git
+def test_since_rule_fails_on_an_uncommitted_violation_in_an_old_file(tmp_path: Path) -> None:
+    """Regression: a pre-commit hook passed a new violation in an old file."""
+    repo = _old_repo(tmp_path)
+    (repo / "myapp" / "db" / "models.py").write_text(
+        "from myapp.api import views\n", encoding="utf-8"
+    )
+    _git(repo, "add", "myapp/db/models.py")
+
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
+
+    assert result.exit_code == 1, result.output
+    assert "myapp/db/models.py:1" in result.output
+
+    # Once committed before the date, it is an old violation again.
+    _git(repo, "commit", "-q", "-m", "old violation", when=_OLD_DATE)
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
+
+    assert result.exit_code == 0, result.output

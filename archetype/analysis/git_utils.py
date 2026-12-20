@@ -72,11 +72,18 @@ def get_files_modified_after(
     *,
     exclude_patterns: Iterable[str] | None = None,
 ) -> set[Path]:
-    """Return Python files under project_root modified strictly after date_str."""
+    """Return Python files under project_root modified strictly after date_str.
+
+    A file with uncommitted changes, staged or not, counts as modified today:
+    its last commit date says nothing about the edit not yet committed, which
+    is exactly what a pre-commit hook checks.
+    """
     threshold = parse_date_string(date_str)
     resolved_root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
     modified_files: set[Path] = set()
+    uncommitted = _files_with_uncommitted_changes(resolved_root)
+    today = date.today()
 
     for root, dirs, files in os.walk(resolved_root):
         dirs[:] = [d for d in dirs if d not in _IGNORED_DIRS]
@@ -88,10 +95,30 @@ def get_files_modified_after(
             file_path = (root_path / filename).resolve()
             if is_path_excluded(file_path, resolved_root, normalized_excludes):
                 continue
-            if get_file_last_modified_date(file_path, resolved_root) > threshold:
+            if file_path in uncommitted:
+                last_modified = today
+            else:
+                last_modified = get_file_last_modified_date(file_path, resolved_root)
+            if last_modified > threshold:
                 modified_files.add(file_path)
 
     return modified_files
+
+
+def _files_with_uncommitted_changes(project_root: Path) -> set[Path]:
+    """Return files under project_root whose working copy differs from HEAD.
+
+    Covers staged and unstaged edits. Untracked files are not listed: they
+    have no commit, so their filesystem time is used already. Outside a git
+    repository, or before its first commit, the set is empty.
+    """
+    try:
+        # --relative: paths relative to project_root, leaving out files
+        # outside it. -z: paths as-is, without quoting non-ASCII names.
+        output = _run_git(["diff", "--name-only", "-z", "--relative", "HEAD", "--"], project_root)
+    except (OSError, subprocess.CalledProcessError):
+        return set()
+    return {(project_root / rel).resolve() for rel in output.split("\0") if rel}
 
 
 def _run_git(args: list[str], cwd: Path) -> str:
