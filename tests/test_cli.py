@@ -151,6 +151,10 @@ def test_cli_exits_one_when_architecture_file_missing(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "architecture.py not found" in result.output
     assert str(project_path / "architecture.py") in result.output
+    # The next step, with the path as it was typed.
+    argument = f'"{project_path}"' if " " in str(project_path) else str(project_path)
+    assert f"Create one with: archetype init {argument} --infer" in result.output
+    assert f"or archetype init {argument} for a starter file." in result.output
 
 
 def test_cli_exits_one_when_architecture_file_defines_no_rules(tmp_path: Path) -> None:

@@ -142,3 +142,64 @@ def test_cli_reports_uncommitted_violation_in_subdirectory_project(repo: Path) -
     assert result.exit_code == 1, result.output
     assert "(1 changed Python files)" in result.output
     assert "api-must-not-import-db" in result.output
+
+
+def _write_checked_project(root: Path) -> None:
+    _write(root / "shop" / "__init__.py", "")
+    _write(
+        root / "architecture.py",
+        "from archetype import rule\n\n@rule('noop')\ndef _noop() -> None:\n    pass\n",
+    )
+
+
+def test_cli_changed_from_outside_a_repository_says_so(tmp_path: Path) -> None:
+    _write_checked_project(tmp_path)
+
+    result = CliRunner().invoke(cli, ["check", str(tmp_path), "--changed-from", "main"])
+
+    assert result.exit_code == 1
+    assert "Error: --changed-from 'main' failed: fatal: not a git repository" in result.output
+    assert "Run archetype inside a git repository, or leave out --changed-from." in result.output
+    assert "exit status" not in result.output
+
+
+def test_cli_changed_from_unknown_ref_shows_git_message_and_fetch_hint(repo: Path) -> None:
+    _write_checked_project(repo / "app")
+
+    result = CliRunner().invoke(
+        cli, ["check", str(repo / "app"), "--changed-from", "origin/main"]
+    )
+
+    assert result.exit_code == 1
+    assert "Error: --changed-from 'origin/main' failed: fatal: Not a valid object name" in (
+        result.output
+    )
+    assert "git fetch origin main" in result.output
+    assert "fetch-depth: 0" in result.output
+    assert "exit status" not in result.output
+
+
+def test_cli_changed_from_in_a_shallow_clone_explains_the_missing_history(
+    repo: Path, tmp_path: Path
+) -> None:
+    """Regression: git prints nothing here, so the error was only an exit status."""
+    _git(repo, "checkout", "-q", "main")
+    _write(repo / "tool.py", "x = 2\n")
+    _git(repo, "commit", "-q", "-am", "main moves on")
+    clone = tmp_path / "clone"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "1", "--no-single-branch", repo.as_uri(), str(clone)],
+        check=True,
+        capture_output=True,
+    )
+    _git(clone, "checkout", "-q", "feat")
+    _write_checked_project(clone / "app")
+
+    result = CliRunner().invoke(
+        cli, ["check", str(clone / "app"), "--changed-from", "origin/main"]
+    )
+
+    assert result.exit_code == 1
+    assert "'origin/main' and HEAD have no commit in common in this clone" in result.output
+    assert "fetch-depth: 0" in result.output
+    assert "exit status" not in result.output

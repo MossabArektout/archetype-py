@@ -209,6 +209,41 @@ def _is_rules_file_error(exc: SyntaxError, architecture_file: Path) -> bool:
         return False
 
 
+def _changed_from_error(ref: str, exc: Exception) -> list[str]:
+    """Explain why --changed-from could not list the changed files, and what to do.
+
+    Returns the error line and, when there is one, a line with the fix.
+    """
+    if isinstance(exc, FileNotFoundError):
+        return [f"--changed-from '{ref}' needs git, and git was not found on PATH."]
+    if not isinstance(exc, subprocess.CalledProcessError):
+        return [f"unable to run git for --changed-from '{ref}': {exc}"]
+    details = exc.stderr or ""
+    if isinstance(details, bytes):
+        details = details.decode("utf-8", errors="replace")
+    details = details.strip()
+    if "not a git repository" in details:
+        return [
+            f"--changed-from '{ref}' failed: {details}",
+            "Run archetype inside a git repository, or leave out --changed-from.",
+        ]
+    command = exc.cmd if isinstance(exc.cmd, list) else []
+    if not details and exc.returncode == 1 and "merge-base" in command:
+        # merge-base prints nothing when the two have no commit in common,
+        # which in CI almost always means a shallow clone.
+        details = (
+            f"'{ref}' and HEAD have no commit in common in this clone, "
+            "which usually means its history is shallow"
+        )
+    remote, _, branch = ref.partition("/") if "/" in ref else ("origin", "", ref)
+    return [
+        f"--changed-from '{ref}' failed: {details or exc}",
+        f"Make sure '{ref}' and its history are in this clone: fetch it, for example "
+        f"git fetch {remote} {branch}, and in CI check out the full history "
+        "(fetch-depth: 0 with actions/checkout).",
+    ]
+
+
 def _describe_rules_file_error(exc: Exception, architecture_file: Path) -> str:
     """Return the end of the error for an exception raised while architecture.py ran.
 
@@ -409,6 +444,13 @@ def check(
             f"Error: architecture.py not found. Looked for: {architecture_file}",
             err=True,
         )
+        # The path as typed, so the command can be copied as it is.
+        path_argument = f'"{path}"' if " " in str(path) else str(path)
+        click.echo(
+            f"Create one with: archetype init {path_argument} --infer (rules inferred "
+            f"from your existing imports), or archetype init {path_argument} for a starter file.",
+            err=True,
+        )
         raise SystemExit(1)
 
     registry.clear()
@@ -563,7 +605,10 @@ def check(
                 exclude_patterns=effective_excludes,
             )
         except (FileNotFoundError, OSError, subprocess.CalledProcessError) as exc:
-            click.echo(f"Error: unable to run git diff for --changed-from '{changed_from}': {exc}", err=True)
+            headline, *hints = _changed_from_error(changed_from, exc)
+            click.echo(f"Error: {headline}", err=True)
+            for hint in hints:
+                click.echo(hint, err=True)
             raise SystemExit(1) from exc
         changed_files = filter_excluded_paths(
             changed_files,
