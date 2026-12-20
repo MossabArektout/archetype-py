@@ -11,6 +11,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archetype.analysis.files import write_atomically
 from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
 
 # Bump when the shape of the cached graph changes, so caches written by an
@@ -180,6 +181,6 @@ def save_cached_graph(
     cache_path = get_cache_path(project_root)
     try:
         _prepare_cache_dir(cache_path.parent)
-        cache_path.write_bytes(pickle.dumps((graph, signatures)))
+        write_atomically(cache_path, pickle.dumps((graph, signatures)))
     except Exception:  # noqa: BLE001
         return

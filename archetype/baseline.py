@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from archetype.analysis.files import write_atomically
 from archetype.analysis.models import RuleResult, Violation
 
 BASELINE_VERSION = 1
@@ -94,9 +95,9 @@ def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Map
 
 
 def write_baseline(path: Path, payload: Mapping[str, Any]) -> None:
-    """Write baseline JSON to disk."""
+    """Write baseline JSON to disk, so an interrupted write keeps the old file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_atomically(path, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def _coerce_str(value: Any, field_name: str, index: int) -> str:
