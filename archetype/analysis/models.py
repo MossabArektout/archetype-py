@@ -39,6 +39,12 @@ class Violation:
     # include it. Leave it as None for violations about a whole module (a
     # naming rule, a size limit): reports then show the message instead.
     target: str | None = None
+    # What identifies the finding in a baseline, for a finding whose module,
+    # location and message can change while it stays the same finding. A
+    # group of modules that import each other, for example, is the same
+    # group while the cycle shown for it changes. When set, a baseline
+    # matches the violation by rule and fingerprint alone.
+    fingerprint: str | None = None
 
 
 @dataclass(frozen=True)

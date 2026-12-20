@@ -48,6 +48,15 @@ def _violation_key(
     return (*prefix, None, file, message)
 
 
+def _fingerprint_key(
+    rule: str, group: str | None, since_date: str | None, fingerprint: str
+) -> _BaselineKey:
+    # The module, file and message are left out: a fingerprinted finding is
+    # the same finding while they change. The None padding keeps this key
+    # apart from the other shapes.
+    return (rule, group, since_date, None, None, None, None, fingerprint)
+
+
 def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Mapping[str, Any]:
     """Build a JSON-serializable baseline payload from current violations."""
     entries: list[dict[str, Any]] = []
@@ -55,18 +64,19 @@ def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Map
         if result.skipped or result.error is not None:
             continue
         for violation in result.violations:
-            entries.append(
-                {
-                    "rule": result.name,
-                    "group": result.group,
-                    "since_date": result.since_date,
-                    "module": violation.module,
-                    "target": _import_target(violation),
-                    "file": _normalize_violation_file(violation.file, project_root),
-                    "line": violation.line,
-                    "message": violation.message,
-                }
-            )
+            entry: dict[str, Any] = {
+                "rule": result.name,
+                "group": result.group,
+                "since_date": result.since_date,
+                "module": violation.module,
+                "target": _import_target(violation),
+                "file": _normalize_violation_file(violation.file, project_root),
+                "line": violation.line,
+                "message": violation.message,
+            }
+            if violation.fingerprint is not None:
+                entry["fingerprint"] = violation.fingerprint
+            entries.append(entry)
 
     entries.sort(
         key=lambda item: (
@@ -145,7 +155,10 @@ def load_baseline(path: Path) -> Counter[_BaselineKey]:
         file = _coerce_str(entry.get("file"), "file", index)
         _coerce_int(entry.get("line"), "line", index)
         message = _coerce_str(entry.get("message"), "message", index)
-        if "target" in entry:
+        fingerprint = _coerce_optional_str(entry.get("fingerprint"), "fingerprint", index)
+        if fingerprint is not None:
+            key = _fingerprint_key(prefix[0], prefix[1], prefix[2], fingerprint)
+        elif "target" in entry:
             key = _violation_key(prefix, target, file, message)
         else:
             # Legacy snapshots make no distinction between direct imports
@@ -177,8 +190,13 @@ def apply_baseline(
             total += 1
             prefix = (result.name, result.group, result.since_date, violation.module)
             file = _normalize_violation_file(violation.file, project_root)
-            key = _violation_key(prefix, _import_target(violation), file, violation.message)
-            if not baseline_counter[key]:
+            if violation.fingerprint is not None:
+                key = _fingerprint_key(
+                    result.name, result.group, result.since_date, violation.fingerprint
+                )
+            else:
+                key = _violation_key(prefix, _import_target(violation), file, violation.message)
+            if not baseline_counter[key] and violation.fingerprint is None:
                 # Only a legacy entry can match both kinds of finding.
                 key = (*prefix, file, violation.message)
             if baseline_counter[key] > 0:

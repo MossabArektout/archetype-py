@@ -3,6 +3,16 @@
 ## Unreleased
 
 ### Added
+- `no_cycles()` names, for each group of modules that import each other, a
+  set of imports whose removal breaks every cycle in it, with the file and
+  line of each (#197). None of them is redundant, but it is one way to break
+  the cycles, not the only one, and not always the smallest. Up to eight are
+  named and the rest counted.
+- `no_cycles(pattern, report="cycles")` reports each cycle as its own
+  violation, as before (#132).
+- `Violation.fingerprint`: when set, a baseline matches the violation by rule
+  and fingerprint alone, so its module, location and message can change.
+  Baseline files store it in a `fingerprint` field.
 - Architecture presets (#136). `archetype.presets` turns a common style into
   named rules with one call: `use(layered(["api", "services", "db"],
   root="myapp"))`. See the new "Architecture presets" page.
@@ -164,6 +174,15 @@
   graph.
 
 ### Changed
+- `no_cycles()` reports each group of modules that import each other (a
+  strongly connected component) as one violation, with one short cycle
+  through it, instead of one violation per cycle (#132). Its fingerprint is
+  the group's sorted modules: a baseline keeps it suppressed while the cycles
+  inside it change, and reports it again when a module joins it. Cycle entries
+  in existing baselines no longer match: regenerate the baseline, or pass
+  `report="cycles"` to keep the old violations. With `--changed-from`, a
+  group is reported when any of its files changed. Finding the groups doesn't
+  list any cycles, so the rule stays fast on heavily tangled code.
 - The root `architecture.py` is left out of the import graph; a module named
   `architecture.py` inside a package is still analyzed. In flat layouts,
   root scripts and `tests/` are no longer modules unless they are explicitly
