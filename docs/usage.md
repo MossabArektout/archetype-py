@@ -162,7 +162,7 @@ Use `doctor` when a rule does not behave as expected:
 archetype doctor .
 ```
 
-It reports the resolved analysis scope (the packages whose modules are graphed), detected layout, package roots, Python module count, import edge count, config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
+It reports the resolved analysis scope (the packages whose modules are graphed), detected layout, package roots, Python module count, import edge count, how many of the project's own imports did not resolve (and why), config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
 
 Export the import graph for debugging or documentation:
 
@@ -244,6 +244,7 @@ Archetype couldn't run when it prints an `Error: ...` line to stderr instead of 
 - `architecture.py` is missing, or raises an exception while it's imported
 - `archetype.toml` or the baseline file is invalid
 - no Python modules are found under the given path
+- at least as many of the project's own imports fail to resolve as resolve, because the code imports its modules from another folder than the one analyzed (see [troubleshooting](faq.md#error-n-imports-of-the-projects-own-modules-did-not-resolve))
 - `--changed-from` names a Git ref that doesn't exist
 
 Both cases exit with `1`, so CI fails either way. See [troubleshooting](faq.md#troubleshooting) for the common errors.

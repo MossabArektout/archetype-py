@@ -23,7 +23,6 @@ import networkx as nx
 
 from archetype.analysis.cache import (
     compute_file_signatures,
-    ensure_gitignore_entry,
     is_cache_valid,
     load_cached_graph,
     save_cached_graph,
@@ -127,7 +126,6 @@ class Project:
                     **build_kwargs,  # type: ignore[arg-type]
                 )
                 save_cached_graph(project_root, graph, current_signatures)
-                ensure_gitignore_entry(project_root)
 
         if not include_type_checking:
             graph = without_type_checking_imports(graph)

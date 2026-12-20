@@ -21,6 +21,7 @@ EXPECTED_STRUCTURE_KEYS = {
     "internal_paths",
     "total_python_files",
     "layout",
+    "package_candidates",
 }
 
 
@@ -133,6 +134,7 @@ def test_detect_project_structure_returns_unknown_layout_when_no_package_found(
         "internal_paths": [],
         "total_python_files": 0,
         "layout": "unknown",
+        "package_candidates": [],
     }
 
 

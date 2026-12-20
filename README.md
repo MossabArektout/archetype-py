@@ -83,11 +83,11 @@ archetype init . --infer
 ```text
 Analyzed shop: 25 modules, 22 internal imports, 8 top-level components.
 
-  Layers        api → services → repositories → db → core
-  Independent   billing, orders, shipping
-  Protected     core.internal (already leaking)
-  Cycles        found in 2 places (added as a warning)
-  Likely leaks  db → api (1×)
+  Layers          api → services → repositories → db → core
+  Independent     billing, orders, shipping
+  Protected       core.internal (already leaking)
+  Cycles          found in 2 places (added as a warning)
+  Possible leaks  db → api (1×)
 
 Wrote ./architecture.py: 5 rules, no failures today, 3 warnings pointing at problems that already exist.
 ```

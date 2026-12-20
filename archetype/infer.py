@@ -14,7 +14,8 @@ imports are rolled up into component-level dependencies, and from those:
   ``module().only_imported_within()`` rules,
 - a ``no_cycles()`` rule is added, as a warning when cycles already exist,
 - when two components import each other but one direction is rare, the rare
-  direction is flagged as a suspected leak (warning only).
+  direction is flagged as a possible leak (warning only), but only when the
+  evidence holds up: see ``_classify_leaks``.
 
 Every generated file is executed through the real rule engine before it is
 returned; any rule that would fail is downgraded to ``@warn``.
@@ -22,6 +23,7 @@ returned; any rule that would fail is downgraded to ``@warn``.
 
 from __future__ import annotations
 
+import heapq
 import keyword
 import re
 from dataclasses import dataclass, field
@@ -30,6 +32,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archetype.analysis.coverage import require_scope_coverage
 from archetype.analysis.imports import (
     IMPORT_KIND_LAZY,
     IMPORT_KIND_RUNTIME,
@@ -96,6 +99,17 @@ _MAX_EVIDENCE_LINES = 3
 # them removes at most a quarter of the imports inside that loop; otherwise the
 # packages are genuinely intertwined and are reported as tangled instead.
 _LEAK_RATIO = 3
+# A rare upward import is reported as a possible leak only when the reverse
+# route it closes a loop with stands on its own: either its weakest link
+# involves this many times as many modules as the import itself, or it is a
+# consistent chain of at least _LEAK_MIN_CHAIN imports between packages.
+_LEAK_MARGIN = 3
+_LEAK_MIN_CHAIN = 3
+# Modules that wire a program together rather than belong to one layer: their
+# imports run "upward" by design (Django's urls.py, a CLI entry point).
+_ENTRY_POINT_MODULES = frozenset(
+    {"__main__", "asgi", "bootstrap", "cli", "main", "manage", "settings", "urls", "wsgi"}
+)
 # Packages every layer may import (and that often import back, as Django
 # settings do). They are left out of the layer, leak and tangle analysis.
 _SHARED_COMPONENT_NAMES = {"conf", "config", "configuration", "constants", "settings"}
@@ -112,8 +126,10 @@ class ComponentEdge:
     target: str
     count: int
     locations: list[str]
-    # For a suspected leak: the existing dependency path it turns into a loop.
+    # For a possible leak: the existing dependency path it turns into a loop.
     closes: list[str] = field(default_factory=list)
+    # For a possible leak: how strongly the reverse route outweighs it.
+    evidence: float = 0.0
 
 
 @dataclass
@@ -144,7 +160,8 @@ class Inference:
     layers_adjacent: bool = False
     layers_leaky: bool = False
     enforced_layers: list[str] = field(default_factory=list)
-    # Suspected leaks that point upward inside the layer chain.
+    # Upward imports inside the layer chain (all of them, whether or not they
+    # are also reported as possible leaks).
     layer_leaks: list[ComponentEdge] = field(default_factory=list)
     # Set when the best layer order had too many upward imports to propose:
     # the order and how many imports went upward.
@@ -163,6 +180,10 @@ class Inference:
     lazy_only_cycles: int = 0
     tangled: list[list[str]] = field(default_factory=list)
     leaks: list[ComponentEdge] = field(default_factory=list)
+    # Imports that close a loop against the main direction but look
+    # deliberate (inside functions, from entry points or wiring modules) or
+    # whose direction the evidence cannot settle: not turned into rules.
+    leaks_set_aside: int = 0
     rules: list[InferredRule] = field(default_factory=list)
 
     @property
@@ -317,6 +338,133 @@ def _break_tangles(
     return leaks, tangled
 
 
+def _edge_strength(pairs: list[tuple[str, str]]) -> int:
+    """How broad a dependency is: the fewer of its importing and imported modules.
+
+    Four modules that all import one module (``django.apps``, an
+    ``exceptions`` module) are a narrow dependency, as is one module importing
+    four. Counting import pairs would call both "4"; neither says much about
+    which way the packages are meant to depend.
+    """
+    return min(len({source for source, _ in pairs}), len({target for _, target in pairs}))
+
+
+def _widest_route(
+    graph: nx.DiGraph, source: str, target: str, weight: str
+) -> tuple[int, list[str]]:
+    """The path from ``source`` to ``target`` whose weakest edge is strongest."""
+    best: dict[str, int] = {source: 1 << 30}
+    previous: dict[str, str] = {}
+    queue: list[tuple[int, str]] = [(-best[source], source)]
+    while queue:
+        width, node = heapq.heappop(queue)
+        width = -width
+        if node == target:
+            path = [node]
+            while path[-1] != source:
+                path.append(previous[path[-1]])
+            return width, path[::-1]
+        if width < best.get(node, 0):
+            continue
+        for successor in sorted(graph.successors(node)):
+            candidate = min(width, graph.edges[node, successor][weight])
+            if candidate > best.get(successor, 0):
+                best[successor] = candidate
+                previous[successor] = node
+                heapq.heappush(queue, (-candidate, successor))
+    return 0, []
+
+
+def _classify_leaks(
+    leak_edges: list[tuple[str, str]],
+    component_edges: dict[tuple[str, str], ComponentEdge],
+    layering_graph: nx.DiGraph,
+    rollup: dict[tuple[str, str], list[tuple[str, str]]],
+    graph: nx.DiGraph,
+    scope: str,
+) -> list[ComponentEdge]:
+    """Keep the cut imports whose direction the evidence settles, best first.
+
+    Cutting the lightest edge of every loop says *where* a loop could be
+    broken, not that the cut import is a mistake. Real projects show why:
+    Poetry's CLI imports each feature it runs once, lazily, while the
+    features import the CLI's exception classes, and Django's ``apps``
+    imports ``utils`` once while four ``utils`` modules import ``django.apps``.
+    A cut import is reported only when:
+
+    - at least one of its imports runs when the module loads: an import
+      inside a function is a deliberate choice, usually made to break this
+      very loop;
+    - most of it does not come from a module that wires the program
+      together: an entry point (``urls``, ``cli``, ``main``, a ``commands``
+      package) or a module importing most of the packages in its loop (a
+      GraphQL schema or search registry that gathers every app);
+    - the packages it points at reach back to its package without any other
+      cut import, through a route that clearly outweighs it: its weakest
+      link is ``_LEAK_MARGIN`` times broader, or it is a consistent chain of
+      at least ``_LEAK_MIN_CHAIN`` imports between packages;
+    - the opposite direction is not reported as well, which would mean the
+      evidence cannot tell which way the packages are meant to depend.
+    """
+    if not leak_edges:
+        return []
+    strengths: nx.DiGraph[str] = nx.DiGraph()
+    strengths.add_nodes_from(layering_graph.nodes)
+    cut = set(leak_edges)
+    for source, target in layering_graph.edges:
+        if (source, target) not in cut:
+            strengths.add_edge(source, target, strength=_edge_strength(rollup[(source, target)]))
+
+    group_of: dict[str, int] = {}
+    group_size: dict[int, int] = {}
+    for index, members in enumerate(nx.strongly_connected_components(layering_graph)):
+        group_size[index] = len(members)
+        for member in members:
+            group_of[member] = index
+    wires: dict[str, set[str]] = {}
+    for (source_component, target_component), pairs in rollup.items():
+        if group_of.get(source_component, -1) != group_of.get(target_component, -2):
+            continue
+        for source_module, _ in pairs:
+            wires.setdefault(source_module, set()).add(target_component)
+
+    def wires_the_program(module_name: str) -> bool:
+        parts = module_name.split(".")
+        if parts[-1] in _ENTRY_POINT_MODULES or "commands" in parts[:-1]:
+            return True
+        component = _component_of(module_name, scope)
+        others = group_size.get(group_of.get(component or "", -1), 1) - 1
+        return len(wires.get(module_name, ())) >= max(3, others / 2)
+
+    kept: list[ComponentEdge] = []
+    for source_component, target_component in leak_edges:
+        pairs = rollup[(source_component, target_component)]
+        if all(
+            graph.edges[pair].get("kind", IMPORT_KIND_RUNTIME) != IMPORT_KIND_RUNTIME
+            for pair in pairs
+        ):
+            continue
+        if 2 * sum(wires_the_program(module_name) for module_name, _ in pairs) >= len(pairs):
+            continue
+        strength = _edge_strength(pairs)
+        width, route = _widest_route(strengths, target_component, source_component, "strength")
+        if not route:
+            continue  # the loop closes only through other cut imports
+        if width < _LEAK_MARGIN * strength and not (
+            width >= strength and len(route) >= _LEAK_MIN_CHAIN + 1
+        ):
+            continue
+        leak = component_edges[(source_component, target_component)]
+        leak.closes = route
+        leak.evidence = width / strength
+        kept.append(leak)
+
+    reported = {(leak.source, leak.target) for leak in kept}
+    kept = [leak for leak in kept if (leak.target, leak.source) not in reported]
+    kept.sort(key=lambda leak: (-leak.evidence, leak.source, leak.target))
+    return kept
+
+
 def _is_adjacent_chain(chain: list[str], component_graph: nx.DiGraph) -> bool:
     position = {component: index for index, component in enumerate(chain)}
     for source, target in component_graph.edges:
@@ -468,9 +616,11 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
         without_leak = layering_graph.copy()
         without_leak.remove_edge(source_component, target_component)
         leak.closes = nx.shortest_path(without_leak, target_component, source_component)
-        inference.leaks.append(leak)
-    inference.leaks.sort(key=lambda leak: (leak.count, leak.source, leak.target))
-    inference.leaks = inference.leaks[:_MAX_LEAK_RULES]
+    confident = _classify_leaks(
+        leak_edges, component_edges, layering_graph, rollup, graph, scope
+    )
+    inference.leaks_set_aside = len(leak_edges) - len(confident)
+    inference.leaks = confident[:_MAX_LEAK_RULES]
 
     # Layers: the longest chain of direct downward dependencies. An upward
     # import between two chain members would close a loop, so once leaks are
@@ -672,7 +822,8 @@ def _build_rules(
             comment = [
                 "Dependencies flow top to bottom:",
                 *flow,
-                f"except that {upward_text} upward, most likely by accident:",
+                f"except that {upward_text} upward. That may be an accident or a",
+                "deliberate shortcut, so check before fixing:",
             ]
             for leak in inference.layer_leaks:
                 for location in leak.locations[:_MAX_EVIDENCE_LINES]:
@@ -680,7 +831,8 @@ def _build_rules(
                         f"  {_short(leak.source, scope)} -> {_short(leak.target, scope)} at {location}"
                     )
             comment.append(
-                f"{fix_text}, then remove @warn (and the rule above, which this one covers)."
+                f"To lock the layering in, {fix_text.lower()}, then remove @warn"
+                " (and the rule above, which this one covers)."
             )
             rules.append(
                 InferredRule(
@@ -775,7 +927,7 @@ def _build_rules(
             f"{_short(leak.source, scope)} -> {_short(leak.target, scope)} ({leak.count} {plural}) "
             "runs against the rest of the code",
             f"and closes a loop: {loop}.",
-            "Most likely an accident:",
+            "Worth a look: it may be an accident, or a deliberate shortcut.",
             *[f"  {location}" for location in leak.locations[:_MAX_EVIDENCE_LINES]],
         ]
         if len(leak.locations) > _MAX_EVIDENCE_LINES:
@@ -785,7 +937,7 @@ def _build_rules(
         rules.append(
             InferredRule(
                 name=f"{source_name}-must-not-import-{target_name}",
-                group="Suspected leaks",
+                group="Possible leaks",
                 call=[f"imports({_q(leak.source)}).must_not_import({_q(leak.target)})"],
                 comment=comment,
                 warn=True,
@@ -974,6 +1126,8 @@ def build_inferred_architecture(
         packages=packages,
         **build_kwargs,  # type: ignore[arg-type]
     )
+    # Never infer "no violations today" from an analysis that missed the code.
+    require_scope_coverage(graph, resolved_root)
     # Infer from production code only, but verify against the same graph
     # `archetype check` will see.
     production_graph = build_import_graph(

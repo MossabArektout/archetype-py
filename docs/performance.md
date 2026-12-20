@@ -23,7 +23,7 @@ Measured with Python 3.14 on Windows 11. The rules were `no_cycles`, `layers` an
 
 ## What makes it faster
 
-- **The cache.** These numbers are the worst case: a first run, or a run after files changed. An unchanged project reuses the cached graph from `.archetype_cache` instead of rebuilding it. See [Caching](concepts.md#caching).
+- **The cache.** These numbers are the worst case: a first run, or a run after files changed. An unchanged project reuses the cached graph from `.archetype_cache/` instead of rebuilding it. See [Caching](concepts.md#caching).
 
     Loading the graph for the same codebases, built fresh and read from the cache:
 

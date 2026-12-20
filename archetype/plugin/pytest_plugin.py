@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from archetype.analysis.allow import clear_allowed_imports
+from archetype.analysis.coverage import IncompleteAnalysisError, require_scope_coverage
 from archetype.analysis.models import RuleResult
 from archetype.config import load_check_config, resolve_packages
 from archetype.dsl.query import clear_pattern_diagnostics, get_pattern_diagnostics
@@ -53,6 +54,15 @@ class ArchetypeFile(pytest.File):
         module = importlib.util.module_from_spec(spec)
         with using_registry(rule_registry), using_project(project):
             spec.loader.exec_module(module)
+
+        # Only a file that registered rules is an archetype rules file (an
+        # unrelated architecture.py, such as a model definition, is left
+        # alone). Its rules must not pass on imports the graph cannot see.
+        if rule_registry.rules:
+            try:
+                require_scope_coverage(project.graph, project_root)
+            except IncompleteAnalysisError as exc:
+                raise self.CollectError(f"archetype: {exc}") from exc
 
         for rule_func in rule_registry.rules:
             rule_name = getattr(rule_func, "_rule_name", rule_func.__name__)

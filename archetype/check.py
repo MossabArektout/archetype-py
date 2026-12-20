@@ -24,6 +24,7 @@ from archetype.analysis.cache import (
     load_cached_graph,
 )
 from archetype.analysis.codeowners import load_codeowners
+from archetype.analysis.coverage import format_scope_coverage, scope_coverage
 from archetype.analysis.git_utils import get_files_changed_from
 from archetype.analysis.imports import (
     ImportGraphBuildError,
@@ -52,6 +53,7 @@ from archetype.init import (
     detect_project_structure,
     find_existing_architecture_py,
     generate_architecture_py,
+    package_candidates,
     write_architecture_py,
 )
 from archetype.reporter import (
@@ -423,7 +425,7 @@ def check(
     use_cache = True if effective_cache is None else effective_cache
     effective_packages = resolve_packages(project_path, config.packages or [])
     try:
-        load_project(
+        loaded_project = load_project(
             project_path,
             src_root=src_root,
             no_cache=not use_cache,
@@ -434,6 +436,22 @@ def check(
     except ImportGraphBuildError as exc:
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
+
+    # Fail rather than pass vacuously when the code imports its own modules
+    # from a different root than the one analyzed: those imports resolve to
+    # nothing, so every rule would pass without seeing them.
+    loaded_graph = getattr(loaded_project, "graph", None)
+    coverage = scope_coverage(loaded_graph) if loaded_graph is not None else None
+    coverage_warned = False
+    if coverage is not None and not coverage.is_complete:
+        headline, *details = format_scope_coverage(coverage, project_path)
+        label = "Error" if coverage.is_blocking else "Warning"
+        click.echo(f"{label}: {headline}", err=True)
+        for line in details:
+            click.echo(line, err=True)
+        if coverage.is_blocking:
+            raise SystemExit(1)
+        coverage_warned = True
 
     # A restricted scope can silently drop top-level modules (e.g. an
     # ``app.py`` next to a packaged ``models/``). Tooling modules such as
@@ -600,7 +618,9 @@ def check(
             results, project_root=project_path, codeowners=codeowners
         ):
             click.echo(annotation, err=True)
-    raise SystemExit(1 if failed or (effective_strict and warned) else 0)
+    raise SystemExit(
+        1 if failed or (effective_strict and (warned or coverage_warned)) else 0
+    )
 
 
 def _exec_architecture_file(project_path: Path, architecture_file: Path) -> None:
@@ -616,8 +636,12 @@ def _exec_architecture_file(project_path: Path, architecture_file: Path) -> None
 
     module = importlib.util.module_from_spec(spec)
     original_sys_path = list(sys.path)
+    original_dont_write_bytecode = sys.dont_write_bytecode
     try:
         sys.path.insert(0, str(project_path))
+        # A check reads the project: leave no __pycache__ beside architecture.py
+        # (or beside the project modules it imports).
+        sys.dont_write_bytecode = True
         spec.loader.exec_module(module)
     except Exception as exc:  # noqa: BLE001
         if isinstance(exc, SyntaxError) and _is_rules_file_error(exc, architecture_file):
@@ -628,6 +652,7 @@ def _exec_architecture_file(project_path: Path, architecture_file: Path) -> None
         raise SystemExit(1) from exc
     finally:
         sys.path = original_sys_path
+        sys.dont_write_bytecode = original_dont_write_bytecode
 
 
 def _config_source(project_path: Path) -> str:
@@ -739,11 +764,23 @@ def doctor(path: Path) -> None:
     if left_out:
         click.echo(f"Left out of scope: {', '.join(left_out)}")
     click.echo(f"Layout: {structure.get('layout')}")
-    click.echo(f"Package: {structure.get('top_level_package') or 'not detected'}")
+    doctor_candidates = package_candidates(structure)
+    package_note = (
+        f" (largest of {len(doctor_candidates)} top-level packages: "
+        f"{', '.join(doctor_candidates[:6])}{', ...' if len(doctor_candidates) > 6 else ''})"
+        if len(doctor_candidates) > 1
+        else ""
+    )
+    click.echo(f"Package: {structure.get('top_level_package') or 'not detected'}{package_note}")
     click.echo(f"Analysis root: {_relative_or_absolute(analysis_root, project_path)}")
     click.echo(f"Python files: {structure.get('total_python_files')}")
     click.echo(f"Modules discovered: {graph.number_of_nodes()}")
     click.echo(f"Import edges discovered: {graph.number_of_edges()}")
+    coverage = scope_coverage(graph)
+    click.echo(f"Unresolved own imports: {coverage.missed}")
+    if not coverage.is_complete:
+        for line in format_scope_coverage(coverage, project_path):
+            click.echo(f"  {line}")
     click.echo(f"Cache: {cache_status} ({_relative_or_absolute(cache_path, project_path)})")
 
     click.echo("Excludes:")
@@ -1037,7 +1074,7 @@ def _echo_inference_summary(inference: Inference) -> None:
             f" ({leak.count}×)"
             for leak in inference.leaks
         ]
-        rows.append(("Likely leaks", ", ".join(leaks)))
+        rows.append(("Possible leaks", ", ".join(leaks)))
 
     width = max(len(label) for label, _ in rows)
     for label, value in rows:
@@ -1048,6 +1085,15 @@ def _echo_inference_summary(inference: Inference) -> None:
         click.echo(
             f"\n  Note: {count} {noun} the {scope} package itself, which hides what they "
             "use from import rules."
+        )
+    if inference.leaks_set_aside:
+        count = inference.leaks_set_aside
+        noun, verb = ("import closes", "looks") if count == 1 else ("imports close", "look")
+        click.echo(
+            f"\n  Note: {count} more {noun} a loop between packages but {verb} deliberate"
+            " or ambiguous\n  (inside functions, from entry points or modules that wire"
+            " packages together),\n  so no leak rule was written for them."
+            " See https://archetype-py.com/rules/#possible-leaks"
         )
 
 
@@ -1156,6 +1202,13 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
     else:
         click.echo("  Layout:  unknown")
     click.echo(f"  Package: {package_name if package_name is not None else 'not detected'}")
+    candidates = package_candidates(structure)
+    if len(candidates) > 1:
+        click.echo(
+            f"  Note: {len(candidates)} top-level packages found ({', '.join(candidates[:6])}"
+            f"{', ...' if len(candidates) > 6 else ''}); the starter rules use the largest, "
+            f"{package_name}. Edit them if your code lives elsewhere."
+        )
 
     detected_layers = list(structure.get("detected_layers", []))
     if detected_layers:
@@ -1344,7 +1397,13 @@ def add(
         raise SystemExit(0)
 
     project_path = path.resolve()
-    package_name = package or templates.detect_package(project_path)
+    try:
+        package_name = package or templates.detect_package(
+            project_path, template, display_path=str(path)
+        )
+    except templates.TemplateError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
     if package_name is None:
         click.echo(
             f"Error: could not detect a Python package in {path}. Pass the package the "
@@ -1353,6 +1412,9 @@ def add(
         )
         raise SystemExit(1)
 
+    app_warning = templates.django_app_as_package_warning(project_path, package_name, template)
+    if app_warning is not None:
+        click.echo(f"Warning: {app_warning}", err=True)
     try:
         templates.validate_package_name(package_name)
         graph, analysis_root = templates.load_graph(project_path)

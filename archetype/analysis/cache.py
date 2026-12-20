@@ -15,7 +15,7 @@ from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_
 
 # Bump when the shape of the cached graph changes, so caches written by an
 # older version are rebuilt instead of reused.
-GRAPH_FORMAT_VERSION = 3
+GRAPH_FORMAT_VERSION = 4
 _GRAPH_FORMAT_KEY = "__archetype_graph_format__"
 _ANALYZER_VERSION_KEY = "__archetype_version__"
 _DISTRIBUTION_NAME = "archetype-py"
@@ -53,9 +53,45 @@ def _version_string(value: object) -> str | None:
     return (value.strip() or None) if isinstance(value, str) else None
 
 
+CACHE_DIR_NAME = ".archetype_cache"
+_CACHE_FILE_NAME = "graph.pickle"
+_CACHE_GITIGNORE = "# Created by archetype automatically.\n*\n"
+# https://bford.info/cachedir/ : backup and archiving tools skip a tagged directory.
+_CACHEDIR_TAG = (
+    "Signature: 8a477f597d28d172789f06886806bc55\n"
+    "# This file is a cache directory tag created by archetype.\n"
+    "# For information about cache directory tags, see https://bford.info/cachedir/\n"
+)
+
+
+def get_cache_dir(project_root: Path) -> Path:
+    """Return the directory archetype keeps its cache in."""
+    return project_root.resolve() / CACHE_DIR_NAME
+
+
 def get_cache_path(project_root: Path) -> Path:
     """Return the cache file path for a project."""
-    return project_root.resolve() / ".archetype_cache"
+    return get_cache_dir(project_root) / _CACHE_FILE_NAME
+
+
+def _prepare_cache_dir(cache_dir: Path) -> None:
+    """Create the cache directory so that it ignores itself.
+
+    The directory carries its own ``.gitignore`` (``*``) and a ``CACHEDIR.TAG``,
+    as pytest, mypy and ruff do, so nothing in the project, its ``.gitignore``
+    included, is ever written. Archetype 0.7 and earlier kept the cache in a
+    single *file* of the same name; that file is only ever archetype's own
+    cache, so it is replaced.
+    """
+    if cache_dir.is_file():
+        cache_dir.unlink()
+    cache_dir.mkdir(exist_ok=True)
+    gitignore = cache_dir / ".gitignore"
+    if not gitignore.exists():
+        gitignore.write_text(_CACHE_GITIGNORE, encoding="utf-8")
+    tag = cache_dir / "CACHEDIR.TAG"
+    if not tag.exists():
+        tag.write_text(_CACHEDIR_TAG, encoding="utf-8")
 
 
 def _content_signature(file_path: Path) -> str:
@@ -110,7 +146,7 @@ def load_cached_graph(
 ) -> tuple[nx.DiGraph | None, _Signatures | None]:
     """Load a cached graph and signatures if available and validly readable."""
     cache_path = get_cache_path(project_root)
-    if not cache_path.exists():
+    if not cache_path.is_file():
         return None, None
 
     try:
@@ -143,29 +179,7 @@ def save_cached_graph(
     """Persist graph/signatures cache, ignoring any write failures."""
     cache_path = get_cache_path(project_root)
     try:
+        _prepare_cache_dir(cache_path.parent)
         cache_path.write_bytes(pickle.dumps((graph, signatures)))
-    except Exception:  # noqa: BLE001
-        return
-
-
-def ensure_gitignore_entry(project_root: Path) -> None:
-    """Ensure .archetype_cache is present in project .gitignore."""
-    gitignore_path = project_root.resolve() / ".gitignore"
-    entry = ".archetype_cache"
-
-    try:
-        if not gitignore_path.exists():
-            gitignore_path.write_text(f"{entry}\n", encoding="utf-8")
-            return
-
-        content = gitignore_path.read_text(encoding="utf-8")
-        lines = content.splitlines()
-        if entry in lines:
-            return
-
-        if content and not content.endswith("\n"):
-            content += "\n"
-        content += f"{entry}\n"
-        gitignore_path.write_text(content, encoding="utf-8")
     except Exception:  # noqa: BLE001
         return

@@ -309,3 +309,45 @@ def test_plugin_checks_code_that_is_not_excluded(pytester) -> None:
     result = pytester.runpytest_inprocess("-q", "-p", "no:cacheprovider")
 
     result.assert_outcomes(failed=1)
+
+
+def _write_misrooted_project(root: Path) -> None:
+    """Code in backend/app that imports itself as `app`, checked from the root."""
+    for relative, source in {
+        "backend/app/__init__.py": "",
+        "backend/app/api.py": "from app import db\n",
+        "backend/app/db.py": "from app import models\n",
+        "backend/app/models.py": "",
+    }.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+
+
+def test_plugin_refuses_to_pass_rules_on_unresolved_imports(pytester) -> None:
+    """Regression: the pytest path must not pass vacuously either."""
+    _write_misrooted_project(pytester.path)
+    (pytester.path / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "@rule('api-not-db')\n"
+        "def api_not_db():\n"
+        "    imports('backend.app.api').must_not_import('backend.app.db')\n",
+        encoding="utf-8",
+    )
+
+    result = pytester.runpytest_inprocess("-q", "-p", "no:cacheprovider")
+
+    assert result.ret != 0
+    result.stdout.fnmatch_lines(["*did not resolve*", "*archetype check backend*"])
+
+
+def test_plugin_ignores_unrelated_architecture_py_in_a_misrooted_project(pytester) -> None:
+    """A model-definition architecture.py registers no rules: no archetype error."""
+    _write_misrooted_project(pytester.path)
+    (pytester.path / "architecture.py").write_text("LAYERS = [64, 128]\n", encoding="utf-8")
+    (pytester.path / "test_ok.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+
+    result = pytester.runpytest_inprocess("-q", "-p", "no:cacheprovider")
+
+    assert result.ret == 0
+    result.stdout.no_fnmatch_line("*did not resolve*")

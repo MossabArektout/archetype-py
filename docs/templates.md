@@ -47,7 +47,9 @@ Checked against your code: 6 passing, 0 failing.
 Run archetype check . to enforce them.
 ```
 
-1. **It finds your package.** Templates are written for a package called `myapp`. `archetype add` renames it to the package `archetype init` detects, the one with the most Python files (under `src/` for a src layout). Pass `--package NAME` to choose another, such as `--package mycompany.billing`.
+1. **It finds your package, or asks.** Templates are written for a package called `myapp`. `archetype add` renames it to your project's package: the one top-level package (under `src/` for a src layout), or the one listed in `packages` in [`archetype.toml`](configuration.md#packages). A Django settings package (settings plus `urls.py`, `wsgi.py` or `asgi.py`, like cookiecutter-django's `config/`) doesn't count. When several packages remain, `archetype add` doesn't guess: it lists them and asks for `--package NAME`, such as `--package mycompany.billing`.
+
+    Django projects whose apps sit directly in the project folder (`dcim/`, `ipam/`, `circuits/` next to `manage.py`, as in NetBox) have no package that holds the apps, and `django-best-practices` expects one (`mysite/billing`, `mysite/orders`). Passing one of the apps as `--package` would treat that app's subpackages (`dcim.api`, `dcim.tests`) as apps, so `archetype add` says so instead, and a warning repeats it if you pass one anyway. To keep top-level apps apart, list them in an [`independent([...])`](rules.md#independent-packages) rule.
 2. **It leaves out what you don't have.** A template lists every module its pattern may use: `selectors`, `forms`, `apis`... A pattern that matches no module in your project is commented out, so the first run has no "matched 0 modules" warnings. The comment stays in the file: uncomment the line when you add those modules. Use `--keep-missing` to keep every pattern instead (useful when you are starting a new project and will create the modules next).
 3. **It never touches your rules.** The template goes at the end of `architecture.py`, between two marker comments. If there is no `architecture.py`, it is created.
 

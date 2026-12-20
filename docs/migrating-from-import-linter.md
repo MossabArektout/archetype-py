@@ -254,7 +254,7 @@ Both tools use `*` for one name and `**` for any number of names, but they match
 | `lint-imports` | `archetype check .` |
 | `lint-imports --contract <id>` (can be repeated) | `archetype check . --rule <name>` (can be repeated), or `--group <name>` for the rules in one `group()`. |
 | Several configuration files in one run | Not supported: one `architecture.py` per run. Run `archetype check path/to/project` once per project. |
-| Cache in `.import_linter_cache`, `--cache-dir`, `--no-cache` | Cache in `.archetype_cache`, `--no-cache` |
+| Cache in `.import_linter_cache`, `--cache-dir`, `--no-cache` | Cache in a `.archetype_cache/` folder that ignores itself in Git, `--no-cache` |
 
 ## Feature comparison
 

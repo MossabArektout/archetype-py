@@ -2463,3 +2463,37 @@ def test_cli_group_and_rule_with_no_overlap_exits_one(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "no rules match both group 'A' and rule 'rule-b'." in result.output
+
+
+@pytest.mark.parametrize("existing_gitignore", [None, "build/\n"])
+def test_check_leaves_project_files_untouched(
+    tmp_path: Path, existing_gitignore: str | None
+) -> None:
+    """Regression: `archetype check` used to create or append to .gitignore,
+    and left a __pycache__ next to architecture.py."""
+    project_path = _make_project_copy(tmp_path)
+    (project_path / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "@rule('api-not-db')\n"
+        "def api_not_db():\n"
+        "    imports('simple_project.api').must_not_import('simple_project.main')\n",
+        encoding="utf-8",
+    )
+    if existing_gitignore is not None:
+        (project_path / ".gitignore").write_text(existing_gitignore, encoding="utf-8")
+
+    def snapshot() -> dict[str, bytes]:
+        return {
+            str(path.relative_to(project_path)): path.read_bytes()
+            for path in project_path.rglob("*")
+            if path.is_file() and ".archetype_cache" not in path.parts
+        }
+
+    before = snapshot()
+    runner = CliRunner()
+    for _ in range(2):  # a cold run writes the cache, a warm run reads it
+        result = runner.invoke(cli, ["check", str(project_path)])
+        assert result.exit_code == 0, result.output
+
+    assert snapshot() == before
+    assert (project_path / ".archetype_cache" / ".gitignore").is_file()
