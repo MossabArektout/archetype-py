@@ -98,7 +98,16 @@ archetype add --list                  # django, fastapi, flask, celery, layered,
 archetype add django-best-practices   # thin views, services and selectors, private app internals
 ```
 
-See [rule templates](https://github.com/MossabArektout/archetype-py/blob/main/docs/templates.md).
+See [rule templates](https://github.com/MossabArektout/archetype-py/blob/main/docs/templates.md). Or enforce a whole style with one line of `architecture.py`:
+
+```python
+from archetype import use
+from archetype.presets import layered
+
+use(layered(["api", "services", "repositories", "db"], root="myapp"))
+```
+
+`hexagonal()` and `django_apps()` work the same way. See [architecture presets](https://github.com/MossabArektout/archetype-py/blob/main/docs/presets.md).
 
 ## What You Can Check
 
