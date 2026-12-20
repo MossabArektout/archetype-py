@@ -3,6 +3,26 @@
 ## Unreleased
 
 ### Added
+- Architecture presets (#136). `archetype.presets` turns a common style into
+  named rules with one call: `use(layered(["api", "services", "db"],
+  root="myapp"))`. See the new "Architecture presets" page.
+  - `layered(layers, root=...)`: layers point down (`adjacent=True` also
+    forbids skipping a layer, `indirect=True` follows chains through other
+    modules), and no import cycles under `root`.
+  - `hexagonal(domain=..., application=..., adapters=...)`: dependencies
+    point inward, the domain imports only itself, and optionally no listed
+    framework (`forbid_external_in_domain=[...]`), ports that depend only on
+    the domain (`ports=...`), and independent adapters.
+  - `django_apps(root, shared=[...])`: apps never import one another except
+    through shared code, which may be a whole app, a package elsewhere or one
+    part of an app; shared code imports no app; no import cycles.
+    `shared=["mysite.*.models"]` allows foreign keys across apps and keeps
+    the rest of each app private.
+  - Rules are named after the preset (`layered-layers-point-down`), so
+    `--rule`, groups and `[rules]` policies in `archetype.toml` work on them.
+    `name=` sets the prefix, so one project can use a preset twice.
+  - Arguments are checked when `architecture.py` loads, and a mistake is
+    reported with the argument's name.
 - `archetype migrate import-linter` writes `architecture.py` from import-linter
   contracts (#134). It reads the file import-linter would read (`setup.cfg`,
   `.importlinter`, `pyproject.toml` or `importlinter.toml`), or the one given

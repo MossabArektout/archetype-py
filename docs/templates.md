@@ -241,6 +241,8 @@ myapp/
 
 ## When your layout differs
 
+If a style fits your project as it is, an [architecture preset](presets.md) gives you its rules in one line of `architecture.py`, kept up to date by archetype instead of copied in.
+
 Templates are a starting point. After installing, edit the block: rename a layer (`myapp.api` to `myapp.web`), add an allowed import, or delete a rule. For a layout none of these fit, [`archetype init --infer`](rules.md#inferring-rules-from-your-code) writes rules from the structure your code already has, and [Architecture patterns](patterns.md) explains each style in more detail.
 
 ## Adding a template

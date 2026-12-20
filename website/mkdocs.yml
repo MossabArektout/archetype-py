@@ -33,6 +33,7 @@ nav:
       - Writing rules: rules.md
       - Rule recipes: recipes.md
       - Rule templates: templates.md
+      - Architecture presets: presets.md
       - Architecture patterns: patterns.md
       - Adopting in an existing codebase: adopting.md
       - Set up a monorepo: monorepo.md
