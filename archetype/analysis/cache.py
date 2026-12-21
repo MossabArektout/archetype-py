@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import pickle
+import json
+import math
 import tomllib
 from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, distribution
@@ -12,6 +13,11 @@ from pathlib import Path
 import networkx as nx
 
 from archetype.analysis.files import write_atomically
+from archetype.analysis.imports import (
+    EXTERNAL_IMPORTS_KEY,
+    IMPORT_KINDS,
+    MISROOTED_IMPORTS_KEY,
+)
 from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
 
 # Bump when the shape of the cached graph changes, so caches written by an
@@ -55,7 +61,9 @@ def _version_string(value: object) -> str | None:
 
 
 CACHE_DIR_NAME = ".archetype_cache"
-_CACHE_FILE_NAME = "graph.pickle"
+_CACHE_FILE_NAME = "graph.json"
+# The JSON layout is independent of the graph semantics and analyzer version.
+_CACHE_JSON_VERSION = 1
 _CACHE_GITIGNORE = "# Created by archetype automatically.\n*\n"
 # https://bford.info/cachedir/ : backup and archiving tools skip a tagged directory.
 _CACHEDIR_TAG = (
@@ -142,23 +150,139 @@ def compute_file_signatures(
     return signatures
 
 
+def _valid_import_site(site: object, *, misrooted: bool = False) -> bool:
+    if not isinstance(site, dict):
+        return False
+    return (
+        isinstance(site.get("file"), str)
+        and type(site.get("line")) is int
+        and site["line"] >= 0
+        and (
+            isinstance(site.get("module"), str)
+            if misrooted
+            else site.get("kind") in IMPORT_KINDS
+        )
+    )
+
+
+def _valid_edge_attributes(attributes: object) -> bool:
+    if not isinstance(attributes, dict):
+        return False
+    # A plain directed graph may have no import attributes. When present,
+    # validate the fields that the graph consumers rely on.
+    if "file" in attributes and not isinstance(attributes["file"], str):
+        return False
+    if "line" in attributes and (
+        type(attributes["line"]) is not int or attributes["line"] < 0
+    ):
+        return False
+    if "kind" in attributes and attributes["kind"] not in IMPORT_KINDS:
+        return False
+    if "sites" in attributes:
+        sites = attributes["sites"]
+        return isinstance(sites, list) and all(
+            _valid_import_site(site) for site in sites
+        )
+    return True
+
+
+def _valid_graph_attributes(attributes: object) -> bool:
+    if not isinstance(attributes, dict):
+        return False
+    external = attributes.get(EXTERNAL_IMPORTS_KEY, {})
+    if not isinstance(external, dict) or not all(
+        isinstance(targets, dict)
+        and all(_valid_edge_attributes(edge) for edge in targets.values())
+        for targets in external.values()
+    ):
+        return False
+    misrooted = attributes.get(MISROOTED_IMPORTS_KEY, {})
+    return isinstance(misrooted, dict) and all(
+        isinstance(entry, dict)
+        and isinstance(entry.get("local"), str)
+        and isinstance(entry.get("import_root"), str)
+        and isinstance(entry.get("sites"), list)
+        and all(_valid_import_site(site, misrooted=True) for site in entry["sites"])
+        for entry in misrooted.values()
+    )
+
+
+def _graph_from_json(payload: dict[str, object]) -> nx.DiGraph | None:
+    attributes = payload.get("graph")
+    nodes = payload.get("nodes")
+    edges = payload.get("edges")
+    if not isinstance(attributes, dict) or not _valid_graph_attributes(attributes):
+        return None
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return None
+
+    graph = nx.DiGraph()
+    graph.graph.update(attributes)
+    for node in nodes:
+        if (
+            not isinstance(node, list)
+            or len(node) != 2
+            or not isinstance(node[0], str)
+            or not isinstance(node[1], dict)
+            or node[0] in graph
+        ):
+            return None
+        graph.add_node(node[0])
+        graph.nodes[node[0]].update(node[1])
+
+    for edge in edges:
+        if (
+            not isinstance(edge, list)
+            or len(edge) != 3
+            or not isinstance(edge[0], str)
+            or not isinstance(edge[1], str)
+            or edge[0] not in graph
+            or edge[1] not in graph
+            or not isinstance(edge[2], dict)
+            or not _valid_edge_attributes(edge[2])
+            or graph.has_edge(edge[0], edge[1])
+        ):
+            return None
+        graph.add_edge(edge[0], edge[1])
+        graph.edges[edge[0], edge[1]].update(edge[2])
+    return graph
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON number: {value}")
+
+
 def load_cached_graph(
     project_root: Path,
 ) -> tuple[nx.DiGraph | None, _Signatures | None]:
-    """Load a cached graph and signatures if available and validly readable."""
+    """Load the JSON cache; missing, legacy and malformed caches are misses."""
     cache_path = get_cache_path(project_root)
-    if not cache_path.is_file():
-        return None, None
-
     try:
-        payload = pickle.loads(cache_path.read_bytes())
-        graph, signatures = payload
-        if not isinstance(graph, nx.DiGraph):
+        if not cache_path.is_file():
             return None, None
-        if not isinstance(signatures, dict):
+        # Never read the legacy pickle, even to migrate it.
+        payload = json.loads(
+            cache_path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant
+        )
+        if (
+            not isinstance(payload, dict)
+            or type(payload.get("version")) is not int
+            or payload["version"] != _CACHE_JSON_VERSION
+        ):
+            return None, None
+        signatures = payload.get("signatures")
+        if not isinstance(signatures, dict) or not all(
+            value is None
+            or isinstance(value, str)
+            or (type(value) in (int, float) and math.isfinite(value))
+            for value in signatures.values()
+        ):
+            return None, None
+        graph = _graph_from_json(payload)
+        if graph is None:
             return None, None
         return graph, signatures
-    except Exception:  # noqa: BLE001
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
         return None, None
 
 
@@ -181,6 +305,15 @@ def save_cached_graph(
     cache_path = get_cache_path(project_root)
     try:
         _prepare_cache_dir(cache_path.parent)
-        write_atomically(cache_path, pickle.dumps((graph, signatures)))
+        payload = {
+            "version": _CACHE_JSON_VERSION,
+            "signatures": signatures,
+            "graph": graph.graph,
+            "nodes": list(graph.nodes(data=True)),
+            "edges": list(graph.edges(data=True)),
+        }
+        write_atomically(
+            cache_path, json.dumps(payload, allow_nan=False, separators=(",", ":"))
+        )
     except Exception:  # noqa: BLE001
         return

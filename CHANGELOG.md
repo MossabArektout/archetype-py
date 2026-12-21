@@ -213,7 +213,8 @@
   worth a look, an accident or a deliberate shortcut, instead of "most
   likely an accident".
 - The import graph cache moved from the `.archetype_cache` file to
-  `.archetype_cache/graph.pickle`; caches from older versions are rebuilt.
+  `.archetype_cache/graph.json` (#129). Legacy pickle caches are ignored
+  without deserializing them, and the graph is rebuilt.
 - `no_cycles()` reports each group of modules that import each other (a
   strongly connected component) as one violation, with one short cycle
   through it, instead of one violation per cycle (#132). Its fingerprint is
