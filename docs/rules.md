@@ -85,7 +85,7 @@ If a pattern matches no modules, the rule is reported as a warning with suggesti
 
 Each check below is shown failing on a tiny project, with the output `archetype check .` prints. Seeing the shape of a violation is the quickest way to tell a real problem from a rule pointed at the wrong modules.
 
-The snippets show only the rule body: `imports`, `module` and `rule` come from `archetype`, and `classes_in`, `functions_in` and `no_cycles` from `archetype.rules`.
+The snippets show only the rule body: `imports` and `rule` come from `archetype`, and `module`, `classes_in` and `functions_in` from `archetype.rules`.
 
 ### `must_not_depend_on`
 
@@ -176,7 +176,7 @@ General
 Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 ```
 
-Naming violations carry no line, because a class is found by parsing the file rather than by following an import.
+Naming violations name the file but not the line.
 
 ### `functions_in`
 
@@ -202,27 +202,7 @@ A module that the pattern matches and that defines nothing at all is reported th
 
 ### `no_cycles`
 
-`myapp/a.py` and `myapp/b.py` import each other:
-
-```python
-@rule("no-cycles")
-def no_import_cycles() -> None:
-    no_cycles("myapp")
-```
-
-```text
-General
-=======
-  ✗ no-cycles
-    2 modules import each other: myapp.a, myapp.b.
-    One way to break every cycle in this group is to remove this import: myapp/b.py:1 (myapp.b imports myapp.a).
-    - myapp/a.py:1
-        myapp.a → myapp.b → myapp.a
-  0 passed, 1 failed
-Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
-```
-
-The two lines above the chain list the modules in the group and the imports that would break it: remove those and the group is acyclic. The chain starts and ends at the same module, and the file and line point at the first import in it. A heavily tangled graph reports one short chain per group of modules instead of every cycle; see [package init cycles](#package-init-cycles).
+A failing `no_cycles` rule reports each group of modules that import each other once, with one example chain and the imports that would break every cycle in the group. See [import cycles](#import-cycles) for the output and how to read it.
 
 ## Third-party and standard library packages
 

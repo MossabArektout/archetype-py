@@ -79,3 +79,18 @@ def test_a_naming_violation_names_its_file_only_in_the_file_field(tmp_path: Path
     assert violations
     assert str(tmp_path) not in violations[0].message
     assert violations[0].file is not None
+
+
+def test_a_missing_function_violation_names_its_file_only_in_the_file_field(
+    tmp_path: Path,
+) -> None:
+    project_path = _make_project_copy(tmp_path)
+    load_project(project_path)
+
+    with pytest.raises(AssertionError) as failure:
+        functions_in("simple_project.services").must_include("handle")
+
+    violations = failure.value.violations
+    assert violations
+    assert str(tmp_path) not in violations[0].message
+    assert violations[0].file is not None

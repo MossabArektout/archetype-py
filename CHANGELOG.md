@@ -206,6 +206,11 @@
   `project.modules(...)`, instead of passing silently. Hatch `lib/`
   layouts (`packages = ["lib/myapp"]`) keep their package modules in the
   graph.
+- The import graph cache now notices a file whose content changed but
+  whose modification time did not, instead of reusing a stale graph. (#191)
+- `classes_in()` and `functions_in()` violations no longer repeat the
+  file's absolute path in the message. The file is shown once, relative to
+  the project, like every other violation. (#192)
 
 ### Changed
 - The inference summary says `Possible leaks` instead of `Likely leaks`, and
