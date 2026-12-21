@@ -1,5 +1,6 @@
 """Tests for import graph construction."""
 
+import json
 import os
 from pathlib import Path
 from unittest.mock import Mock, PropertyMock
@@ -537,6 +538,122 @@ def test_load_project_ignores_corrupted_cache_and_rebuilds(
     query_module.load_project(project_root)
 
     assert build_calls == 1
+
+
+def test_json_cache_round_trips_graph_and_signatures(tmp_path: Path) -> None:
+    project_root = _make_tmp_project(tmp_path)
+    api = project_root / "app" / "api.py"
+    api.write_text(
+        "from app import services\n"
+        "import os\n"
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from app import db\n"
+        "def lazy_import():\n"
+        "    from app import services\n",
+        encoding="utf-8",
+    )
+    (project_root / "app" / "isolated.py").write_text("", encoding="utf-8")
+    graph = build_import_graph(project_root)
+    assert graph.degree("app.isolated") == 0
+    assert graph.has_edge("app.api", "app.db")
+    assert graph.graph["external_imports"]["app.api"]["os"]["sites"]
+    # Preserve graph-level diagnostics as well as import sites on edges.
+    graph.graph["misrooted_imports"] = {
+        "old.services": {
+            "local": "app.services",
+            "import_root": str(project_root),
+            "sites": [{"module": "app.api", "file": str(api), "line": 1}],
+        }
+    }
+    graph.nodes["app.isolated"]["label"] = "isolated metadata"
+    signatures = cache_module.compute_file_signatures(project_root)
+
+    cache_module.save_cached_graph(project_root, graph, signatures)
+
+    cache_path = get_cache_path(project_root)
+    assert cache_path.name == "graph.json"
+    payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert payload["version"] == 1
+    loaded, loaded_signatures = cache_module.load_cached_graph(project_root)
+    assert loaded is not None
+    assert loaded.is_directed() and not loaded.is_multigraph()
+    assert loaded.graph == graph.graph
+    assert list(loaded.nodes(data=True)) == list(graph.nodes(data=True))
+    assert list(loaded.edges(data=True)) == list(graph.edges(data=True))
+    assert loaded_signatures == signatures
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("version", 999),
+        ("version", True),
+        ("signatures", []),
+        ("signatures", {"bad": {}}),
+        ("signatures", {"bad": float("nan")}),
+        ("signatures", {"bad": True}),
+        ("graph", []),
+        ("graph", {"external_imports": {"app.api": []}}),
+        ("graph", {"misrooted_imports": {"old.services": {"sites": []}}}),
+        ("nodes", [["app.api", []]]),
+        ("nodes", [["app.api", {}], ["app.api", {}]]),
+        ("edges", [["app.api", "missing", {}]]),
+        ("edges", [["app.api", "app.services", {"sites": ["invalid"]}]]),
+        ("edges", [["app.api", "app.services", {"line": "invalid"}]]),
+        ("edges", [["app.api", "app.services", {}], ["app.api", "app.services", {}]]),
+    ],
+)
+def test_json_cache_rejects_invalid_payload(tmp_path: Path, field, value) -> None:
+    project_root = _make_tmp_project(tmp_path)
+    graph = build_import_graph(project_root)
+    signatures = cache_module.compute_file_signatures(project_root)
+    cache_module.save_cached_graph(project_root, graph, signatures)
+    cache_path = get_cache_path(project_root)
+    payload = json.loads(cache_path.read_text(encoding="utf-8"))
+
+    payload[field] = value
+    cache_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert cache_module.load_cached_graph(project_root) == (None, None)
+
+
+def test_json_cache_ignores_legacy_pickle_without_opening_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+    project_root = _make_tmp_project(tmp_path)
+    cache_path = get_cache_path(project_root)
+    cache_path.parent.mkdir()
+    legacy = cache_path.parent / "graph.pickle"
+    legacy.write_bytes(b"legacy cache must not be opened")
+    opened_legacy = []
+    original_open = Path.open
+
+    def guarded_open(path, *args, **kwargs):
+        if path == legacy:
+            opened_legacy.append(path)
+            raise AssertionError("Legacy cache was opened")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded_open)
+    build_calls = 0
+    original_build = project_module.build_import_graph
+
+    def counting_build(root: Path, *, exclude_patterns=None, packages=None):
+        nonlocal build_calls
+        build_calls += 1
+        return original_build(root, exclude_patterns=exclude_patterns, packages=packages)
+
+    monkeypatch.setattr(project_module, "build_import_graph", counting_build)
+
+    first = query_module.load_project(project_root)
+    second = query_module.load_project(project_root)
+
+    assert first.graph.number_of_nodes() > 0
+    assert set(first.graph.edges) == set(second.graph.edges)
+    assert build_calls == 1
+    assert not opened_legacy
+    assert cache_path.is_file()
 
 
 def test_load_project_no_cache_always_rebuilds(tmp_path: Path, monkeypatch) -> None:
