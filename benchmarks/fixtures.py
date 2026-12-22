@@ -46,9 +46,10 @@ def generate_synthetic_project(
     for index, (_, module_qualified_name, module_path) in enumerate(modules):
         import_lines: list[str] = ["from __future__ import annotations", "", "import math"]
 
-        available_targets = [target for _, target, _ in modules[:index]]
-        target_count = min(imports_per_module, len(available_targets))
-        selected_targets = rng.sample(available_targets, k=target_count) if target_count else []
+        target_count = min(imports_per_module, index)
+        selected_targets = [
+            modules[position][1] for position in rng.sample(range(index), k=target_count)
+        ]
 
         for target in sorted(selected_targets):
             import_lines.append(f"import {target}")
@@ -84,6 +85,7 @@ def generate_layered_project(root_dir: Path, scale_factor: int = 1) -> Path:
         2: (150, 5),
         4: (500, 8),
         10: (1000, 10),
+        100: (10000, 10),
     }
     if scale_factor in presets:
         module_count, imports_per_module = presets[scale_factor]

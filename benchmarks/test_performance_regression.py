@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import time
 
 import pytest
@@ -34,6 +35,42 @@ def test_build_import_graph_scale_2_under_5_seconds(tmp_path) -> None:
     elapsed = time.perf_counter() - start
 
     assert elapsed < 5.0
+
+
+@pytest.mark.benchmark
+def test_build_import_graph_scale_10_within_1_5x_parse_time(tmp_path) -> None:
+    generate_layered_project(tmp_path, scale_factor=10)
+    python_files = sorted(tmp_path.rglob("*.py"))
+    for file_path in python_files:
+        file_path.read_bytes()
+
+    # The two are timed in turn and the fastest of each is compared, so a busy
+    # moment on the machine does not count against only one of them.
+    parse_times: list[float] = []
+    graph_times: list[float] = []
+    for _ in range(7):
+        start = time.perf_counter()
+        for file_path in python_files:
+            ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+        parse_times.append(time.perf_counter() - start)
+
+        start = time.perf_counter()
+        build_import_graph(tmp_path)
+        graph_times.append(time.perf_counter() - start)
+
+    assert min(graph_times) <= 1.5 * min(parse_times)
+
+
+@pytest.mark.benchmark
+def test_build_import_graph_10k_modules_under_20_seconds(tmp_path) -> None:
+    generate_layered_project(tmp_path, scale_factor=100)
+
+    start = time.perf_counter()
+    graph = build_import_graph(tmp_path)
+    elapsed = time.perf_counter() - start
+
+    assert graph.number_of_nodes() > 10_000
+    assert elapsed < 20.0
 
 
 @pytest.mark.benchmark

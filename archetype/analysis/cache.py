@@ -18,7 +18,11 @@ from archetype.analysis.imports import (
     IMPORT_KINDS,
     MISROOTED_IMPORTS_KEY,
 )
-from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
+from archetype.analysis.path_filters import (
+    is_resolved_path_excluded,
+    normalize_exclude_patterns,
+)
+from archetype.analysis.source_tree import scan_source_tree
 
 # Bump when the shape of the cached graph changes, so caches written by an
 # older version are rebuilt instead of reused.
@@ -131,15 +135,13 @@ def compute_file_signatures(
     root = project_root.resolve()
     normalized_excludes = normalize_exclude_patterns(exclude_patterns)
 
-    for file_path in root.rglob("*.py"):
-        parts = file_path.parts
-        if "__pycache__" in parts:
+    # The same walk the graph is built from, so every file that can change the
+    # graph is signed and nothing else is read.
+    for file in scan_source_tree(root).files:
+        file_path = Path(file.real_path)
+        if is_resolved_path_excluded(file_path, root, normalized_excludes):
             continue
-        if ".venv" in parts or "venv" in parts or "site-packages" in parts:
-            continue
-        if is_path_excluded(file_path, root, normalized_excludes):
-            continue
-        signatures[str(file_path.resolve())] = _content_signature(file_path)
+        signatures[file.real_path] = _content_signature(file_path)
     for excluded in normalized_excludes:
         signatures[f"__archetype_exclude__:{excluded}"] = -1.0
     for package in packages or ():

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import networkx as nx
 
-from archetype.analysis.allow import Allow, Allowances
+from archetype.analysis.allow import Allow, Allowances, _reachable
 from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import (
     edge_import_sites,
@@ -470,8 +470,13 @@ class ImportQuery:
             violations.extend(
                 self._external_dependency_violations(dependencies, external_targets)
             )
+        # One search backwards from every target finds the sources worth a
+        # search of their own; when the rule holds, there are none.
+        reaches_target = _reachable(dependencies, target_nodes, reverse=True)
         for source in self.matched_nodes:
             check_deadline()
+            if source not in reaches_target:
+                continue
             reachable = nx.descendants(dependencies, source)
             for target in target_nodes:
                 check_deadline()
@@ -510,9 +515,17 @@ class ImportQuery:
         # Read from the dependency graph, not self.graph: it leaves out the
         # external imports an Allow exception permits.
         external = external_imports(dependencies)
+        importers = [
+            importer
+            for importer, imported in external.items()
+            if not external_targets.isdisjoint(imported)
+        ]
+        reaches_target = _reachable(dependencies, importers, reverse=True)
         violations: list[Violation] = []
         for source in self.matched_nodes:
             check_deadline()
+            if source not in reaches_target:
+                continue
             # Paths in breadth-first order, so the first importer found for a
             # target is the one with the shortest chain.
             paths = nx.single_source_shortest_path(dependencies, source)

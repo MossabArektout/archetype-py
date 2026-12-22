@@ -14,12 +14,15 @@ Cold runs on synthetic codebases of increasing size, with the cache bypassed:
 
 | Codebase | Files | Imports | Parse | Build graph | Run rules | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| scale-1 | 54 | 144 | 13 ms | 62 ms | 3 ms | 78 ms |
-| scale-2 | 154 | 735 | 30 ms | 212 ms | 5 ms | 248 ms |
-| scale-4 | 504 | 3,964 | 113 ms | 1,032 ms | 24 ms | 1.17 s |
-| scale-10 | 1,004 | 9,945 | 345 ms | 2,505 ms | 58 ms | 2.91 s |
+| scale-1 | 54 | 144 | 9 ms | 14 ms | 2 ms | 25 ms |
+| scale-2 | 154 | 735 | 29 ms | 37 ms | 20 ms | 85 ms |
+| scale-4 | 504 | 3,964 | 109 ms | 131 ms | 28 ms | 268 ms |
+| scale-10 | 1,004 | 9,945 | 375 ms | 266 ms | 118 ms | 759 ms |
+| scale-100 | 10,004 | 99,945 | 3.06 s | 3.82 s | 1.62 s | 8.50 s |
 
-Measured with Python 3.14 on Windows 11. The rules were `no_cycles`, `layers` and `must_not_import`. Expect 10–15% variation between runs: treat these as orders of magnitude, not exact figures.
+*Parse* is the time to read and parse every file with Python's own `ast.parse`, as a yardstick. Building the graph includes parsing, and takes about as long as parsing alone.
+
+Measured with Python 3.11 on Windows 11. The rules were `no_cycles`, `layers` and `must_not_import`. Times vary between runs, sometimes by half on a busy machine: treat these as orders of magnitude, not exact figures.
 
 ## What makes it faster
 
@@ -29,12 +32,12 @@ Measured with Python 3.14 on Windows 11. The rules were `no_cycles`, `layers` an
 
     | Codebase | Built fresh | From cache |
     | :--- | ---: | ---: |
-    | scale-1 | 149 ms | 65 ms |
-    | scale-2 | 530 ms | 151 ms |
-    | scale-4 | 2.13 s | 569 ms |
-    | scale-10 | 4.47 s | 1.04 s |
+    | scale-1 | 32 ms | 17 ms |
+    | scale-2 | 85 ms | 41 ms |
+    | scale-4 | 427 ms | 287 ms |
+    | scale-10 | 620 ms | 316 ms |
 
-    Measured with Python 3.11 on Windows 11, so the absolute times differ from the table above; the ratio is the point. Archetype still checks every file for changes before it trusts the cache, so a cached load is about 3 to 4 times faster, not free.
+    A fresh build here also checks every file for changes and writes the cache, so it takes longer than in the table above. Archetype still checks every file before it trusts the cache, so a cached load is up to about twice as fast, not free.
 - **Workers.** Rules run in parallel threads. Raise `workers` in [configuration](configuration.md#workers) when you have many rules or slow custom checks.
 - **Excluding code you don't check.** Generated and vendored code still has to be parsed. [Exclude it](excluding-code.md) to leave it out of the graph.
 

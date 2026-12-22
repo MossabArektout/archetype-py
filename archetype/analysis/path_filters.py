@@ -30,8 +30,21 @@ def normalize_exclude_patterns(patterns: Iterable[str] | None) -> tuple[str, ...
 
 def is_path_excluded(path: Path, project_root: Path, exclude_patterns: Iterable[str]) -> bool:
     """Return whether path matches any configured exclusion pattern."""
+    normalized = normalize_exclude_patterns(exclude_patterns)
+    if not normalized:
+        # Resolving a path is a system call; most projects exclude nothing.
+        return False
+    return is_resolved_path_excluded(path.resolve(), project_root.resolve(), normalized)
+
+
+def is_resolved_path_excluded(
+    path: Path, project_root: Path, normalized_patterns: tuple[str, ...]
+) -> bool:
+    """``is_path_excluded()`` for paths already resolved and patterns already normalized."""
+    if not normalized_patterns:
+        return False
     try:
-        relative_path = path.resolve().relative_to(project_root.resolve())
+        relative_path = path.relative_to(project_root)
     except ValueError:
         return False
 
@@ -39,7 +52,7 @@ def is_path_excluded(path: Path, project_root: Path, exclude_patterns: Iterable[
     parts = relative_path.parts
     wrapped_path = f"/{posix_path}/"
 
-    for pattern in normalize_exclude_patterns(exclude_patterns):
+    for pattern in normalized_patterns:
         has_glob = any(char in pattern for char in "*?[]")
         anchored = pattern.startswith("/")
         directory_hint = pattern.endswith("/")

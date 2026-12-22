@@ -5,53 +5,26 @@ from __future__ import annotations
 import ast
 import os
 import sys
+from collections import deque
 from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import networkx as nx
 
 from archetype.analysis.ast_utils import read_source
-from archetype.analysis.path_filters import is_path_excluded, normalize_exclude_patterns
+from archetype.analysis.path_filters import (
+    is_resolved_path_excluded,
+    normalize_exclude_patterns,
+)
+from archetype.analysis.source_tree import (
+    SourceFile,
+    SourceTree,
+    is_ignored_dir,
+    scan_source_tree,
+)
 from archetype.config import resolve_packages
-
-_IGNORED_DIRS = {
-    "__pycache__",
-    ".git",
-    ".hg",
-    ".svn",
-    ".venv",
-    "venv",
-    "env",
-    ".env",
-    ".tox",
-    "node_modules",
-}
-
-
-def _is_ignored_dir(name: str) -> bool:
-    """Return whether a directory is skipped while looking for modules.
-
-    Besides the fixed list, every hidden directory (``.github``, ``.semgrep``,
-    ``.claude`` ...) is skipped: a name starting with a dot cannot be imported,
-    so the files inside are scripts or tool config, not modules of the project.
-    """
-    return name in _IGNORED_DIRS or name.startswith(".")
-
-
-def _in_ignored_dir(path: Path, root: Path) -> bool:
-    """Return whether any directory of path below root is ignored.
-
-    Only the parts below root count, so a project that itself lives under a
-    hidden directory (``~/.local/src/app``) is still analyzed.
-    """
-    try:
-        parts = path.relative_to(root).parts
-    except ValueError:
-        parts = path.parts
-    directories = parts[:-1] if path.suffix == ".py" else parts
-    return any(_is_ignored_dir(part) for part in directories)
-
 
 IMPORT_KIND_RUNTIME = "runtime"
 """An import that runs when its module is imported."""
@@ -72,7 +45,11 @@ _KIND_STRENGTH = {
     IMPORT_KIND_RUNTIME: 2,
 }
 
-_FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+# The fields that hold nested statements. An import is a statement, so
+# expressions, which are most of a syntax tree, never need to be visited.
+_BLOCK_FIELDS = ("body", "orelse", "finalbody", "handlers", "cases")
 
 # ``from __future__ import ...`` turns on compiler features; it is not a
 # dependency, so it is never recorded as an external import.
@@ -115,10 +92,12 @@ def _iter_import_nodes(
             stack.extend((child, in_function, in_type_checking) for child in node.orelse)
             continue
         child_in_function = in_function or isinstance(node, _FUNCTION_NODES)
-        stack.extend(
-            (child, child_in_function, in_type_checking)
-            for child in ast.iter_child_nodes(node)
-        )
+        for block in _BLOCK_FIELDS:
+            children = getattr(node, block, None)
+            # ``body`` of an expression node (a lambda) is not a list.
+            if isinstance(children, list):
+                for child in children:
+                    stack.append((child, child_in_function, in_type_checking))
     found.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
     yield from found
 
@@ -137,6 +116,14 @@ def _summarize_edge(sites: list[dict[str, Any]]) -> dict[str, Any]:
     kind, so a rule that reports one location per edge points at the import
     that matters most.
     """
+    if len(sites) == 1:
+        site = sites[0]
+        return {
+            "file": site["file"],
+            "line": site["line"],
+            "kind": str(site.get("kind", IMPORT_KIND_RUNTIME)),
+            "sites": sites,
+        }
     kind = _strongest_kind(sites)
     primary = next(site for site in sites if site.get("kind", IMPORT_KIND_RUNTIME) == kind)
     return {
@@ -293,18 +280,63 @@ def _exclude_hint(file_path: Path, exclude_root: Path | None) -> str:
     )
 
 
+# Reading releases the GIL and is about half the cost of a small file, so a few
+# threads read ahead of the parser. Batches keep the hand-over cheap and limit
+# how much source is held in memory at once.
+_READER_THREADS = 4
+_FILES_PER_BATCH = 32
+
+
+def _read_batch(paths: list[str]) -> list[bytes | None]:
+    """Read files; None stands for one that failed, for the caller to read again."""
+    sources: list[bytes | None] = []
+    for path in paths:
+        try:
+            with open(path, "rb") as handle:
+                sources.append(handle.read())
+        except OSError:
+            sources.append(None)
+    return sources
+
+
+def _read_ahead(paths: list[str]) -> Iterator[bytes | None]:
+    """Yield the content of each file in order, reading the next ones in threads."""
+    batches = [
+        paths[start : start + _FILES_PER_BATCH]
+        for start in range(0, len(paths), _FILES_PER_BATCH)
+    ]
+    if len(batches) < 2:
+        for batch in batches:
+            yield from _read_batch(batch)
+        return
+    with ThreadPoolExecutor(_READER_THREADS, thread_name_prefix="archetype-read") as executor:
+        ahead = 2 * _READER_THREADS
+        pending = deque(executor.submit(_read_batch, batch) for batch in batches[:ahead])
+        for batch in batches[ahead:]:
+            yield from pending.popleft().result()
+            pending.append(executor.submit(_read_batch, batch))
+        while pending:
+            yield from pending.popleft().result()
+
+
 def _parse_python_file(
-    file_path: Path, *, is_rules_file: bool = False, exclude_root: Path | None = None
+    file_path: Path,
+    *,
+    is_rules_file: bool = False,
+    exclude_root: Path | None = None,
+    source: bytes | None = None,
 ) -> ast.AST:
     """Read and parse a Python file, raising ImportGraphBuildError on failure.
 
     ``exclude_root`` is the folder exclude patterns are matched against; the
     error for a file that does not parse suggests excluding it from there.
+    ``source`` is the file's content when it has already been read.
     """
-    try:
-        source = read_source(file_path)
-    except OSError as exc:
-        raise ImportGraphBuildError(f"failed to read {file_path}: {exc}") from exc
+    if source is None:
+        try:
+            source = read_source(file_path)
+        except OSError as exc:
+            raise ImportGraphBuildError(f"failed to read {file_path}: {exc}") from exc
     try:
         return ast.parse(source, filename=str(file_path))
     except SyntaxError as exc:
@@ -349,32 +381,33 @@ def resolve_relative_import(
 
 def _has_python_files(
     path: Path,
-    *,
-    project_root: Path,
-    exclude_patterns: Iterable[str] | None = None,
+    tree: SourceTree,
+    exclude_patterns: tuple[str, ...],
 ) -> bool:
-    normalized_excludes = normalize_exclude_patterns(exclude_patterns)
-    if not path.is_dir():
-        return False
-    for root, dirs, files in os.walk(path):
-        dirs[:] = [directory for directory in dirs if not _is_ignored_dir(directory)]
-        if normalized_excludes and is_path_excluded(
-            Path(root), project_root, normalized_excludes
+    """Return whether ``path`` holds a Python file that is not excluded."""
+    files = tree.files_under(path)
+    if files is None:
+        # A linked package root can point outside the project.
+        files = scan_source_tree(path).files
+    if not exclude_patterns:
+        return bool(files)
+    excluded_directories: dict[str, bool] = {}
+    for file in files:
+        directory = os.path.dirname(file.real_path)
+        if directory not in excluded_directories:
+            excluded_directories[directory] = is_resolved_path_excluded(
+                Path(directory), tree.root, exclude_patterns
+            )
+        if not excluded_directories[directory] and not is_resolved_path_excluded(
+            Path(file.real_path), tree.root, exclude_patterns
         ):
-            continue
-        for filename in files:
-            file_path = Path(root) / filename
-            if (
-                filename.endswith(".py")
-                and not is_path_excluded(file_path, project_root, normalized_excludes)
-            ):
-                return True
+            return True
     return False
 
 
 def _has_top_level_python_package(project_root: Path) -> bool:
     for child in project_root.iterdir():
-        if not child.is_dir() or _is_ignored_dir(child.name):
+        if not child.is_dir() or is_ignored_dir(child.name):
             continue
         if (child / "__init__.py").is_file():
             return True
@@ -396,8 +429,20 @@ def discover_package_roots(
     it holds no package directory of its own. Callers that have not
     resolved a scope pass ``None`` and keep the previous behaviour.
     """
-    resolved_root = project_root.resolve()
-    normalized_excludes = normalize_exclude_patterns(exclude_patterns)
+    return _discover_package_roots(
+        scan_source_tree(project_root),
+        normalize_exclude_patterns(exclude_patterns),
+        packages,
+    )
+
+
+def _discover_package_roots(
+    tree: SourceTree,
+    normalized_excludes: tuple[str, ...],
+    packages: Iterable[str] | None,
+) -> list[Path]:
+    """``discover_package_roots()`` on a project that has already been walked."""
+    resolved_root = tree.root
     discovered: list[Path] = []
     seen: set[Path] = set()
 
@@ -405,11 +450,7 @@ def discover_package_roots(
         resolved = path.resolve()
         if resolved in seen:
             return
-        if _has_python_files(
-            resolved,
-            project_root=resolved_root,
-            exclude_patterns=normalized_excludes,
-        ):
+        if _has_python_files(resolved, tree, normalized_excludes):
             seen.add(resolved)
             discovered.append(resolved)
 
@@ -445,16 +486,17 @@ def discover_package_roots(
         add_candidate(top_level_lib)
 
     for container_name in ("src", "lib"):
-        for path in sorted(resolved_root.rglob(container_name)):
-            if not path.is_dir():
-                continue
+        containers = sorted(
+            resolved_root.joinpath(*parts)
+            for parts in tree.directories
+            if os.path.normcase(parts[-1]) == container_name
+        )
+        for path in containers:
             if path in {top_level_src, top_level_lib}:
                 continue
             if container_name == "lib" and (path / "__init__.py").is_file():
                 continue
-            if _in_ignored_dir(path, resolved_root):
-                continue
-            if is_path_excluded(path, resolved_root, normalized_excludes):
+            if is_resolved_path_excluded(path.resolve(), resolved_root, normalized_excludes):
                 continue
             add_candidate(path)
 
@@ -496,7 +538,7 @@ def _is_scoped_module(module_name: str, packages: tuple[str, ...]) -> bool:
     )
 
 
-def _is_scoped_file(file_path: Path, root: Path, packages: tuple[str, ...]) -> bool:
+def _is_scoped_file(path: str, root: Path, packages: tuple[str, ...]) -> bool:
     """Return whether a file lives under a top-level directory named in scope.
 
     Scope names usually match module names, but a monorepo can have package
@@ -505,7 +547,7 @@ def _is_scoped_file(file_path: Path, root: Path, packages: tuple[str, ...]) -> b
     the first path segment keeps those files in scope instead of dropping them.
     """
     try:
-        relative = file_path.relative_to(root)
+        relative = Path(path).relative_to(root)
     except ValueError:
         return False
     if not relative.parts:
@@ -514,6 +556,13 @@ def _is_scoped_file(file_path: Path, root: Path, packages: tuple[str, ...]) -> b
     if first.endswith(".py"):
         first = first[:-3]
     return first in packages
+
+
+def _module_name(parts: tuple[str, ...]) -> str:
+    """``path_to_module()`` for the path segments of a file below its package root."""
+    if parts[-1] == "__init__.py":
+        return ".".join(parts[:-1])
+    return ".".join((*parts[:-1], parts[-1][: -len(".py")]))
 
 
 def build_import_graph(
@@ -548,64 +597,60 @@ def build_import_graph(
         if packages is not None
         else tuple(resolve_packages(actual_project_root))
     )
-    package_roots = discover_package_roots(
-        actual_project_root,
-        exclude_patterns=normalized_excludes,
-        packages=scope or None,
-    )
-    root_architecture = actual_project_root / "architecture.py"
-    python_files: list[tuple[Path, Path]] = []
-    collected: set[Path] = set()
+    tree = scan_source_tree(actual_project_root)
+    package_roots = _discover_package_roots(tree, normalized_excludes, scope or None)
+    root_architecture = os.path.normcase(actual_project_root / "architecture.py")
+    # The package root, module name and file of every module, in graph order.
+    modules: list[tuple[Path, str, SourceFile]] = []
+    collected: set[str] = set()
 
     # Deepest package roots first: a file under both the project root and
     # ``src/`` (when both are package roots) takes its module name from the
     # deepest root containing it, and is collected only once.
     ordered_roots = sorted(package_roots, key=lambda path: len(path.parts), reverse=True)
     for package_root in ordered_roots:
-        for file_path in sorted(package_root.rglob("*.py")):
-            if file_path in collected:
+        files = tree.files_under(package_root)
+        if files is None:
+            files = scan_source_tree(package_root).files
+        for source_file in files:
+            if source_file.path in collected:
                 continue
-            if file_path == root_architecture:
+            if os.path.normcase(source_file.path) == root_architecture:
                 continue
-            if _in_ignored_dir(file_path, package_root):
-                continue
-            if is_path_excluded(file_path, root, normalized_excludes):
-                continue
-            if scope and not (
-                _is_scoped_module(path_to_module(file_path, package_root), scope)
-                or _is_scoped_file(file_path, actual_project_root, scope)
+            if normalized_excludes and is_resolved_path_excluded(
+                Path(source_file.real_path), root, normalized_excludes
             ):
                 continue
-            collected.add(file_path)
-            python_files.append((package_root, file_path))
+            module_name = _module_name(source_file.parts)
+            if scope and not (
+                _is_scoped_module(module_name, scope)
+                or _is_scoped_file(source_file.path, actual_project_root, scope)
+            ):
+                continue
+            collected.add(source_file.path)
+            modules.append((package_root, module_name, source_file))
 
     # Restore discovery order across roots (deepest-first above only
-    # decided which root owns a shared file), keeping files sorted within
-    # each root as before.
+    # decided which root owns a shared file), with files sorted within
+    # each root.
     root_order = {root_path: index for index, root_path in enumerate(package_roots)}
-    python_files.sort(
-        key=lambda item: (root_order[item[0]], item[1].as_posix())
-    )
+    modules.sort(key=lambda item: (root_order[item[0]], item[2].path.replace(os.sep, "/")))
 
-    local_modules: set[str] = set()
-    for package_root, file_path in python_files:
-        module_name = path_to_module(file_path, package_root)
-        if module_name:
-            local_modules.add(module_name)
-
-    local_prefixes: set[str] = set()
-    for module_name in local_modules:
-        parts = module_name.split(".")
-        for index in range(1, len(parts)):
-            local_prefixes.add(".".join(parts[:index]))
-
-    def is_local_module(module_name: str) -> bool:
-        return module_name in local_modules or module_name in local_prefixes
-
+    local_names = {module_name for _, module_name, _ in modules if module_name}
     # A module whose top-level package is not one of the project's is
     # external (standard library or third-party). An unresolved name under a
     # local package, such as a typo in ``import myapp.missing``, is not.
-    local_top_levels = {module_name.split(".", 1)[0] for module_name in local_modules}
+    local_top_levels = {module_name.split(".", 1)[0] for module_name in local_names}
+    # The packages above each module are local too, with or without an
+    # ``__init__.py`` of their own.
+    for module_name in list(local_names):
+        parent = module_name.rpartition(".")[0]
+        while parent and parent not in local_names:
+            local_names.add(parent)
+            parent = parent.rpartition(".")[0]
+
+    def is_local_module(module_name: str) -> bool:
+        return module_name in local_names
 
     def is_external_module(module_name: str) -> bool:
         top_level = module_name.split(".", 1)[0]
@@ -616,129 +661,112 @@ def build_import_graph(
     external_sites: dict[tuple[str, str], list[dict[str, Any]]] = {}
     # Absolute dotted names that resolved to nothing local, to find imports
     # written for a different import root (see ``MISROOTED_IMPORTS_KEY``).
-    # Sites keep the raw path: resolving it is a system call on every import,
-    # and only the rare name that matches a local module is ever reported.
-    unresolved_names: dict[str, list[tuple[str, Path, int]]] = {}
+    unresolved_names: dict[str, list[tuple[str, str, int]]] = {}
 
     def note_unresolved(
-        current_module: str, imported_module: str, *, line: int | None, file_path: Path
+        current_module: str, imported_module: str, *, line: int, file: str
     ) -> None:
         if "." not in imported_module or is_local_module(imported_module):
             return
         if imported_module.split(".", 1)[0] in sys.stdlib_module_names:
             return
         unresolved_names.setdefault(imported_module, []).append(
-            (current_module, file_path, line or 0)
+            (current_module, file, line)
         )
 
     def add_import_edge(
         current_module: str,
         imported_module: str,
         *,
-        line: int | None,
-        file_path: Path,
+        line: int,
+        file: str,
         kind: str,
         relative: bool = False,
     ) -> None:
         if not imported_module:
             return
         if is_local_module(imported_module):
-            graph.add_node(imported_module)
+            if imported_module not in graph:
+                graph.add_node(imported_module)
             sites = edge_sites.setdefault((current_module, imported_module), [])
         elif not relative and is_external_module(imported_module):
             sites = external_sites.setdefault((current_module, imported_module), [])
-            note_unresolved(current_module, imported_module, line=line, file_path=file_path)
+            note_unresolved(current_module, imported_module, line=line, file=file)
         else:
             return
-        site = {"file": str(file_path.resolve()), "line": line or 0, "kind": kind}
         # One statement can name the same target twice (``import a, a``);
-        # record each statement once.
-        if not any(
-            existing["file"] == site["file"] and existing["line"] == site["line"]
-            for existing in sites
-        ):
-            sites.append(site)
+        # record each statement once. Statements arrive in source order, so a
+        # repeat can only follow its first mention directly.
+        if sites and sites[-1]["line"] == line and sites[-1]["file"] == file:
+            return
+        sites.append({"file": file, "line": line, "kind": kind})
 
-    rules_file = root / "architecture.py"
-    for package_root, file_path in python_files:
-        current_module = path_to_module(file_path, package_root)
+    rules_file = os.path.normcase(root / "architecture.py")
+    sources = _read_ahead([source_file.path for _, _, source_file in modules])
+    for (_, current_module, source_file), content in zip(modules, sources, strict=True):
         if not current_module:
             continue
 
         graph.add_node(current_module)
 
-        tree = _parse_python_file(
-            file_path,
-            is_rules_file=(file_path.resolve() == rules_file),
+        file = source_file.real_path
+        syntax_tree = _parse_python_file(
+            Path(source_file.path),
+            is_rules_file=(os.path.normcase(file) == rules_file),
             exclude_root=root,
+            source=content,
         )
 
-        for node, kind in _iter_import_nodes(tree):
+        for node, kind in _iter_import_nodes(syntax_tree):
+            line = node.lineno
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    add_import_edge(
-                        current_module,
-                        alias.name,
-                        line=getattr(node, "lineno", 0),
-                        file_path=file_path,
-                        kind=kind,
-                    )
+                    add_import_edge(current_module, alias.name, line=line, file=file, kind=kind)
+                continue
 
-            if isinstance(node, ast.ImportFrom):
-                if node.level and node.level > 0:
-                    resolution_context = current_module
-                    if file_path.name == "__init__.py":
-                        resolution_context = f"{current_module}.__init__"
-                    base_module = resolve_relative_import(
-                        resolution_context,
-                        node.module,
-                        node.level,
-                    )
+            if node.level:
+                resolution_context = current_module
+                if source_file.parts[-1] == "__init__.py":
+                    resolution_context = f"{current_module}.__init__"
+                base_module = resolve_relative_import(
+                    resolution_context,
+                    node.module,
+                    node.level,
+                )
+            else:
+                base_module = node.module or ""
+
+            # Resolve imported names as potential submodules first.
+            # Example: `from simple_project import db` -> `simple_project.db`
+            # Example: `from . import utils` -> `<current_pkg>.utils`
+            # A name that does not resolve to a local submodule is loaded
+            # from the base module itself, so the base module dependency
+            # must be kept even when sibling names resolve to submodules.
+            needs_base_module = False
+            for alias in node.names:
+                if alias.name == "*":
+                    needs_base_module = True
+                    continue
+                candidate = f"{base_module}.{alias.name}" if base_module else alias.name
+                if is_local_module(candidate):
+                    add_import_edge(current_module, candidate, line=line, file=file, kind=kind)
                 else:
-                    base_module = node.module or ""
+                    needs_base_module = True
+                    if not node.level:
+                        # ``from app import crud`` names ``app.crud``.
+                        note_unresolved(current_module, candidate, line=line, file=file)
 
-                # Resolve imported names as potential submodules first.
-                # Example: `from simple_project import db` -> `simple_project.db`
-                # Example: `from . import utils` -> `<current_pkg>.utils`
-                # A name that does not resolve to a local submodule is loaded
-                # from the base module itself, so the base module dependency
-                # must be kept even when sibling names resolve to submodules.
-                needs_base_module = False
-                for alias in node.names:
-                    if alias.name == "*":
-                        needs_base_module = True
-                        continue
-                    candidate = f"{base_module}.{alias.name}" if base_module else alias.name
-                    if candidate and is_local_module(candidate):
-                        add_import_edge(
-                            current_module,
-                            candidate,
-                            line=getattr(node, "lineno", 0),
-                            file_path=file_path,
-                            kind=kind,
-                        )
-                    else:
-                        needs_base_module = True
-                        if not node.level:
-                            # ``from app import crud`` names ``app.crud``.
-                            note_unresolved(
-                                current_module,
-                                candidate,
-                                line=getattr(node, "lineno", 0),
-                                file_path=file_path,
-                            )
-
-                # Add the base module dependency for names that are not local
-                # submodules (or for star imports).
-                if needs_base_module:
-                    add_import_edge(
-                        current_module,
-                        base_module,
-                        line=getattr(node, "lineno", 0),
-                        file_path=file_path,
-                        kind=kind,
-                        relative=bool(node.level),
-                    )
+            # Add the base module dependency for names that are not local
+            # submodules (or for star imports).
+            if needs_base_module:
+                add_import_edge(
+                    current_module,
+                    base_module,
+                    line=line,
+                    file=file,
+                    kind=kind,
+                    relative=bool(node.level),
+                )
 
     for (source, target), sites in edge_sites.items():
         graph.add_edge(source, target, **_summarize_edge(sites))
@@ -748,15 +776,15 @@ def build_import_graph(
         external.setdefault(source, {})[target] = _summarize_edge(sites)
     graph.graph[EXTERNAL_IMPORTS_KEY] = external
     graph.graph[MISROOTED_IMPORTS_KEY] = _find_misrooted_imports(
-        unresolved_names, python_files, local_modules | local_prefixes
+        unresolved_names, modules, local_names
     )
 
     return graph
 
 
 def _find_misrooted_imports(
-    unresolved_names: dict[str, list[tuple[str, Path, int]]],
-    python_files: list[tuple[Path, Path]],
+    unresolved_names: dict[str, list[tuple[str, str, int]]],
+    modules: list[tuple[Path, str, SourceFile]],
     local_names: set[str],
 ) -> dict[str, dict[str, Any]]:
     """Match unresolved imports to local modules known under a longer name.
@@ -774,8 +802,8 @@ def _find_misrooted_imports(
     if not unresolved_names:
         return {}
     module_roots: dict[str, Path] = {}
-    for package_root, file_path in python_files:
-        module_roots.setdefault(path_to_module(file_path, package_root).split(".", 1)[0], package_root)
+    for package_root, module_name, _ in modules:
+        module_roots.setdefault(module_name.split(".", 1)[0], package_root)
     is_package_dir: dict[Path, bool] = {}
 
     def import_root_of(prefix: str) -> Path | None:
@@ -787,7 +815,7 @@ def _find_misrooted_imports(
         parts = name.split(".")
         for start in range(1, len(parts) - 1):
             suffix = ".".join(parts[start:])
-            if suffix in by_suffix:
+            if suffix not in unresolved_names or suffix in by_suffix:
                 continue
             import_root = import_root_of(".".join(parts[:start]))
             if import_root is None:
@@ -806,8 +834,8 @@ def _find_misrooted_imports(
             "local": local,
             "import_root": str(import_root),
             "sites": [
-                {"module": module, "file": str(file_path.resolve()), "line": line}
-                for module, file_path, line in sites
+                {"module": module, "file": file, "line": line}
+                for module, file, line in sites
             ],
         }
     return found

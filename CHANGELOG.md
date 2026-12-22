@@ -213,6 +213,16 @@
   the project, like every other violation. (#192)
 
 ### Changed
+- Building the import graph is much faster (#130): a project of 10,000 modules
+  went from 54 s to about 4 s on the benchmark machine, and the build now
+  takes about as long as parsing the files. The project is walked once, paths
+  are resolved only for links, and files are read ahead in threads. The graph
+  itself is unchanged.
+- `must_not_depend_on()` searches only from modules that can reach the target,
+  so a rule that holds needs one search instead of one per module (#130).
+- The graph cache no longer reads files in ignored folders such as
+  `node_modules`, and now notices changes in a project that itself lives under
+  a folder named `venv` or `.venv` (#130).
 - The inference summary says `Possible leaks` instead of `Likely leaks`, and
   the generated rules are grouped under "Possible leaks" and described as
   worth a look, an accident or a deliberate shortcut, instead of "most

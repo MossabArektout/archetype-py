@@ -7,6 +7,7 @@ import platform
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +32,24 @@ class BenchmarkResult:
     total_time_ms: float
 
 
-def run_single_benchmark(benchmark_name: str, scale_factor: int) -> BenchmarkResult:
+def _parse_all(python_files: list[Path]) -> None:
+    for file_path in python_files:
+        ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+
+
+def _best_ms(action: Callable[[], object], repeats: int) -> float:
+    """The fastest of ``repeats`` runs, the one least disturbed by other processes."""
+    best = float("inf")
+    for _ in range(repeats):
+        start = time.perf_counter()
+        action()
+        best = min(best, time.perf_counter() - start)
+    return best * 1000.0
+
+
+def run_single_benchmark(
+    benchmark_name: str, scale_factor: int, *, repeats: int = 3
+) -> BenchmarkResult:
     """Run one benchmark scenario and return collected timings and graph stats."""
     with tempfile.TemporaryDirectory(prefix="archetype-bench-") as temp_dir:
         root = Path(temp_dir)
@@ -40,14 +58,13 @@ def run_single_benchmark(benchmark_name: str, scale_factor: int) -> BenchmarkRes
         python_files = sorted(root.rglob("*.py"))
         file_count = len(python_files)
 
-        parse_start = time.perf_counter()
+        # Read everything once first: the first read of a new file is slower,
+        # and would otherwise count only against the parse time.
         for file_path in python_files:
-            ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
-        parse_end = time.perf_counter()
+            file_path.read_bytes()
 
-        graph_start = time.perf_counter()
-        graph = build_import_graph(root)
-        graph_end = time.perf_counter()
+        parse_time_ms = _best_ms(lambda: _parse_all(python_files), repeats)
+        graph_build_time_ms = _best_ms(lambda: build_import_graph(root), repeats)
 
         load_project(root)
         layer_paths = [
@@ -76,11 +93,8 @@ def run_single_benchmark(benchmark_name: str, scale_factor: int) -> BenchmarkRes
 
         # Imported for benchmarking internals; query module holds the live runtime value.
         runtime_graph = query_module._current_graph if query_module._current_graph is not None else _current_graph
-        if runtime_graph is None:
-            runtime_graph = graph
+        assert runtime_graph is not None
 
-        parse_time_ms = (parse_end - parse_start) * 1000.0
-        graph_build_time_ms = (graph_end - graph_start) * 1000.0
         rule_execution_time_ms = (rules_end - rules_start) * 1000.0
         total_time_ms = (
             parse_time_ms + graph_build_time_ms + rule_execution_time_ms
@@ -103,7 +117,7 @@ def run_single_benchmark(benchmark_name: str, scale_factor: int) -> BenchmarkRes
 
 def format_benchmark_table(results: list[BenchmarkResult]) -> str:
     """Format benchmark results into a markdown table."""
-    headers = ["name", "files", "nodes", "edges", "parse ms", "graph ms", "rules ms", "total ms"]
+    headers = ["name", "files", "nodes", "edges", "parse ms", "graph ms", "graph / parse", "rules ms", "total ms"]
     rows = [
         [
             result.name,
@@ -112,6 +126,7 @@ def format_benchmark_table(results: list[BenchmarkResult]) -> str:
             str(result.edge_count),
             f"{result.parse_time_ms:.2f}",
             f"{result.graph_build_time_ms:.2f}",
+            f"{result.graph_build_time_ms / result.parse_time_ms:.2f}",
             f"{result.rule_execution_time_ms:.2f}",
             f"{result.total_time_ms:.2f}",
         ]
@@ -120,7 +135,7 @@ def format_benchmark_table(results: list[BenchmarkResult]) -> str:
 
     table_lines = [
         "| " + " | ".join(headers) + " |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for row in rows:
         table_lines.append("| " + " | ".join(row) + " |")
@@ -151,11 +166,15 @@ def write_benchmarks_md(results: list[BenchmarkResult]) -> None:
             "",
             "- `parse ms`: Time to parse all Python files with `ast.parse`.",
             "- `graph ms`: Time to build the import graph with `build_import_graph`.",
+            "- `graph / parse`: How many times longer the graph takes than parsing alone. "
+            "The target is at most 1.5 at scale-10.",
             "- `rules ms`: Time to execute `no_cycles`, `layers`, and `must_not_import` rules.",
             "- `total ms`: Sum of parse, graph, and rules timing.",
             "",
             "## Notes",
             "",
+            "- `parse ms` and `graph ms` are the fastest of three runs "
+            "(a single run for scale-100), after every file has been read once.",
             "- These numbers measure a **cold** run: `graph ms` calls "
             "`build_import_graph` directly, bypassing the import graph cache "
             "(see `archetype check --no-cache`). A real `archetype check` run "
@@ -182,16 +201,17 @@ def write_benchmarks_md(results: list[BenchmarkResult]) -> None:
 
 if __name__ == "__main__":
     scenarios = [
-        ("scale-1", 1),
-        ("scale-2", 2),
-        ("scale-4", 4),
-        ("scale-10", 10),
+        ("scale-1", 1, 3),
+        ("scale-2", 2, 3),
+        ("scale-4", 4, 3),
+        ("scale-10", 10, 3),
+        ("scale-100", 100, 1),
     ]
 
     benchmark_results: list[BenchmarkResult] = []
-    for benchmark_name, scale in scenarios:
+    for benchmark_name, scale, repeats in scenarios:
         print(f"Running benchmark '{benchmark_name}' (scale={scale})...")
-        benchmark_results.append(run_single_benchmark(benchmark_name, scale))
+        benchmark_results.append(run_single_benchmark(benchmark_name, scale, repeats=repeats))
 
     table = format_benchmark_table(benchmark_results)
     print("\n" + table)
