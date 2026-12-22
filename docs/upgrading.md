@@ -25,7 +25,7 @@ Everything else is internal and may change in any release, including `archetype.
 
 Before a public API is removed, it is deprecated: using it emits a `DeprecationWarning` for at least one minor release first. Python hides these warnings by default outside your own scripts; pytest shows them, and `python -W default::DeprecationWarning` shows them anywhere.
 
-## Unreleased
+## 0.8.0
 
 - **`archetype.load_project` and `archetype.registry` are deprecated.** They still work, but importing them from `archetype` now emits a `DeprecationWarning`, and they are no longer listed in `archetype.__all__` or the documentation. Instead of `load_project(path)`, use `archetype.run(path)` to check a project, or `archetype.Project.load(path)` with `archetype.using_project()` to load one; neither changes process-wide state. `registry` is internal: use `archetype.run()` to run a project's rules. See [Python API](python-api.md).
 - **`archetype.ImportGraphBuildError` and `archetype.IncompleteAnalysisError` can be imported from `archetype`.** `archetype.run()` raises them when a file can't be read or parsed, or when most of the project's own imports don't resolve. Both are `ValueError` subclasses, so existing `except ValueError` code keeps working.

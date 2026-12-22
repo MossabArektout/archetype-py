@@ -38,7 +38,7 @@ Check that it works:
 
 ```console
 $ archetype --version
-archetype, version 0.7.1
+archetype, version 0.8.0
 ```
 
 

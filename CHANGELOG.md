@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-22
 
 ### Added
 - `no_cycles()` names, for each group of modules that import each other, a
