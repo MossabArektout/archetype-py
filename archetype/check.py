@@ -25,13 +25,19 @@ from archetype.analysis.cache import (
     load_cached_graph,
 )
 from archetype.analysis.codeowners import load_codeowners
-from archetype.analysis.coverage import format_scope_coverage, scope_coverage
+from archetype.analysis.coverage import (
+    format_scope_coverage,
+    format_unanalyzed_packages,
+    require_modules,
+    scope_coverage,
+)
 from archetype.analysis.git_utils import get_files_changed_from
 from archetype.analysis.imports import (
     ImportGraphBuildError,
     build_import_graph,
     discover_package_roots,
     format_rules_syntax_error,
+    unanalyzed_packages,
 )
 from archetype.analysis.models import RuleResult, Violation
 from archetype.analysis.path_filters import filter_excluded_paths, is_path_excluded
@@ -53,6 +59,7 @@ from archetype.dsl.query import load_project
 from archetype.infer import Inference, build_inferred_architecture, summarize_names
 from archetype.init import (
     detect_project_structure,
+    detect_src_root,
     find_existing_architecture_py,
     generate_architecture_py,
     package_candidates,
@@ -454,8 +461,7 @@ def check(
         raise SystemExit(1)
 
     registry.clear()
-    structure = detect_project_structure(project_path)
-    src_root = project_path / "src" if structure.get("layout") == "src" else None
+    src_root = detect_src_root(project_path)
     try:
         config = load_check_config(project_path)
     except ValueError as exc:
@@ -505,6 +511,12 @@ def check(
     # from a different root than the one analyzed: those imports resolve to
     # nothing, so every rule would pass without seeing them.
     loaded_graph = getattr(loaded_project, "graph", None)
+    if loaded_graph is not None:
+        try:
+            require_modules(loaded_graph, project_path, effective_packages)
+        except ImportGraphBuildError as exc:
+            click.echo(f"Error: {exc}", err=True)
+            raise SystemExit(1) from exc
     coverage = scope_coverage(loaded_graph) if loaded_graph is not None else None
     coverage_warned = False
     if coverage is not None and not coverage.is_complete:
@@ -515,6 +527,13 @@ def check(
             click.echo(line, err=True)
         if coverage.is_blocking:
             raise SystemExit(1)
+        coverage_warned = True
+
+    unanalyzed = unanalyzed_packages(
+        project_path, exclude_patterns=effective_excludes, packages=effective_packages
+    )
+    if unanalyzed:
+        click.echo(f"Warning: {format_unanalyzed_packages(unanalyzed)}", err=True)
         coverage_warned = True
 
     # A restricted scope can silently drop top-level modules (e.g. an
@@ -748,10 +767,7 @@ def _config_source(project_path: Path) -> str:
 
 
 def _analysis_root(project_path: Path) -> Path:
-    structure = detect_project_structure(project_path)
-    if structure.get("layout") == "src":
-        return project_path / "src"
-    return project_path
+    return detect_src_root(project_path) or project_path
 
 
 def _relative_or_absolute(path: Path, root: Path) -> str:
@@ -837,6 +853,11 @@ def doctor(path: Path) -> None:
     ]
     if left_out:
         click.echo(f"Left out of scope: {', '.join(left_out)}")
+    unanalyzed = unanalyzed_packages(
+        project_path, exclude_patterns=effective_excludes, packages=effective_packages
+    )
+    if unanalyzed:
+        click.echo(f"Not analyzed: {', '.join(unanalyzed)}")
     click.echo(f"Layout: {structure.get('layout')}")
     doctor_candidates = package_candidates(structure)
     package_note = (
@@ -1021,8 +1042,7 @@ def _graph_rule_violations(project_path: Path, config, exclude_patterns: list[st
         raise SystemExit(1)
 
     registry.clear()
-    structure = detect_project_structure(project_path)
-    src_root = project_path / "src" if structure.get("layout") == "src" else None
+    src_root = detect_src_root(project_path)
     try:
         load_project(
             project_path,

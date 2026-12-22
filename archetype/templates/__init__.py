@@ -368,7 +368,9 @@ def load_graph(project_root: Path) -> tuple[nx.DiGraph[str], Path]:
     analysis_root = root / "src" if detect_project_structure(root).get("layout") == "src" else root
     config = load_check_config(root)
     graph = build_import_graph(
-        analysis_root, exclude_patterns=normalize_exclude_patterns(config.exclude_patterns)
+        analysis_root,
+        exclude_patterns=normalize_exclude_patterns(config.exclude_patterns),
+        project_root_override=root,
     )
     require_scope_coverage(graph, root)
     if not config.include_type_checking_imports:

@@ -123,3 +123,5 @@ class RuleResult:
     violation_context: list[str] = field(default_factory=list)
     # Imports the rule would have reported, permitted by an ``Allow`` exception.
     allowed_imports: list[AllowedImport] = field(default_factory=list)
+    # What the rule raised to fail, kept so pytest can show a plain ``assert``.
+    assertion: AssertionError | None = field(default=None, repr=False, compare=False)

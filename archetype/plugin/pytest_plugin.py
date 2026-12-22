@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
-import uuid
 from pathlib import Path
 
 import pytest
 
-from archetype.analysis.allow import clear_allowed_imports
-from archetype.analysis.coverage import IncompleteAnalysisError, require_scope_coverage
-from archetype.analysis.models import RuleResult
+from archetype.analysis.coverage import (
+    format_unanalyzed_packages,
+    require_modules,
+    require_scope_coverage,
+)
+from archetype.analysis.imports import ImportGraphBuildError, unanalyzed_packages
+from archetype.analysis.models import ArchitectureViolation, RuleResult
+from archetype.api import is_blocking, load_rules_file
 from archetype.config import load_check_config, resolve_packages, unknown_rule_policies
-from archetype.dsl.query import clear_pattern_diagnostics, get_pattern_diagnostics
+from archetype.init import detect_src_root
 from archetype.project import Project, using_project
 from archetype.reporter import format_violation
 from archetype.rule import RuleRegistry, using_registry
@@ -70,23 +73,19 @@ class ArchetypeFile(pytest.File):
         rule_policies = config.rule_policies or {}
         # Load the project with the same settings as `archetype check`, so
         # excluded paths are left out here too.
+        packages = resolve_packages(project_root, config.packages or [])
         project = Project.load(
             project_root,
+            src_root=detect_src_root(project_root),
             use_cache=True if config.cache is None else config.cache,
             exclude=list(config.exclude_patterns or []),
             include_type_checking=bool(config.include_type_checking_imports),
-            packages=resolve_packages(project_root, config.packages or []),
+            packages=packages,
         )
         rule_registry = RuleRegistry()
 
-        module_name = f"_archetype_pytest_architecture_{uuid.uuid4().hex}"
-        spec = importlib.util.spec_from_file_location(module_name, self.path)
-        if spec is None or spec.loader is None:
-            raise RuntimeError(f"Could not load architecture module at {self.path}")
-
-        module = importlib.util.module_from_spec(spec)
         with using_registry(rule_registry), using_project(project):
-            spec.loader.exec_module(module)
+            load_rules_file(self.path, project_root)
 
         # Only a file that registered rules is an archetype rules file (an
         # unrelated architecture.py, such as a model definition, is left
@@ -100,9 +99,17 @@ class ArchetypeFile(pytest.File):
             ):
                 self.warn(pytest.PytestWarning(f"archetype: {message}"))
             try:
+                require_modules(project.graph, project_root, packages)
                 require_scope_coverage(project.graph, project_root)
-            except IncompleteAnalysisError as exc:
+            except ImportGraphBuildError as exc:
                 raise self.CollectError(f"archetype: {exc}") from exc
+            unanalyzed = unanalyzed_packages(
+                project_root, exclude_patterns=config.exclude_patterns, packages=packages
+            )
+            if unanalyzed:
+                self.warn(
+                    pytest.PytestWarning(f"archetype: {format_unanalyzed_packages(unanalyzed)}")
+                )
 
         for rule_func in rule_registry.rules:
             rule_name = getattr(rule_func, "_rule_name", rule_func.__name__)
@@ -114,6 +121,7 @@ class ArchetypeFile(pytest.File):
                 self,
                 name=item_name,
                 rule_func=rule_func,
+                rule_registry=rule_registry,
                 file_path=self.path,
                 policy=rule_policies.get(rule_name, "error"),
                 project=project,
@@ -129,12 +137,14 @@ class ArchetypeItem(pytest.Item):
         name: str,
         parent: pytest.Collector,
         rule_func,
+        rule_registry: RuleRegistry,
         file_path: Path,
         policy: str,
         project: Project | None = None,
     ) -> None:
         super().__init__(name=name, parent=parent)
         self.rule_func = rule_func
+        self.rule_registry = rule_registry
         self.file_path = file_path
         self.policy = policy
         self.project = project
@@ -147,100 +157,53 @@ class ArchetypeItem(pytest.Item):
             reason = getattr(self.rule_func, "_skip_reason", None) or "Rule temporarily skipped"
             pytest.skip(reason)
 
-        # The CLI/registry turn a pattern that matched no modules into a
-        # warning; this item calls the rule directly, so collect the same
-        # diagnostics here instead of letting the rule pass silently.
-        clear_pattern_diagnostics()
-        # Allowed imports are only shown in archetype check reports; clear
-        # them so they do not pile up across items in this thread.
-        clear_allowed_imports()
-        try:
-            if self.project is not None:
-                with using_project(self.project):
-                    outcome = self.rule_func()
-            else:
-                outcome = self.rule_func()
-        except AssertionError as exc:
-            diagnostics = get_pattern_diagnostics()
-            if diagnostics:
-                setattr(
-                    exc,
-                    "violation_context",
-                    [*diagnostics, *getattr(exc, "violation_context", [])],
-                )
-            if self.policy == "warning":
-                violations = getattr(exc, "violations", [])
-                details = "; ".join(format_violation(violation) for violation in violations)
-                reason = "Warning-only rule violation"
-                if details:
-                    reason += f": {details}"
-                self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
-                pytest.xfail(reason)
-            raise
-        except Exception as exc:
-            diagnostics = get_pattern_diagnostics()
-            if diagnostics:
-                setattr(
-                    exc,
-                    "violation_context",
-                    [*diagnostics, *getattr(exc, "violation_context", [])],
-                )
-            if self.policy == "warning":
-                reason = f"Warning-only rule error: {exc}"
-                self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
-                pytest.xfail(reason)
-            raise
+        # Run the rule through the registry, like `archetype check` and
+        # `archetype.run()`, so a rule cannot pass here and fail there.
+        rule_name = getattr(self.rule_func, "_rule_name", self.rule_func.__name__)
+        (result,) = self.rule_registry.run_all(
+            rule_filter=(rule_name,),
+            rule_policies={rule_name: self.policy},
+            project=self.project,
+        )
+        self._report(result)
 
-        diagnostics = get_pattern_diagnostics()
-        if not isinstance(outcome, RuleResult):
-            if diagnostics:
-                reason = "; ".join(diagnostics)
-                self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
-                pytest.xfail(reason)
+    def _report(self, result: RuleResult) -> None:
+        """Turn a rule's result into the matching pytest outcome."""
+        if result.skipped:
+            pytest.skip(result.skip_reason or "Rule temporarily skipped")
+
+        if result.timed_out:
+            timeout = result.timeout_seconds
+            display = "<unknown>" if timeout is None else f"{float(timeout):g}"
+            pytest.fail(f"Rule timed out after {display} seconds.", pytrace=False)
+
+        if result.warned:
+            reason = self._warning_reason(result)
+            self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
+            pytest.xfail(reason)
+
+        if not is_blocking(result):
             return
+        if result.error is not None:
+            raise result.error
+        # The original exception keeps its traceback and message. A rule that
+        # returned a failed RuleResult raised nothing.
+        failure = result.assertion or ArchitectureViolation(f"Rule '{self.name}' failed.")
+        setattr(failure, "violations", result.violations)
+        setattr(failure, "violation_context", result.violation_context)
+        raise failure
 
-        if diagnostics and not outcome.skipped and not outcome.timed_out:
-            outcome.violation_context = [*diagnostics, *outcome.violation_context]
-            if outcome.passed and not outcome.warned:
-                outcome.passed = False
-                outcome.warned = True
-                outcome.is_warning = True
-
-        if outcome.skipped:
-            pytest.skip(outcome.skip_reason or "Rule temporarily skipped")
-
-        if outcome.timed_out:
-            timeout_seconds = outcome.timeout_seconds
-            if timeout_seconds is None:
-                timeout_display = "<unknown>"
-            else:
-                timeout_display = f"{float(timeout_seconds):g}"
-            pytest.fail(
-                f"Rule timed out after {timeout_display} seconds.",
-                pytrace=False,
-            )
-
-        if outcome.warned:
-            details = "; ".join(
-                format_violation(violation) for violation in outcome.violations
-            )
-            if not details:
-                details = "; ".join(outcome.violation_context)
-            reason = f"Warning-only rule violation: {details}" if details else "Warning-only rule"
-            self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
-            pytest.xfail(reason)
-
-        if self.policy == "warning" and not outcome.passed:
-            details = "; ".join(
-                format_violation(violation) for violation in outcome.violations
-            )
-            reason = "Warning-only rule violation"
-            if details:
-                reason += f": {details}"
-            elif outcome.error is not None:
-                reason = f"Warning-only rule error: {outcome.error}"
-            self.add_marker(pytest.mark.xfail(reason=reason, strict=False))
-            pytest.xfail(reason)
+    @staticmethod
+    def _warning_reason(result: RuleResult) -> str:
+        if result.error is not None:
+            return f"Warning-only rule error: {result.error}"
+        if result.violations:
+            details = "; ".join(format_violation(violation) for violation in result.violations)
+        else:
+            details = str(result.assertion or "")
+            if not details and result.violation_context:
+                return "; ".join(result.violation_context)
+        return f"Warning-only rule violation{f': {details}' if details else ''}"
 
     def repr_failure(self, excinfo, style=None):  # type: ignore[override]
         err = excinfo.value

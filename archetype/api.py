@@ -24,14 +24,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar, cast
 
-from archetype.analysis.coverage import require_scope_coverage
+from archetype.analysis.coverage import (
+    format_unanalyzed_packages,
+    require_modules,
+    require_scope_coverage,
+)
+from archetype.analysis.imports import unanalyzed_packages
 from archetype.analysis.models import RuleResult, Violation
 from archetype.config import (
     load_check_config,
     resolve_packages,
     warn_unknown_rule_policies,
 )
-from archetype.init import detect_project_structure
+from archetype.init import detect_src_root
 from archetype.project import Project, using_project
 from archetype.reporter import format_results_json
 from archetype.rule import RuleRegistry, use, using_registry
@@ -91,9 +96,29 @@ class Report:
 # run() calls cannot remove each other's entry while a rules file imports.
 _SYS_PATH_LOCK = threading.Lock()
 
+# Modules imported by rules files, with the project each came from. In a
+# monorepo two projects can each have an ``arch_helpers.py``; Python would
+# hand the second project the first one's copy.
+_RULES_FILE_IMPORTS: dict[str, Path] = {}
 
-def _load_rules_file(rules_file: Path, project_root: Path) -> None:
-    """Execute a rules file so its ``@rule`` functions register into the active registry."""
+
+def _forget_other_projects_modules(project_root: Path) -> None:
+    """Drop cached modules of other projects that ``project_root`` has its own copy of."""
+    for name, owner in list(_RULES_FILE_IMPORTS.items()):
+        top_level = project_root / name.split(".", 1)[0]
+        if owner != project_root and (
+            top_level.is_dir() or top_level.with_suffix(".py").is_file()
+        ):
+            sys.modules.pop(name, None)
+            del _RULES_FILE_IMPORTS[name]
+
+
+def load_rules_file(rules_file: Path, project_root: Path) -> None:
+    """Execute a rules file so its ``@rule`` functions register into the active registry.
+
+    ``project_root`` is importable while the file runs, so it can import
+    modules that sit beside it.
+    """
     module_name = f"_archetype_api_architecture_{uuid.uuid4().hex}"
     spec = importlib.util.spec_from_file_location(module_name, rules_file)
     if spec is None or spec.loader is None:
@@ -101,11 +126,17 @@ def _load_rules_file(rules_file: Path, project_root: Path) -> None:
     module = importlib.util.module_from_spec(spec)
     with _SYS_PATH_LOCK:
         original_sys_path = list(sys.path)
+        _forget_other_projects_modules(project_root)
+        already_imported = set(sys.modules)
         try:
             sys.path.insert(0, str(project_root))
             spec.loader.exec_module(module)
         finally:
             sys.path[:] = original_sys_path
+            for name in set(sys.modules) - already_imported:
+                file = getattr(sys.modules[name], "__file__", None)
+                if file and Path(file).is_relative_to(project_root):
+                    _RULES_FILE_IMPORTS[name] = project_root
 
 
 def run(
@@ -140,7 +171,8 @@ def run(
 
     Raises:
         FileNotFoundError: No ``architecture.py`` (or given rules file) exists.
-        ValueError: The project's Archetype configuration is invalid.
+        ValueError: The project's Archetype configuration is invalid, no Python
+            modules were found, no rules are defined, or no rule is in ``group``.
         archetype.ImportGraphBuildError: A Python file in the project cannot
             be read or parsed (a ``ValueError``). The message names the file.
         archetype.IncompleteAnalysisError: At least as many
@@ -176,31 +208,43 @@ def run(
     if rules_file is not None and not rules_file.is_file():
         raise FileNotFoundError(f"architecture.py not found. Looked for: {rules_file}")
 
-    structure = detect_project_structure(project_root)
-    src_root = project_root / "src" if structure.get("layout") == "src" else None
     packages = resolve_packages(
         project_root, (settings.packages or []) if settings is not None else []
     )
     project = Project.load(
         project_root,
-        src_root=src_root,
+        src_root=detect_src_root(project_root),
         use_cache=True if effective_cache is None else effective_cache,
         exclude=list(effective_exclude or []),
         include_type_checking=bool(effective_type_checking),
         packages=packages,
     )
+    require_modules(project.graph, project_root, packages)
     require_scope_coverage(project.graph, project_root)
+    unanalyzed = unanalyzed_packages(
+        project_root, exclude_patterns=effective_exclude, packages=packages
+    )
+    if unanalyzed:
+        print(f"Warning: {format_unanalyzed_packages(unanalyzed)}", file=sys.stderr)
 
     rule_registry = RuleRegistry()
     with using_registry(rule_registry), using_project(project):
         if rules_file is not None:
-            _load_rules_file(rules_file, project_root)
+            load_rules_file(rules_file, project_root)
         else:
             use(rules)
         if settings is not None:
             warn_unknown_rule_policies(
                 settings,
                 (getattr(func, "_rule_name", func.__name__) for func in rule_registry.rules),
+            )
+        # A run that checks nothing must not look like a pass.
+        if not rule_registry.rules:
+            raise ValueError(f"{rules_file or 'rules'} defines no rules.")
+        if effective_group is not None and effective_group not in rule_registry.groups:
+            available = ", ".join(rule_registry.groups) or "none"
+            raise ValueError(
+                f"No rules in group '{effective_group}'. Available groups: {available}."
             )
         results = rule_registry.run_all(
             group_filter=effective_group,

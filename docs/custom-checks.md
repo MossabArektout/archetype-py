@@ -10,7 +10,7 @@ When no built-in check fits, write your own. A custom check is a normal `@rule` 
 
 ## The contract
 
-A check returns a list of `Violation` objects. An empty list means it passed:
+A check returns a list of `Violation` objects. An empty list, or returning nothing, means it passed. Anything else is reported as a rule error, including `return False`, a list of strings, `yield` and `async def`:
 
 ```python title="architecture.py"
 from archetype import Violation, current_project, rule

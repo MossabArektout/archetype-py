@@ -130,7 +130,7 @@ def test_build_import_graph_reports_invalid_python_source(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     ("layout", "relative"),
-    [("flat", "app/legacy.py"), ("src", "app/legacy.py"), ("flat", "app/old scripts/legacy.py")],
+    [("flat", "app/legacy.py"), ("src", "src/app/legacy.py"), ("flat", "app/old scripts/legacy.py")],
 )
 def test_parse_error_suggests_an_exclude_pattern_that_works(
     tmp_path: Path, layout: str, relative: str
@@ -140,7 +140,7 @@ def test_parse_error_suggests_an_exclude_pattern_that_works(
     package = analysis_root / "app"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
-    legacy = analysis_root / relative
+    legacy = tmp_path / relative
     legacy.parent.mkdir(parents=True, exist_ok=True)
     legacy.write_text('print "python 2"\n', encoding="utf-8")
     extra = {"project_root_override": tmp_path} if layout == "src" else {}

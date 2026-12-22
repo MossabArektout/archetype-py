@@ -126,6 +126,28 @@
   (`Did you mean 'workers'?`). Such keys used to be ignored silently. (#166)
 
 ### Fixed
+- The pytest plugin runs rules the same way `archetype check` does. A rule
+  that timed out or returned a failed `RuleResult`, and a `classes_in()` or
+  `functions_in()` violation in a `src/` layout, used to pass under pytest.
+  `architecture.py` can now also import a module beside it when pytest runs
+  from another folder.
+- `exclude` patterns are matched against paths relative to the project root
+  in `src/` layouts too, as documented: `/src/myapp/legacy` used to have no
+  effect. Patterns without a leading `/`, such as `myapp/legacy`, work as
+  before; `/myapp/legacy` must now be written `/src/myapp/legacy`. The result
+  no longer depends on whether pytest or the CLI built the cache.
+- A rule that returns something other than violations is an error instead of
+  a pass: `yield`, `async def`, `return False` or a list of strings.
+- `classes_in()` and `functions_in()` check modules in `lib/` and nested
+  `src/` folders. They used to match them, open no file, and pass.
+- A project with no Python modules is an error in `archetype check`, pytest
+  and `archetype.run()`. `archetype.run()` also raises `ValueError` for an
+  unknown `group` or when there are no rules, instead of returning a passing
+  report.
+- `archetype check` warns when a package is not analyzed because modules are
+  only read from a `src/` or `lib/` folder elsewhere in the repository. The
+  warning fails the run under `--strict`; `doctor` lists the packages too.
+- `@since` covers top-level modules beside `src/`.
 - `archetype check` no longer passes when it cannot see the project's own
   imports. Run from a repository root whose code lives in `backend/app` and
   imports itself as `app`, it used to resolve none of those imports and

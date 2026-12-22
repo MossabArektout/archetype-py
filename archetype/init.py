@@ -135,6 +135,13 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
     }
 
 
+def detect_src_root(project_root: Path) -> Path | None:
+    """Return ``src/`` when the project keeps its packages there, else None."""
+    if detect_project_structure(project_root).get("layout") == "src":
+        return project_root / "src"
+    return None
+
+
 def looks_like_django_app(package_dir: Path) -> bool:
     """Whether a package directory is a Django app (``apps.py``, or models and migrations)."""
     if (package_dir / "apps.py").is_file():

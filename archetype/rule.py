@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextvars
+import inspect
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -59,17 +60,40 @@ def _invoke(func: RuleFn) -> None | RuleResult:
     built-in rules do). A returned non-empty violation list is turned into
     the raised form here, so ``@warn``, ``@since`` and ``@escalate`` treat
     both the same way. An empty list means the rule passed.
+
+    Any other return value is an error. Ignoring it would report a rule as
+    passing when it never ran (``yield``, ``async def``) or when it tried to
+    report a problem (``return False``, a list of strings).
     """
     outcome = func()
+    if outcome is None or isinstance(outcome, RuleResult):
+        return outcome
     if isinstance(outcome, (list, tuple)) and all(
         isinstance(item, Violation) for item in outcome
     ):
         if outcome:
             fail(list(outcome))
         return None
-    if isinstance(outcome, RuleResult):
-        return outcome
-    return None
+    if inspect.iscoroutine(outcome):
+        outcome.close()  # Not awaited on purpose: avoid a RuntimeWarning.
+        raise TypeError(
+            "Rules can't be async: the rule returned a coroutine and never ran. "
+            "Define it with 'def' instead of 'async def'."
+        )
+    if inspect.isgenerator(outcome) or inspect.isasyncgen(outcome):
+        raise TypeError(
+            "Rules can't use 'yield': the rule returned a generator and never ran. "
+            "Collect the violations in a list and return it."
+        )
+    if isinstance(outcome, (list, tuple)):
+        unexpected = next(item for item in outcome if not isinstance(item, Violation))
+        got = f"a {type(outcome).__name__} containing {type(unexpected).__name__}"
+    else:
+        got = repr(outcome) if isinstance(outcome, bool) else type(outcome).__name__
+    raise TypeError(
+        f"The rule returned {got}. A rule must return a list of Violation objects, "
+        "or nothing when it passes."
+    )
 
 
 def group(name: str) -> _RuleGroupContext:
@@ -283,6 +307,7 @@ class RuleRegistry:
                     violation_context=violation_context,
                     policy=policy,
                     allowed_imports=collected_allowed_imports(),
+                    assertion=exc,
                 ),
                 policy,
             )
@@ -632,7 +657,11 @@ def since(date_str: str) -> Callable[[RuleFn], RuleFn]:
             except AssertionError as exc:
                 violations = getattr(exc, "violations", [])
                 project = get_current_project()
-                project_root = project.root if project is not None else None
+                # Not ``project.root``: that is ``src/`` in a src layout, and a
+                # violation in a top-level module beside it would count as old.
+                project_root = (
+                    (project.project_root or project.root) if project is not None else None
+                )
 
                 recent_files = (
                     get_files_modified_after(

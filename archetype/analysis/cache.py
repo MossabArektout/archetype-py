@@ -17,6 +17,7 @@ from archetype.analysis.imports import (
     EXTERNAL_IMPORTS_KEY,
     IMPORT_KINDS,
     MISROOTED_IMPORTS_KEY,
+    MODULE_FILES_KEY,
 )
 from archetype.analysis.path_filters import (
     is_resolved_path_excluded,
@@ -26,7 +27,7 @@ from archetype.analysis.source_tree import scan_source_tree
 
 # Bump when the shape of the cached graph changes, so caches written by an
 # older version are rebuilt instead of reused.
-GRAPH_FORMAT_VERSION = 4
+GRAPH_FORMAT_VERSION = 5
 _GRAPH_FORMAT_KEY = "__archetype_graph_format__"
 _ANALYZER_VERSION_KEY = "__archetype_version__"
 _DISTRIBUTION_NAME = "archetype-py"
@@ -209,6 +210,10 @@ def _valid_graph_attributes(attributes: object) -> bool:
     )
 
 
+def _valid_module_files(files: object) -> bool:
+    return isinstance(files, list) and all(isinstance(file, str) for file in files)
+
+
 def _graph_from_json(payload: dict[str, object]) -> nx.DiGraph | None:
     attributes = payload.get("graph")
     nodes = payload.get("nodes")
@@ -226,6 +231,7 @@ def _graph_from_json(payload: dict[str, object]) -> nx.DiGraph | None:
             or len(node) != 2
             or not isinstance(node[0], str)
             or not isinstance(node[1], dict)
+            or not _valid_module_files(node[1].get(MODULE_FILES_KEY, []))
             or node[0] in graph
         ):
             return None

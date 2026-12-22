@@ -13,7 +13,11 @@ from archetype.analysis.ast_utils import (
     read_source,
 )
 from archetype.analysis.deadline import check_deadline
-from archetype.analysis.imports import path_to_module
+from archetype.analysis.imports import (
+    MODULE_FILES_KEY,
+    module_files,
+    resolve_module_file,
+)
 from archetype.analysis.models import ArchitectureViolation, Violation
 from archetype.analysis.pattern import find_matching_nodes
 
@@ -40,20 +44,13 @@ def _matched_python_files(module_pattern: str) -> list[Path]:
     matched_modules = set(find_matching_nodes(module_pattern, graph_nodes))
     if not matched_modules:
         query_module._record_unmatched_pattern(module_pattern, graph_nodes, role="Naming")
-    matched: list[Path] = []
-    for file_path in sorted(root.rglob("*.py")):
-        module_name = path_to_module(file_path, root)
-        if module_name and module_name in matched_modules:
-            matched.append(file_path)
-    # A top-level module at the project root (``app.py`` beside a ``src/``
-    # layout) is in the graph but not under the analysis root; scan those
-    # files too so naming rules do not silently skip them.
-    project_root = query_module._project_root
-    if project_root is not None and Path(project_root).resolve() != Path(root).resolve():
-        for file_path in sorted(Path(project_root).glob("*.py")):
-            if file_path.stem in matched_modules and file_path not in matched:
-                matched.append(file_path)
-    return matched
+    # Read the files the graph was built from, so every layout it supports is
+    # covered. A graph built by hand may not record them; look those up.
+    if any(MODULE_FILES_KEY in data for _, data in graph.nodes(data=True)):
+        return sorted({file for name in matched_modules for file in module_files(graph, name)})
+    search_root = query_module._project_root or root
+    located = (resolve_module_file(name, search_root) for name in matched_modules)
+    return sorted({file for file in located if file is not None})
 
 
 class ClassesInQuery:

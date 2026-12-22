@@ -138,6 +138,31 @@ class IncompleteAnalysisError(ImportGraphBuildError):
     """Half or more of the project's own imports did not resolve: see ``ScopeCoverage``."""
 
 
+def require_modules(graph: nx.DiGraph, project_root: Path, packages: list[str]) -> None:
+    """Raise ``ImportGraphBuildError`` when no module was found, so no rule can check anything."""
+    if graph.number_of_nodes():
+        return
+    message = f"no Python modules found under {project_root}, so there is nothing to check."
+    if packages:
+        message += (
+            f" Archetype looked for: {', '.join(packages)}. If your code has another name, "
+            "set `packages` in archetype.toml or [tool.archetype]."
+        )
+    raise ImportGraphBuildError(message)
+
+
+def format_unanalyzed_packages(names: list[str]) -> str:
+    """Describe the packages ``unanalyzed_packages()`` found."""
+    shown = ", ".join(names[:_EXAMPLES_SHOWN])
+    if len(names) > _EXAMPLES_SHOWN:
+        shown += f" and {len(names) - _EXAMPLES_SHOWN} more"
+    return (
+        f"Not analyzed, so no rule checks: {shown}. In this project, modules are only read "
+        "from its src/ and lib/ folders. Run archetype on the folder that contains the "
+        "package, or leave it out with --exclude or `exclude` in archetype.toml."
+    )
+
+
 def require_scope_coverage(graph: nx.DiGraph, project_root: Path) -> ScopeCoverage:
     """Raise ``IncompleteAnalysisError`` when rules would miss most of the project.
 

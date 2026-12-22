@@ -24,7 +24,15 @@ from archetype.analysis.source_tree import (
     is_ignored_dir,
     scan_source_tree,
 )
-from archetype.config import resolve_packages
+from archetype.config import _SCOPE_EXCLUDED_DIRS, resolve_packages
+
+MODULE_FILES_KEY = "files"
+"""Node attribute listing the source files of a module.
+
+Rules that read source code use it, so they open exactly the files the graph
+was built from, whatever the project's layout. It is a list because two
+package roots can hold a module of the same name.
+"""
 
 IMPORT_KIND_RUNTIME = "runtime"
 """An import that runs when its module is imported."""
@@ -183,6 +191,11 @@ def misrooted_imports(graph: nx.DiGraph) -> dict[str, dict[str, Any]]:
     """Return the misrooted imports recorded on ``graph`` (see ``MISROOTED_IMPORTS_KEY``)."""
     table = graph.graph.get(MISROOTED_IMPORTS_KEY)
     return table if isinstance(table, dict) else {}
+
+
+def module_files(graph: nx.DiGraph, module: str) -> list[Path]:
+    """Return the files ``module`` was read from; empty for a namespace package."""
+    return [Path(file) for file in graph.nodes[module].get(MODULE_FILES_KEY, ())]
 
 
 def external_imports(graph: nx.DiGraph) -> dict[str, dict[str, dict[str, Any]]]:
@@ -505,6 +518,43 @@ def _discover_package_roots(
     return [resolved_root]
 
 
+def unanalyzed_packages(
+    project_root: Path,
+    *,
+    exclude_patterns: Iterable[str] | None = None,
+    packages: Iterable[str] | None = None,
+) -> list[str]:
+    """Return in-scope packages (project-relative paths) no package root contains.
+
+    When a repository has a ``src/`` or ``lib/`` folder somewhere, modules are
+    only read from there. A package elsewhere, such as ``backend/app`` beside
+    ``tools/src``, is not in the graph, so rules pass without checking it.
+    Tests, docs, examples and scripts are never reported.
+    """
+    tree = scan_source_tree(project_root)
+    excludes = normalize_exclude_patterns(exclude_patterns)
+    scope = tuple(packages or ())
+    package_roots = _discover_package_roots(tree, excludes, scope or None)
+    if tree.root in package_roots:
+        return []
+    found = {
+        file.parts[:-1]
+        for file in tree.files
+        if file.parts[-1] == "__init__.py"
+        and len(file.parts) > 1
+        and not any(part in _SCOPE_EXCLUDED_DIRS for part in file.parts)
+        and not is_resolved_path_excluded(Path(file.real_path), tree.root, excludes)
+        and not any(Path(file.path).is_relative_to(root) for root in package_roots)
+    }
+    return sorted(
+        "/".join(parts)
+        for parts in found
+        # Name the outermost package only.
+        if not any(parts[:depth] in found for depth in range(1, len(parts)))
+        and (not scope or parts[0] in scope or parts[-1] in scope)
+    )
+
+
 def resolve_module_file(
     module_name: str,
     project_root: Path,
@@ -581,7 +631,8 @@ def build_import_graph(
     under the *project* root, never by name, so ``src/architecture.py`` and
     ``myapp/architecture.py`` stay real modules. Package roots are
     discovered from the project root, so an in-scope top-level module at
-    the project root is found alongside the ``src/`` packages.
+    the project root is found alongside the ``src/`` packages, and exclude
+    patterns are matched against paths relative to the project root.
     """
     graph = nx.DiGraph()
     root = project_root.resolve()
@@ -618,7 +669,7 @@ def build_import_graph(
             if os.path.normcase(source_file.path) == root_architecture:
                 continue
             if normalized_excludes and is_resolved_path_excluded(
-                Path(source_file.real_path), root, normalized_excludes
+                Path(source_file.real_path), actual_project_root, normalized_excludes
             ):
                 continue
             module_name = _module_name(source_file.parts)
@@ -707,13 +758,13 @@ def build_import_graph(
         if not current_module:
             continue
 
-        graph.add_node(current_module)
-
         file = source_file.real_path
+        graph.add_node(current_module)
+        graph.nodes[current_module].setdefault(MODULE_FILES_KEY, []).append(file)
         syntax_tree = _parse_python_file(
             Path(source_file.path),
             is_rules_file=(os.path.normcase(file) == rules_file),
-            exclude_root=root,
+            exclude_root=actual_project_root,
             source=content,
         )
 

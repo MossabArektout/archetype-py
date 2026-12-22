@@ -32,7 +32,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype check [path] --format json` | Emit machine-readable JSON report output. |
 | `archetype check [path] --format sarif` | Emit SARIF 2.1.0 output for code scanning integrations. |
 | `archetype check [path] --quiet` (or `-q`) | Show only failures and warnings (`--no-quiet` overrides `quiet = true` in the config file). |
-| `archetype check [path] --strict` | Exit `1` when any rule warns, including patterns that match no modules (`--no-strict` overrides `strict = true` in the config file). |
+| `archetype check [path] --strict` | Exit `1` when any rule warns, including patterns that match no modules, or when part of the project isn't analyzed (`--no-strict` overrides `strict = true` in the config file). |
 | `archetype check [path] --no-cache` | Force a fresh import graph rebuild (`--cache` turns the cache back on when the config file disables it). |
 | `archetype check [path] --workers <n>` | Run rules on `n` threads at once. |
 | `archetype check [path] --exclude <pattern>` | Exclude paths from analysis and reporting. |
