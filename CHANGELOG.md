@@ -148,6 +148,10 @@
   only read from a `src/` or `lib/` folder elsewhere in the repository. The
   warning fails the run under `--strict`; `doctor` lists the packages too.
 - `@since` covers top-level modules beside `src/`.
+- `archetype install-hook <folder>` works for a project below the repository
+  root. It used to write the hook outside the repository, and the hook
+  checked the repository root. Run it once per project in a monorepo; the
+  hook checks all of them.
 - `archetype check` no longer passes when it cannot see the project's own
   imports. Run from a repository root whose code lives in `backend/app` and
   imports itself as `app`, it used to resolve none of those imports and

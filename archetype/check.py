@@ -103,8 +103,9 @@ def _run_git(project_path: Path, *args: str) -> str:
 def _resolve_git_hook_paths(project_path: Path) -> tuple[Path, Path]:
     try:
         repo_root = Path(_run_git(project_path, "rev-parse", "--show-toplevel")).resolve()
+        # Git answers relative to the folder it runs in, so ask from the root.
         hook_path_raw = Path(
-            _run_git(project_path, "rev-parse", "--git-path", "hooks/pre-commit")
+            _run_git(repo_root, "rev-parse", "--git-path", "hooks/pre-commit")
         )
     except ValueError as exc:
         raise ValueError(f"Unable to resolve git hooks path: {exc}") from exc
@@ -116,7 +117,17 @@ def _resolve_git_hook_paths(project_path: Path) -> tuple[Path, Path]:
     return repo_root, hook_path
 
 
-def _managed_pre_commit_block() -> str:
+def _hook_check_argument(project_path: Path, repo_root: Path) -> str:
+    """Return the project folder as the hook passes it to ``archetype check``."""
+    folder = project_path.relative_to(repo_root).as_posix()
+    if folder == ".":
+        return '"$repo_root"'
+    # These characters are special inside double quotes in a shell script.
+    escaped = re.sub(r'([$`"\\])', r"\\\1", folder)
+    return f'"$repo_root/{escaped}"'
+
+
+def _managed_pre_commit_block(check_arguments: list[str]) -> str:
     return "\n".join(
         [
             _HOOK_BEGIN_MARKER,
@@ -131,15 +142,15 @@ def _managed_pre_commit_block() -> str:
             "  exit 1",
             "fi",
             "",
-            "archetype check \"$repo_root\"",
+            *(f"archetype check {argument} || exit 1" for argument in check_arguments),
             _HOOK_END_MARKER,
             "",
         ]
     )
 
 
-def _render_pre_commit_hook(existing: str | None) -> tuple[str, str]:
-    block = _managed_pre_commit_block()
+def _render_pre_commit_hook(existing: str | None, check_argument: str) -> tuple[str, str]:
+    block = _managed_pre_commit_block([check_argument])
     if existing is None or not existing.strip():
         return ("#!/bin/sh\n\n" + block, "created")
 
@@ -147,7 +158,16 @@ def _render_pre_commit_hook(existing: str | None) -> tuple[str, str]:
         pattern = (
             rf"{re.escape(_HOOK_BEGIN_MARKER)}.*?{re.escape(_HOOK_END_MARKER)}\n?"
         )
-        updated = re.sub(pattern, block, existing, flags=re.DOTALL)
+        # Keep the projects already in the block, so installing the hook for a
+        # second project of a monorepo does not stop checking the first.
+        current = re.search(pattern, existing, flags=re.DOTALL)
+        arguments = re.findall(
+            r'^archetype check (".*")', current.group(0) if current else "", flags=re.MULTILINE
+        )
+        if check_argument not in arguments:
+            arguments.append(check_argument)
+        block = _managed_pre_commit_block(arguments)
+        updated = re.sub(pattern, lambda _match: block, existing, flags=re.DOTALL)
         if updated == existing:
             return (existing, "unchanged")
         return (updated, "updated")
@@ -1682,11 +1702,13 @@ def migrate_import_linter(path: Path, config_file: Path | None, dry_run: bool) -
 def install_hook(path: Path) -> None:
     """Install a git pre-commit hook.
 
-    Installs an Archetype-managed hook that runs `archetype check`.
+    Installs an Archetype-managed hook that runs `archetype check` on that folder.
+    Run it once per project to check several projects of one repository.
     """
     target = path.resolve()
     try:
         repo_root, hook_path = _resolve_git_hook_paths(target)
+        check_argument = _hook_check_argument(target, repo_root)
     except ValueError as exc:
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
@@ -1705,10 +1727,10 @@ def install_hook(path: Path) -> None:
             click.echo(f"Error: unable to read existing hook '{hook_path}': {exc}", err=True)
             raise SystemExit(1) from exc
 
-    content, status = _render_pre_commit_hook(existing)
+    content, status = _render_pre_commit_hook(existing, check_argument)
     if status != "unchanged":
         try:
-            hook_path.write_text(content, encoding="utf-8")
+            hook_path.write_text(content, encoding="utf-8", newline="\n")
             hook_path.chmod(hook_path.stat().st_mode | 0o111)
         except OSError as exc:
             click.echo(f"Error: unable to write hook '{hook_path}': {exc}", err=True)
@@ -1722,7 +1744,7 @@ def install_hook(path: Path) -> None:
         click.echo(f"Appended Archetype block to existing pre-commit hook at {hook_path}")
     else:
         click.echo(f"Archetype pre-commit hook already installed at {hook_path}")
-    click.echo(f"Hook command: archetype check {repo_root}")
+    click.echo(f"Hook command: archetype check {target}")
     raise SystemExit(0)
 
 

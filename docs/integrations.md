@@ -220,7 +220,16 @@ Installed pre-commit hook at /path/to/project/.git/hooks/pre-commit
 Hook command: archetype check /path/to/project
 ```
 
-The hook is written to the repository's `pre-commit` hook path and made executable. The installed block runs `archetype check` against the repository root, so every commit is checked against the full project, not only the staged files.
+The hook is written to the repository's `pre-commit` hook path and made executable. The installed block runs `archetype check` on the folder you pass, so every commit is checked against the full project, not only the staged files.
+
+In a monorepo, run the command once for each project. The hook keeps the projects already installed and checks them all:
+
+```bash
+archetype install-hook services/orders
+archetype install-hook services/billing
+```
+
+To stop checking a project, delete its `archetype check` line from the hook.
 
 ### Verifying the hook
 

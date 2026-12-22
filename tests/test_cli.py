@@ -2263,6 +2263,37 @@ def test_cli_install_hook_appends_to_existing_pre_commit_hook(
     assert "Appended Archetype block" in result.output
 
 
+@pytest.mark.parametrize("hooks_path", [None, ".githooks"])
+def test_cli_install_hook_for_projects_in_subfolders(
+    tmp_path: Path, hooks_path: str | None
+) -> None:
+    """Regression: the hook was written outside the repository and checked its root."""
+    repo = tmp_path / "repo"
+    for folder in ("backend", "my $app"):
+        (repo / folder).mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    if hooks_path is not None:
+        subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", hooks_path], check=True)
+    hook_path = repo / (hooks_path or ".git/hooks") / "pre-commit"
+    runner = CliRunner()
+
+    first = runner.invoke(cli, ["install-hook", str(repo / "backend")])
+    assert first.exit_code == 0, first.output
+    assert not (tmp_path / ".git").exists()
+    assert not (tmp_path / ".githooks").exists()
+    second = runner.invoke(cli, ["install-hook", str(repo / "my $app")])
+    again = runner.invoke(cli, ["install-hook", str(repo / "backend")])
+
+    assert "Updated Archetype block" in second.output
+    assert "already installed" in again.output
+    content = hook_path.read_bytes().decode("utf-8")
+    assert "\r" not in content
+    assert [line for line in content.splitlines() if line.startswith("archetype check")] == [
+        'archetype check "$repo_root/backend" || exit 1',
+        'archetype check "$repo_root/my \\$app" || exit 1',
+    ]
+
+
 def test_cli_install_hook_errors_when_git_paths_cannot_be_resolved(
     tmp_path: Path,
     monkeypatch,
