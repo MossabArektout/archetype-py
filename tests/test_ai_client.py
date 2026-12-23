@@ -150,7 +150,7 @@ def test_default_transport_uses_httpx_without_following_redirects(
         def __init__(self, **kwargs: object) -> None:
             calls["client"] = kwargs
 
-        def __enter__(self) -> "FakeClient":
+        def __enter__(self) -> FakeClient:
             return self
 
         def __exit__(self, *exc_info: object) -> bool:

@@ -25,7 +25,7 @@ Message = Mapping[str, str]
 Transport = Callable[[str, bytes, Mapping[str, str], float], tuple[int, bytes]]
 Sleeper = Callable[[float], None]
 
-_RETRYABLE_STATUS = {408, 409, 429, 500, 502, 503, 504}
+_RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 
 
 def _default_transport(

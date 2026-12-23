@@ -15,6 +15,7 @@ from archetype.ai.interview import (
     VALIDATION_FAILS,
     VALIDATION_MISSING,
     VALIDATION_OK,
+    _q,
     classify_result,
     draft_rule_with_ai,
     generate_rules,
@@ -23,6 +24,7 @@ from archetype.ai.interview import (
     render_answers_template,
     render_architecture,
     render_fragment,
+    rule_names,
     validate_generated_source,
 )
 
@@ -358,3 +360,32 @@ def test_draft_rule_with_ai_allows_failing_draft(tmp_path: Path) -> None:
 
     assert "must_not_import" in code
     assert classify_result(results[0]) == VALIDATION_FAILS
+
+
+def test_generate_rules_skips_reserved_names() -> None:
+    generated = generate_rules({"no_cycles": True}, reserved_names={"no-import-cycles"})
+
+    assert [block.name for block in generated.blocks] == ["no-import-cycles-2"]
+
+
+def test_rule_names_reads_decorators_without_executing() -> None:
+    source = (
+        "raise SystemExit('must not run')\n"
+        "@rule('a')\n"
+        "def one(): ...\n"
+        "@archetype.rule(name='b')\n"
+        "def two(): ...\n"
+        "@other('c')\n"
+        "def three(): ...\n"
+    )
+
+    assert rule_names(source) == {"a", "b"}
+    assert rule_names("def (") == set()
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["plain", "two\nlines", 'quote " and \\ backslash', "tab\there", "emoji \U0001f600 and caf\u00e9"],
+)
+def test_q_produces_a_python_literal_that_round_trips(text: str) -> None:
+    assert ast.literal_eval(_q(text)) == text

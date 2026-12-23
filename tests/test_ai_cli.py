@@ -386,7 +386,7 @@ def test_interview_dry_run_reports_flags_as_comments(tmp_path: Path) -> None:
     assert not (project / "architecture.py").exists()
 
 
-def test_interview_dry_run_error_exits_nonzero(tmp_path: Path) -> None:
+def test_interview_dry_run_ignores_errors_in_existing_rules(tmp_path: Path) -> None:
     project = _write_project(tmp_path / "project")
     target = project / "architecture.py"
     original = (
@@ -411,38 +411,27 @@ def test_interview_dry_run_error_exits_nonzero(tmp_path: Path) -> None:
         ],
     )
 
-    assert result.exit_code != 0
-    assert "ERROR" in result.output
+    assert result.exit_code == 0, result.output
+    assert "no-import-cycles: ok" in result.output
+    assert "boom:" not in result.output
     ast.parse(result.output)
     assert target.read_text(encoding="utf-8") == original
 
 
-def test_interview_error_refuses_to_write(tmp_path: Path) -> None:
+def test_interview_append_refuses_when_merged_file_cannot_load(tmp_path: Path) -> None:
     project = _write_project(tmp_path / "project")
     target = project / "architecture.py"
-    original = (
-        "from archetype import rule\n\n"
-        '@rule("boom")\n'
-        "def boom() -> None:\n"
-        '    raise RuntimeError("boom")\n'
-    )
+    original = "from archetype import rule\nfrom missing_helper import VALUE\n"
     target.write_text(original, encoding="utf-8")
     answers = _answers(tmp_path, "no_cycles = true")
 
     result = CliRunner().invoke(
         cli,
-        [
-            "ai",
-            "interview",
-            str(project),
-            "--answers",
-            str(answers),
-            "--append",
-        ],
+        ["ai", "interview", str(project), "--answers", str(answers), "--append"],
     )
 
     assert result.exit_code != 0
-    assert "Refusing to write rules that raise errors" in result.output
+    assert "Unable to load the generated rules" in result.output
     assert target.read_text(encoding="utf-8") == original
 
 
@@ -512,30 +501,79 @@ def test_interview_append_validates_merged_file_with_local_helper(
     assert ": ok" in result.output
 
 
-def test_interview_append_rejects_duplicate_rule_name(tmp_path: Path) -> None:
+def test_interview_append_renames_rule_that_already_exists(tmp_path: Path) -> None:
+    # `archetype init` and `--infer` both write `no-import-cycles`; the interview
+    # generates the same name, so appending must pick a free one instead of failing.
+    project = _write_project(tmp_path / "project")
+    target = project / "architecture.py"
+    target.write_text(
+        "from archetype import rule\n"
+        "from archetype.rules import no_cycles\n\n"
+        '@rule("no-import-cycles")\n'
+        "def existing_cycles() -> None:\n"
+        '    no_cycles("pkg")\n',
+        encoding="utf-8",
+    )
+    answers = _answers(tmp_path, "no_cycles = true")
+
+    result = CliRunner().invoke(
+        cli,
+        ["ai", "interview", str(project), "--answers", str(answers), "--append"],
+    )
+
+    assert result.exit_code == 0, result.output
+    content = target.read_text(encoding="utf-8")
+    assert content.count('@rule("no-import-cycles")') == 1
+    assert '@rule("no-import-cycles-2")' in content
+    assert "no-import-cycles-2: ok" in result.output
+
+
+def test_interview_append_is_not_blocked_by_existing_violations(
+    tmp_path: Path,
+) -> None:
+    # pkg.api imports pkg.db, so this existing rule fails. It was there before
+    # the command ran and must not stop a new, passing rule from being written.
     project = _write_project(tmp_path / "project")
     target = project / "architecture.py"
     original = (
-        "from archetype import rule\n\n"
-        '@rule("no-import-cycles")\n'
+        "from archetype import imports, rule\n\n"
+        '@rule("existing-api-must-not-import-db")\n'
         "def existing() -> None:\n"
-        "    pass\n"
+        '    imports("pkg.api").must_not_import("pkg.db")\n'
     )
     target.write_text(original, encoding="utf-8")
     answers = _answers(tmp_path, "no_cycles = true")
 
     result = CliRunner().invoke(
         cli,
-        [
-            "ai",
-            "interview",
-            str(project),
-            "--answers",
-            str(answers),
-            "--append",
-        ],
+        ["ai", "interview", str(project), "--answers", str(answers), "--append"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "existing-api-must-not-import-db" not in result.output
+    assert "no-import-cycles: ok" in result.output
+    content = target.read_text(encoding="utf-8")
+    assert content.startswith(original.rstrip())
+    assert '@rule("no-import-cycles")' in content
+
+
+def test_interview_append_still_refuses_when_a_new_rule_fails(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project")
+    target = project / "architecture.py"
+    original = (
+        "from archetype import imports, rule\n\n"
+        '@rule("existing-api-must-not-import-db")\n'
+        "def existing() -> None:\n"
+        '    imports("pkg.api").must_not_import("pkg.db")\n'
+    )
+    target.write_text(original, encoding="utf-8")
+    answers = _answers(tmp_path, 'forbidden = ["pkg.api -> pkg.db"]')
+
+    result = CliRunner().invoke(
+        cli,
+        ["ai", "interview", str(project), "--answers", str(answers), "--append"],
     )
 
     assert result.exit_code != 0
-    assert "already registered" in result.output
+    assert "--allow-flagged" in result.output
     assert target.read_text(encoding="utf-8") == original
