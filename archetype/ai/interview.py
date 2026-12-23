@@ -12,11 +12,13 @@ executed before it is accepted.
 
 from __future__ import annotations
 
+import ast
+import json
 import keyword
 import re
 import tempfile
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -193,7 +195,11 @@ class GeneratedRules:
 
 
 def _q(text: str) -> str:
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # json.dumps escapes quotes, backslashes and control characters (newlines
+    # included), and every JSON string literal is also a valid Python one.
+    # ensure_ascii=False keeps non-BMP characters intact: JSON would write them
+    # as surrogate pairs, which Python reads as two separate characters.
+    return json.dumps(text, ensure_ascii=False)
 
 
 def _split_values(raw: object) -> list[str]:
@@ -269,14 +275,50 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "rule"
 
 
+def rule_names(source: str) -> set[str]:
+    """Return the names of the rules declared with ``@rule("...")`` in ``source``.
+
+    The source is parsed, never executed. Source that does not parse yields no
+    names; loading it fails with a clearer message later.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            if not isinstance(decorator, ast.Call):
+                continue
+            target = decorator.func
+            called = target.id if isinstance(target, ast.Name) else getattr(target, "attr", None)
+            if called != "rule":
+                continue
+            candidates = list(decorator.args[:1]) + [
+                kw.value for kw in decorator.keywords if kw.arg == "name"
+            ]
+            for candidate in candidates:
+                if isinstance(candidate, ast.Constant) and isinstance(candidate.value, str):
+                    names.add(candidate.value)
+    return names
+
+
 def generate_rules(
     answers: Mapping[str, object],
     *,
     scope: str = "",
+    reserved_names: Collection[str] = (),
 ) -> GeneratedRules:
-    """Turn questionnaire answers into deterministic Archetype rules."""
+    """Turn questionnaire answers into deterministic Archetype rules.
+
+    ``reserved_names`` are rule names that already exist in the file the rules
+    will be appended to. Generated rules never take one of them: the name gets
+    a numeric suffix instead, as it does for two generated rules that collide.
+    """
     generated = GeneratedRules()
-    used: set[str] = set()
+    used: set[str] = set(reserved_names)
 
     def add(name: str, group: str, body: list[str], *, base: str | None = None, rule_api: str | None = None) -> None:
         candidate = name
@@ -603,6 +645,30 @@ def validate_generated_source(project_root: Path, source: str) -> list[RuleResul
         except Exception as exc:
             raise ValueError(f"Unable to load the generated rules: {exc}") from exc
     return report.results
+
+
+def validate_new_rules(
+    project_root: Path,
+    source: str,
+    new_names: Collection[str],
+) -> list[RuleResult]:
+    """Validate a merged file but return only the results for the new rules.
+
+    The whole file still has to load, so a syntax error or a rule name that is
+    registered twice is reported. What the caller acts on, though, is limited
+    to ``new_names``: a rule that was already in the file and has existing
+    violations, or errors on its own, must not stop new rules that pass from
+    being written.
+    """
+    wanted = set(new_names)
+    results = validate_generated_source(project_root, source)
+    selected = [result for result in results if result.name in wanted]
+    absent = sorted(wanted - {result.name for result in selected})
+    if absent:
+        raise ValueError(
+            "These generated rules did not load: " + ", ".join(absent) + "."
+        )
+    return selected
 
 
 def classify_result(result: RuleResult) -> str:

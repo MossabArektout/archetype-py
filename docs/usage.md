@@ -232,7 +232,7 @@ single job per run if that matters for your setup.
 
 ## AI Setup and Interview (Opt-In)
 
-AI is disabled by default and only `--ai-draft` contacts the network, when you run an `archetype ai` command. The questionnaire and `--answers` use no model and send nothing. Install the optional extra first:
+AI is disabled by default. Only two things contact the network, and only when you run them: `archetype ai interview --ai-draft`, and `archetype ai setup --verify`, which makes a small request to check the configuration. The questionnaire and `--answers` use no model and send nothing. Install the optional extra first:
 
 ```bash
 pip install "archetype-py[ai]"
@@ -258,9 +258,9 @@ archetype ai interview . --answers answers.toml --append
 archetype ai interview . --ai-draft "the api layer must never import the db layer"
 ```
 
-`--ai-draft` sends the policy text plus the contents of `architecture.py` and `ARCHITECTURE.md` (if present) to the configured endpoint.
+`--ai-draft` sends the policy text plus the contents of `architecture.py`, `ARCHITECTURE.md` and `docs/ARCHITECTURE.md` (those that exist) to the configured endpoint.
 
-Generated rules use the public API and are executed against the project's real import graph before they are written. Rules that raise errors are refused. A questionnaire rule that names missing modules or already fails is flagged: `--dry-run` still exits `0` for them, but writing them asks for confirmation, and `--allow-flagged` is required when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule; unsafe drafts are rejected before execution, and an AI-drafted rule that names a missing module is rejected, not flagged.
+Generated rules use the public API and are executed against the project's real import graph before they are written. Rules that raise errors are refused. With `--append`, new rules never reuse a rule name already in the file (a numeric suffix is added), and only the new rules decide whether the file is written: existing violations in rules that were already there do not block it. A questionnaire rule that names missing modules or already fails is flagged: `--dry-run` still exits `0` for them, but writing them asks for confirmation, and `--allow-flagged` is required when answers come from a file or there is no terminal. `--ai-draft` turns one plain-English policy into a single rule; unsafe drafts are rejected before execution, and an AI-drafted rule that names a missing module is rejected, not flagged.
 
 ## Exit codes
 

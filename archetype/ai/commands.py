@@ -29,8 +29,10 @@ from archetype.ai.interview import (
     render_answers_template,
     render_architecture,
     render_fragment,
+    rule_names,
     summarize_validation,
     validate_generated_source,
+    validate_new_rules,
 )
 from archetype.ai.standards import load_standards
 from archetype.init import detect_project_structure
@@ -59,7 +61,7 @@ def _fail(message: str, code: int = 1) -> None:
 
 def _require_httpx() -> None:
     try:
-        import httpx
+        import httpx  # noqa: F401
     except ImportError:
         raise click.ClickException(
             "AI commands require the optional 'ai' extra. "
@@ -287,9 +289,22 @@ def interview(
         )
         answers = interactive_answers()
 
+    target = output if output is not None else project_path / "architecture.py"
+    if not target.is_absolute():
+        target = project_path / target
+    target = target.resolve()
+    existing_text = target.read_text(encoding="utf-8") if target.is_file() else None
+    existing_names = (
+        rule_names(existing_text) if append and existing_text is not None else set()
+    )
+
     policy = ai_draft or str(answers.get("extra_policy") or "")
     try:
-        generated = generate_rules(answers, scope=scope)
+        generated = generate_rules(
+            answers,
+            scope=scope,
+            reserved_names=existing_names,
+        )
     except ValueError as exc:
         _fail(str(exc))
 
@@ -326,12 +341,6 @@ def interview(
         full_source = full_source.rstrip() + "\n" + drafted_block + "\n"
         fragment_source = fragment_source.rstrip() + "\n" + drafted_block + "\n"
 
-    target = output if output is not None else project_path / "architecture.py"
-    if not target.is_absolute():
-        target = project_path / target
-    target = target.resolve()
-
-    existing_text = target.read_text(encoding="utf-8") if target.is_file() else None
     if existing_text is not None and not append and not force and not dry_run:
         if not answers_path and sys.stdin.isatty():
             if not click.confirm(f"{target} exists. Overwrite?", default=False):
@@ -345,13 +354,20 @@ def interview(
 
     if append and existing_text is not None:
         content = existing_text.rstrip() + "\n\n" + fragment_source
-    elif existing_text is not None and not force and not dry_run:
-        content = full_source
     else:
         content = full_source
 
     try:
-        results = validate_generated_source(project_path, content)
+        if append and existing_text is not None:
+            # The merged file has to load, but only the new rules decide
+            # whether it is written: violations in rules that were already
+            # there are not this command's to block on.
+            new_names = {block.name for block in generated.blocks}
+            if extra_code is not None:
+                new_names |= rule_names(extra_code)
+            results = validate_new_rules(project_path, content, new_names)
+        else:
+            results = validate_generated_source(project_path, content)
     except ValueError as exc:
         _fail(str(exc))
 
