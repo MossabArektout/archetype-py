@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Opt-in `archetype ai setup` and `archetype ai interview` (issue #150),
+  available through the optional `archetype-py[ai]` extra (`httpx`). The API
+  key is read from an environment variable and never stored, project files
+  cannot configure the endpoint, and generated rules are checked against the
+  real import graph before they are written.
+
 ## 0.8.0 - 2026-12-22
 
 ### Added
