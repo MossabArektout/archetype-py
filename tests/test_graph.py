@@ -84,7 +84,7 @@ def test_graph_excludes_paths_by_directory_pattern(tmp_path: Path) -> None:
     included_graph = build_import_graph(tmp_path, packages=["app", "vendor"])
     excluded_graph = build_import_graph(
         tmp_path,
-        exclude_patterns=("/vendor/", "/migrations/"),
+        exclude_patterns=("/vendor/", "migrations/"),
         packages=["app", "vendor"],
     )
 
