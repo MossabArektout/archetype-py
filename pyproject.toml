@@ -58,7 +58,7 @@ dev = [
   "hatch",
   "mypy",
   "types-networkx",
-  "ruff==0.17.7",
+  "ruff==0.17.8",
 ]
 # Benchmarks are run with `python benchmarks/run_benchmarks.py`
 # and regression tests with `pytest -m benchmark`.
