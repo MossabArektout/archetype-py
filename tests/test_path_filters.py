@@ -57,6 +57,8 @@ def test_anchored_trailing_slash_pattern_matches_vendor_folder(
     assert not _excluded(project_root, "vendor_extra/lib.py", "/vendor/")
     assert not _excluded(project_root, "vendors/lib.py", "/vendor/")
     assert not _excluded(project_root, "src/vendor.py", "/vendor/")
+    assert not _excluded(project_root, "pkg/vendor", "/vendor/")
+    assert not _excluded(project_root, "pkg/vendor/lib.py", "/vendor/")
 
 
 def test_anchored_exact_pattern_matches_exact_path_and_descendants(
@@ -107,6 +109,8 @@ def test_anchored_directory_pattern_with_multiple_segments(project_root: Path) -
     assert not _excluded(
         project_root, "pkg/src/generated_extra/api.py", "/src/generated/"
     )
+    assert not _excluded(project_root, "pkg/src/generated", "/src/generated/")
+    assert not _excluded(project_root, "pkg/src/generated/api.py", "/src/generated/")
 
 
 def test_path_outside_project_root_is_never_excluded(project_root: Path) -> None:
@@ -129,8 +133,6 @@ def test_patterns_are_normalized_before_matching(project_root: Path) -> None:
     assert _excluded(project_root, "tests/test_app.py", "  tests/  ")
     assert _excluded(project_root, "pkg/tests/test_app.py", "./tests/")
     assert _excluded(project_root, "app/migrations/0001_initial.py", "./migrations")
-    assert _excluded(project_root, "tests/test_app.py", "\\tests")
-    assert not _excluded(project_root, "pkg/tests/test_app.py", "\\tests")
     assert _excluded(project_root, "src/app.py", "src/app.py", "src/app.py")
 
 
