@@ -253,10 +253,10 @@ def test_init_infer_warns_about_packages_it_did_not_analyze(tmp_path: Path) -> N
     written = CliRunner().invoke(cli, ["init", str(project), "--infer"])
     checked = _check(project)
 
-    warnings = [line for line in checked.stderr.splitlines() if "Not analyzed" in line]
+    warnings = [line for line in checked.output.splitlines() if "Not analyzed" in line]
     assert written.exit_code == 0, written.output
     assert warnings and "backend/app" in warnings[0]
-    assert warnings[0] in written.stderr.splitlines()
+    assert warnings[0] in written.output.splitlines()
 
 
 def test_init_infer_is_silent_when_every_package_is_analyzed(tmp_path: Path) -> None:
