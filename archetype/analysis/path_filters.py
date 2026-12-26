@@ -71,12 +71,14 @@ def is_resolved_path_excluded(
             continue
 
         if directory_hint:
-            if core in parts[:-1]:
-                return True
-            if anchored and (posix_path == core or posix_path.startswith(f"{core}/")):
-                return True
-            if f"/{core}/" in wrapped_path:
-                return True
+            if anchored:
+                if posix_path == core or posix_path.startswith(f"{core}/"):
+                    return True
+            else:
+                if core in parts[:-1]:
+                    return True
+                if f"/{core}/" in wrapped_path:
+                    return True
             continue
 
         if anchored:
