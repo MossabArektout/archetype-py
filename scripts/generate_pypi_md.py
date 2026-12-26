@@ -12,6 +12,8 @@ Transformations applied to README.md:
   usefully on PyPI),
 - relative links are rewritten to absolute github.com URLs (relative links
   break on PyPI),
+- relative ``src``/``srcset`` image paths are rewritten to absolute
+  raw.githubusercontent.com URLs,
 - a generated-file marker header is prepended.
 
 Usage:
@@ -31,6 +33,7 @@ REPO = Path(__file__).resolve().parent.parent
 README_PATH = REPO / "README.md"
 PYPI_PATH = REPO / "PYPI.md"
 GITHUB_BASE = "https://github.com/MossabArektout/archetype-py"
+RAW_BASE = "https://raw.githubusercontent.com/MossabArektout/archetype-py/main"
 
 HEADER = (
     "<!-- PYPI.md is generated from README.md by scripts/generate_pypi_md.py. -->\n"
@@ -39,6 +42,7 @@ HEADER = (
 )
 
 _LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
+_IMAGE_PATH = re.compile(r'\b(src|srcset)="(?!https?://|data:)(?:\./)?([^"\s]+)"')
 
 
 def _split_fences(text: str) -> list[tuple[bool, str]]:
@@ -79,6 +83,7 @@ def _rewrite_links(text: str) -> str:
             return match.group(0)
         return f"[{label}]({_absolute_url(target)})"
 
+    text = _IMAGE_PATH.sub(rf'\1="{RAW_BASE}/\2"', text)
     return _LINK.sub(replace, text)
 
 
