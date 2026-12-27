@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or help with a rule
+    url: https://github.com/MossabArektout/archetype-py/discussions
+    about: Ask in Discussions if you're not sure how to do something, or whether it's a bug.
+  - name: Security vulnerability
+    url: https://github.com/MossabArektout/archetype-py/security/policy
+    about: Please report vulnerabilities privately, not in a public issue.

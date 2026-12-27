@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `archetype add` comments out a template rule when the project has nothing
+  for it to check, and lists it in its output (#217). Before, only the rule's
+  patterns were commented out, so the rule stayed in `architecture.py`,
+  checked nothing and showed as passing. `--keep-missing` still keeps every
+  pattern and rule.
+
 ## 0.8.0 - 2026-12-22
 
 ### Added

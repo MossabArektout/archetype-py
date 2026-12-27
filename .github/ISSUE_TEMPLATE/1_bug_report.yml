@@ -1,0 +1,79 @@
+name: Bug report
+description: Something crashes, gives a wrong result, or doesn't match the docs
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please [search existing issues](https://github.com/MossabArektout/archetype-py/issues?q=is%3Aissue) first, including closed ones.
+
+        Found a security problem? Don't open an issue. Follow the [security policy](https://github.com/MossabArektout/archetype-py/security/policy) instead.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: What did archetype do, and what did you expect instead?
+      placeholder: |
+        `must_not_depend_on` reports a violation for an import inside `if TYPE_CHECKING:`.
+        I expected it to be ignored.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: |
+        The smallest example that shows the bug: the rule from `architecture.py`, the files and imports involved, and the command you ran. Include `archetype.toml` if you have one. A link to a public repository works too.
+      value: |
+        `architecture.py`:
+
+        ```python
+
+        ```
+
+        Files and imports involved:
+
+        ```python
+
+        ```
+
+        Command:
+
+        ```shell
+        archetype check .
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The full output or traceback, as text rather than a screenshot. No backticks needed.
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: Archetype version
+      description: Run `archetype --version`.
+      placeholder: "0.8.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Python version and operating system
+      placeholder: Python 3.12.4, Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `archetype doctor`
+      description: Helps when modules are missing or imports don't resolve. Remove any paths or package names you don't want public.
+      render: text

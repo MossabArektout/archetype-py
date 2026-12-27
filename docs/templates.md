@@ -51,6 +51,8 @@ Run archetype check . to enforce them.
 
     Django projects whose apps sit directly in the project folder (`dcim/`, `ipam/`, `circuits/` next to `manage.py`, as in NetBox) have no package that holds the apps, and `django-best-practices` expects one (`mysite/billing`, `mysite/orders`). Passing one of the apps as `--package` would treat that app's subpackages (`dcim.api`, `dcim.tests`) as apps, so `archetype add` says so instead, and a warning repeats it if you pass one anyway. To keep top-level apps apart, list them in an [`independent([...])`](rules.md#independent-packages) rule.
 2. **It leaves out what you don't have.** A template lists every module its pattern may use: `selectors`, `forms`, `apis`... A pattern that matches no module in your project is commented out, so the first run has no "matched 0 modules" warnings. The comment stays in the file: uncomment the line when you add those modules. Use `--keep-missing` to keep every pattern instead (useful when you are starting a new project and will create the modules next).
+
+    When that leaves a rule with nothing to check, such as a rule about views in a project without views, the whole rule is commented out and listed in the output, so it never shows as passing. Uncomment it together with its patterns, or run `archetype add` again with `--force` once the modules exist.
 3. **It never touches your rules.** The template goes at the end of `architecture.py`, between two marker comments. If there is no `architecture.py`, it is created.
 
     ```python
@@ -253,7 +255,7 @@ Templates live in [`archetype/templates/`](https://github.com/MossabArektout/arc
 
 1. Write `archetype/templates/<name>.tmpl`: ordinary `architecture.py` source for a package called `myapp`. Start with a comment that shows the expected layout; `--info` prints it.
 2. Prefix every rule name with the template's first word (`django-`) and every function with the same word (`django_`), so templates can be installed side by side. Give every rule a one-line docstring: `--info` shows it.
-3. Put a quoted pattern on a line of its own (`"myapp.*.selectors.**",`) when the module is optional: it is commented out when the project doesn't have it. A pattern written inline, such as `imports("myapp.*.urls.**")`, is always kept. Only do this inside lists and tuples, where removing an item that matches nothing changes nothing.
+3. Put a quoted pattern on a line of its own (`"myapp.*.selectors.**",`) when the module is optional: it is commented out when the project doesn't have it. A pattern written inline, such as `imports("myapp.*.urls.**")`, is always kept. Only do this inside lists and tuples, where removing an item that matches nothing changes nothing. A rule whose loops or `layers([...])` end up with nothing to check is commented out whole.
 4. Don't define module-level variables or a module docstring: the block is appended to someone else's file.
 5. Register it in `TEMPLATES` in `archetype/templates/__init__.py` with a one-line summary and short aliases.
 6. In `tests/test_templates.py`, add a small project that follows the template to `PROJECTS`, and one import that breaks each rule to `VIOLATIONS`. The tests check that every rule passes on the project and fails on its violation.

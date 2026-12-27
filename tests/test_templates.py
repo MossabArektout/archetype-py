@@ -341,17 +341,126 @@ def test_render_comments_out_patterns_that_match_nothing(tmp_path: Path) -> None
     ast.parse(rendered.content)
 
 
+# --- Rules with nothing to check (#217) -------------------------------------------
+
+
+# These look at the whole package, so they check something in any project.
+WHOLE_PACKAGE_RULES = {"django-apps-do-not-reach-into-other-apps"} | {
+    rule.name
+    for template in templates.TEMPLATES
+    for rule in template.rules()
+    if rule.name.endswith("-no-import-cycles")
+}
+
+
+def test_cli_rules_with_nothing_to_check_do_not_pass(tmp_path: Path) -> None:
+    """The project from the issue: no Django code at all."""
+    _write_project(tmp_path, {"myapp/main.py": "x = 1\n"})
+
+    added = CliRunner().invoke(cli, ["add", "django-best-practices", str(tmp_path)])
+    checked = CliRunner().invoke(cli, ["check", str(tmp_path), "--no-cache"])
+
+    assert added.exit_code == 0, added.output
+    assert "with django-best-practices: 2 rules for package myapp." in added.output
+    assert "Commented out 4 rules" in added.output
+    assert "Checked against your code: 2 passing, 0 failing." in added.output
+    assert checked.exit_code == 0, checked.output
+    assert "Summary: 2 passed, 0 failed, 0 warned, 0 skipped, 2 total rules." in checked.output
+    for name in (
+        "django-layers-point-down",
+        "django-urls-only-route",
+        "django-views-do-not-build-queries",
+        "django-business-logic-is-http-free",
+    ):
+        assert f"  {name}\n" in added.output
+        assert name not in checked.output
+
+
 @pytest.mark.parametrize("template", templates.TEMPLATES, ids=lambda template: template.name)
-def test_template_runs_cleanly_on_a_project_with_none_of_its_modules(
+def test_no_template_rule_passes_without_its_modules(
     tmp_path: Path, template: templates.Template
 ) -> None:
-    # Fully pruned layer lists and loops must still execute without errors.
     _write_project(tmp_path, {"myapp/main.py": "import os\n"})
-    _install(tmp_path, template.name)
+    graph, analysis_root = templates.load_graph(tmp_path)
+    rendered = templates.render_template(template, "myapp", graph)
 
-    for result in _template_results(tmp_path, template.name).values():
+    results = templates.check_rendered(
+        rendered, graph, analysis_root=analysis_root, project_root=tmp_path
+    )
+
+    for result in results:
         assert result.error is None, (result.name, result.error)
         assert not result.violations, result.name
+    passing = {result.name for result in results if result.passed and not result.warned}
+    assert passing <= WHOLE_PACKAGE_RULES
+    # Every rule is either active or reported as commented out.
+    assert {result.name for result in results} | set(rendered.commented_out_rules) == {
+        rule.name for rule in template.rules()
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "files", "rule_name", "commented_out"),
+    [
+        # Only one of two nested lists is empty: the loop body still never runs.
+        ("fastapi", {"app/models.py": ""}, "fastapi-routers-do-not-touch-persistence", True),
+        ("fastapi", {"app/services.py": ""}, "fastapi-services-are-http-free", True),
+        ("fastapi", {"app/domain.py": ""}, "fastapi-schemas-stay-plain", True),
+        # One layer has no other layer to be ordered against.
+        ("layered", {"app/services.py": ""}, "layered-layers-point-down", True),
+        ("layered", {"app/services.py": "", "app/db.py": ""}, "layered-layers-point-down", False),
+        # The inner list is empty, but the rule checks the domain before it.
+        ("fastapi", {"app/domain.py": ""}, "fastapi-domain-is-framework-free", False),
+        # One blueprint today; the rule picks up the next one by itself.
+        ("flask", {"app/blog/routes.py": ""}, "flask-blueprints-keep-their-routes-private", False),
+    ],
+)
+def test_render_comments_out_only_rules_with_nothing_to_check(
+    tmp_path: Path, name: str, files: dict[str, str], rule_name: str, commented_out: bool
+) -> None:
+    _write_project(tmp_path, {"app/main.py": "", **files})
+    graph, _ = templates.load_graph(tmp_path)
+
+    rendered = templates.render_template(templates.get_template(name), "app", graph)
+
+    active = {rule.name for rule in templates.defined_rules(rendered.content)}
+    assert (rule_name in rendered.commented_out_rules) is commented_out
+    assert (rule_name in active) is not commented_out
+
+
+def test_commented_out_rules_can_be_uncommented(tmp_path: Path) -> None:
+    _write_project(tmp_path, {"myapp/main.py": ""})
+    graph, _ = templates.load_graph(tmp_path)
+    template = templates.get_template("django")
+    rendered = templates.render_template(template, "myapp", graph)
+
+    start = rendered.content.index('# with group("Django"):')
+    end = rendered.content.index('with group("Django apps"):')
+    uncommented = re.sub(r"^# ", "", rendered.content[start:end], flags=re.MULTILINE)
+    restored = rendered.content[:start] + uncommented + rendered.content[end:]
+
+    assert templates.defined_rules(restored) == template.rules()
+
+
+def test_cli_template_with_no_rule_left_says_so(tmp_path: Path) -> None:
+    _write_project(tmp_path, {"myapp/main.py": ""})
+
+    result = CliRunner().invoke(cli, ["add", "celery", str(tmp_path), "--package", "myapp"])
+
+    assert result.exit_code == 0, result.output
+    assert "0 rules for package myapp." in result.output
+    assert "nothing to enforce yet" in result.output
+    assert "passing" not in result.output
+
+
+def test_cli_keep_missing_keeps_every_rule(tmp_path: Path) -> None:
+    _write_project(tmp_path, {"myapp/main.py": ""})
+
+    _install(tmp_path, "django", "--keep-missing")
+
+    text = (tmp_path / "architecture.py").read_text(encoding="utf-8")
+    assert templates.defined_rules(text) == templates.get_template("django").rules()
+    assert templates.MISSING_MARK not in text
 
 
 # --- Each template against a real project -----------------------------------------
@@ -578,10 +687,13 @@ def test_cli_install_reports_what_it_added(tmp_path: Path) -> None:
     result = CliRunner().invoke(cli, ["add", "layered", str(tmp_path)])
 
     assert result.exit_code == 0, result.output
-    assert "architecture.py with layered-architecture: 4 rules for package app." in result.output
+    assert "architecture.py with layered-architecture: 2 rules for package app." in result.output
     assert "Commented out 3 patterns" in result.output
     assert "  app.repositories\n" in result.output
-    assert "Checked against your code: 4 passing, 0 failing." in result.output
+    assert "Commented out 2 rules" in result.output
+    assert "  layered-api-goes-through-services\n" in result.output
+    assert "  layered-domain-depends-on-nothing\n" in result.output
+    assert "Checked against your code: 2 passing, 0 failing." in result.output
     assert (tmp_path / "architecture.py").is_file()
 
 

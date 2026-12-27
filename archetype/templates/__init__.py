@@ -13,6 +13,8 @@ A quoted pattern on a line of its own, such as::
 
 is optional: when it matches nothing in the project, it is commented out on
 install, so a project without selectors gets no "matched 0 modules" warning.
+A rule left with nothing to check is commented out whole: it would pass
+without checking anything.
 """
 
 from __future__ import annotations
@@ -222,6 +224,7 @@ class RenderedTemplate:
     package: str
     content: str
     commented_out: list[str] = field(default_factory=list)
+    commented_out_rules: list[str] = field(default_factory=list)
 
     @property
     def block(self) -> str:
@@ -235,6 +238,11 @@ class RenderedTemplate:
             lines += [
                 f'# Lines marked "{MISSING_MARK[2:]}" match no module today:',
                 "# uncomment them once those modules exist.",
+            ]
+        if self.commented_out_rules:
+            lines += [
+                "# A rule commented out whole has nothing to check today: uncomment it",
+                "# together with its patterns.",
             ]
         lines += [self.content.rstrip("\n"), end_marker(self.template.name)]
         return "\n".join(lines) + "\n"
@@ -386,7 +394,8 @@ def render_template(
     """Write ``template`` for ``package``.
 
     With a ``graph``, optional patterns that match nothing in it are
-    commented out (see the module docstring). Without one, every rule is kept.
+    commented out, and so are the rules that leaves with nothing to check
+    (see the module docstring). Without one, every rule is kept.
     """
     validate_package_name(package)
     content = re.sub(rf"\b{PLACEHOLDER_PACKAGE}\b", package, template.source)
@@ -412,8 +421,81 @@ def render_template(
             rendered.commented_out.append(pattern)
         return f'{match.group("indent")}# "{pattern}",  {MISSING_MARK}'
 
-    rendered.content = _OPTIONAL_PATTERN_LINE.sub(comment_out, content)
+    pruned = _OPTIONAL_PATTERN_LINE.sub(comment_out, content)
+    rendered.content, rendered.commented_out_rules = _comment_out_idle_rules(pruned)
     return rendered
+
+
+def _comment_out_idle_rules(content: str) -> tuple[str, list[str]]:
+    """Comment out the rules that check nothing, and return their names too.
+
+    A ``with group(...)`` block left without rules is commented out with
+    them, since a block that holds only comments is a syntax error.
+    """
+    lines = content.split("\n")
+    idle_names: list[str] = []
+
+    def comment_out(first: int, last: int, indent: int) -> None:
+        for index in range(first - 1, last):
+            if lines[index]:
+                lines[index] = f"{lines[index][:indent]}# {lines[index][indent:]}"
+
+    for block in ast.parse(content).body:
+        if not isinstance(block, ast.With):
+            continue
+        idle = [
+            node
+            for node in block.body
+            if isinstance(node, ast.FunctionDef) and not _checks_something(node.body)
+        ]
+        idle_names += [name for node in idle for name in map(_rule_name, node.decorator_list) if name]
+        if len(idle) == len(block.body):
+            comment_out(block.lineno, block.end_lineno or block.lineno, block.col_offset)
+            continue
+        for node in idle:
+            comment_out(node.decorator_list[0].lineno, node.end_lineno or node.lineno, node.col_offset)
+    return "\n".join(lines), idle_names
+
+
+def _checks_something(body: list[ast.stmt]) -> bool:
+    """Whether a rule body still does any work once its missing patterns are commented out.
+
+    Commenting out patterns can leave a loop over an empty tuple, or
+    ``layers([...])`` with fewer than two layers to order. Anything else
+    counts as work, so a rule is only dropped when it certainly has none.
+    """
+    for statement in body:
+        if isinstance(statement, ast.For):
+            if not _is_empty_literal(statement.iter) and _checks_something(statement.body):
+                return True
+        elif isinstance(statement, ast.Assign) and any(
+            isinstance(node, ast.comprehension) and _is_empty_literal(node.iter)
+            for node in ast.walk(statement.value)
+        ):
+            # The rule collects its modules first, and will never find any.
+            return False
+        elif isinstance(statement, ast.Expr):
+            is_docstring = isinstance(statement.value, ast.Constant)
+            if not is_docstring and not _orders_fewer_than_two_layers(statement.value):
+                return True
+        else:
+            return True
+    return False
+
+
+def _is_empty_literal(node: ast.expr) -> bool:
+    return isinstance(node, (ast.Tuple, ast.List)) and not node.elts
+
+
+def _orders_fewer_than_two_layers(expression: ast.expr) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "layers"
+        and isinstance(node.args[0], ast.List)
+        and len(node.args[0].elts) < 2
+        for node in ast.walk(expression)
+    )
 
 
 def check_rendered(

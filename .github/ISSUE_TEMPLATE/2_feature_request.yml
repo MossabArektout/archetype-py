@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a new rule, option, or improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [docs](https://archetype-py.com/), the [roadmap](https://github.com/MossabArektout/archetype-py/blob/main/ROADMAP.md) and [existing issues](https://github.com/MossabArektout/archetype-py/issues?q=is%3Aissue) first. If a rule is missing, a [custom check](https://archetype-py.com/custom-checks/) may already cover it.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation in your project, not only the feature you have in mind.
+      placeholder: We have 12 Django apps, and I can't stop one app from importing another app's private modules without listing every pair.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like archetype to do?
+      description: If you can, show the rule, command, or config you'd like to write.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried so far?
+      description: Workarounds, custom checks, or other tools that do this.
