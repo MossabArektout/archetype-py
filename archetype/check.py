@@ -1261,6 +1261,14 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
                 err=True,
             )
             raise SystemExit(1)
+        config = load_check_config(project_path)
+        unanalyzed = unanalyzed_packages(
+            project_path,
+            exclude_patterns=config.exclude_patterns,
+            packages=resolve_packages(project_path, config.packages or []),
+        )
+        if unanalyzed:
+            click.echo(f"Warning: {format_unanalyzed_packages(unanalyzed)}", err=True)
         if dry_run:
             click.echo(inferred.content, nl=False)
             raise SystemExit(0)

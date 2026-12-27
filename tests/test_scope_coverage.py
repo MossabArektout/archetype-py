@@ -237,3 +237,35 @@ def test_python_api_raises_instead_of_reporting_a_pass(tmp_path: Path) -> None:
 
     with pytest.raises(IncompleteAnalysisError, match="archetype check backend"):
         archetype.run(project)
+
+
+def test_init_infer_warns_about_packages_it_did_not_analyze(tmp_path: Path) -> None:
+    project = _write(
+        tmp_path,
+        {
+            "tools/src/helper/__init__.py": "",
+            "tools/src/helper/run.py": "x = 1\n",
+            "backend/app/__init__.py": "",
+            "backend/app/main.py": "x = 1\n",
+        },
+    )
+
+    written = CliRunner().invoke(cli, ["init", str(project), "--infer"])
+    checked = _check(project)
+
+    warnings = [line for line in checked.output.splitlines() if "Not analyzed" in line]
+    assert written.exit_code == 0, written.output
+    assert warnings and "backend/app" in warnings[0]
+    assert warnings[0] in written.output.splitlines()
+
+
+def test_init_infer_is_silent_when_every_package_is_analyzed(tmp_path: Path) -> None:
+    project = _write(
+        tmp_path,
+        {"src/helper/__init__.py": "", "src/helper/run.py": "x = 1\n"},
+    )
+
+    result = CliRunner().invoke(cli, ["init", str(project), "--infer"])
+
+    assert result.exit_code == 0, result.output
+    assert "Not analyzed" not in result.output
