@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Keep import count labels readable in HTML dependency graphs, including cycles (#218).
 - `archetype init --infer` warns about packages it did not analyze, with the
   same message as `archetype check` (#216).
 

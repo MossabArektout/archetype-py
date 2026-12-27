@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+from xml.etree import ElementTree
 
 import networkx as nx
 import pytest
@@ -271,6 +272,62 @@ def test_format_html_is_self_contained() -> None:
     assert "https://" not in page
     assert "<script src" not in page
     assert "<link" not in page
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [("app.a", "app.d"), ("app.b", "app.d")],
+        [("app.a", "app.b"), ("app.a", "app.d")],
+    ],
+    ids=["incoming", "outgoing"],
+)
+def test_format_html_keeps_import_counts_separate(edges: list[tuple[str, str]]) -> None:
+    graph = _graph(*edges)
+    for count, edge in enumerate(edges, start=2):
+        graph.edges[edge]["count"] = count
+
+    page = graph_export.format_html(graph)
+    svg = ElementTree.fromstring(page[page.index("<svg "):page.index("</svg>") + 6])
+    labels = svg.findall('.//g[@class="edge-group"]/text[@class="count"]')
+
+    assert [label.text for label in labels] == ["2", "3"]
+    assert len({(label.attrib["x"], label.attrib["y"]) for label in labels}) == 2
+
+
+def test_format_html_keeps_count_clear_of_intermediate_module() -> None:
+    graph = _graph(("app.a", "app.b"), ("app.b", "app.c"), ("app.a", "app.c"))
+    graph.edges["app.a", "app.c"]["count"] = 2
+
+    page = graph_export.format_html(graph)
+    svg = ElementTree.fromstring(page[page.index("<svg "):page.index("</svg>") + 6])
+    labels = svg.findall('.//g[@class="edge-group"]/text[@class="count"]')
+    assert len(labels) == 1
+    label = labels[0]
+    x, y = float(label.attrib["x"]), float(label.attrib["y"])
+    boxes = svg.findall('.//g[@class="node"]/rect')
+    for box in boxes:
+        left = float(box.attrib["x"])
+        top = float(box.attrib["y"])
+        right = left + float(box.attrib["width"])
+        bottom = top + float(box.attrib["height"])
+        assert not (left < x + 3 and x - 3 < right and top < y and y - 10 < bottom)
+
+
+def test_format_html_keeps_cycle_import_counts_in_viewbox() -> None:
+    graph = _graph(("app.a", "app.b"), ("app.b", "app.a"))
+    for edge in graph.edges:
+        graph.edges[edge]["count"] = 2
+
+    page = graph_export.format_html(graph)
+    svg = ElementTree.fromstring(page[page.index("<svg "):page.index("</svg>") + 6])
+    _, _, width, height = map(float, svg.attrib["viewBox"].split())
+    labels = svg.findall('.//g[@class="edge-group"]/text[@class="count"]')
+
+    assert len(labels) == 2
+    for label in labels:
+        assert 0 < float(label.attrib["x"]) < width
+        assert 10 < float(label.attrib["y"]) < height
 
 
 def test_format_html_handles_an_empty_graph() -> None:
