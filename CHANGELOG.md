@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+- `archetype graph --format html` draws a map that stays readable on large
+  projects (#219). Modules are grouped by package, and packages sit above the
+  ones they import. Every name has its normal size, so there is no zooming.
+  - Pointing at a module shows what it imports and what imports it; clicking it
+    lists both, with the file and line of each import.
+  - "Show impact" lights up every module that a change to the selected one can
+    affect, directly or through other modules, and shows the chain of imports
+    behind each.
+  - In the search box, Enter goes to the first match and then to the next one.
+  - A side panel lists the imports that break a rule and the modules imported
+    the most, a legend explains the arrows, and "Reset view" starts over.
+  - With 100 imports or more, only the arrows that break a rule are drawn until
+    you point at a module or choose "Show all arrows".
+
 ### Fixed
 - `archetype add` comments out a template rule when the project has nothing
   for it to check, and lists it in its output (#217). Before, only the rule's

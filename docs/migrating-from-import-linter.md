@@ -285,7 +285,7 @@ Built-in capabilities only: both tools can be extended with custom code. ✅ sup
 | Generate rules from the current code | — | ✅ `archetype init . --infer` |
 | Output formats | Text | Text, JSON, SARIF, GitHub annotations ([Reports](reports.md)) |
 | Import graph export | ✅ `import-linter drawgraph` (DOT) | ✅ `archetype graph` (Mermaid, JSON, DOT, HTML) |
-| Interactive graph view | ✅ `import-linter explore`, a local web app, with the `ui` extra ([UI](https://import-linter.readthedocs.io/en/stable/ui/)) | ✅ `archetype graph --format html`, an offline page with search, pan and zoom ([graph export](reports.md#import-graph-export)) |
+| Interactive graph view | ✅ `import-linter explore`, a local web app, with the `ui` extra ([UI](https://import-linter.readthedocs.io/en/stable/ui/)) | ✅ `archetype graph --format html`, an offline page with search and import details ([graph export](reports.md#import-graph-export)) |
 | Rules run as pytest tests | — | ✅ pytest plugin |
 | First release | 2019-01-27 ([PyPI](https://pypi.org/project/import-linter/#history)) | 2026-05-09 ([PyPI](https://pypi.org/project/archetype-py/#history)) |
 

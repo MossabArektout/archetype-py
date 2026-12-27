@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import subprocess
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -253,6 +255,17 @@ def test_format_dot_is_valid_and_escapes_names() -> None:
     assert '"a" -> "b" [style=dashed, color="#d73a49", penwidth=2];' in text
 
 
+def _imports(page: str) -> list[dict[str, object]]:
+    data = page.split('<script id="imports" type="application/json">')[1].split("</script>")[0]
+    return json.loads(data)
+
+
+def _rows(page: str) -> list[list[str]]:
+    """The module names in each row of the map."""
+    rows = page[page.index('<div id="map">') : page.index("</main>")].split('<div class="row">')[1:]
+    return [re.findall(r'data-name="([^"]+)"', row) for row in rows]
+
+
 def test_format_html_is_self_contained() -> None:
     graph = graph_export.mark_violations(
         _graph(("app.api", "app.db"), ("app.db", "app.api"), ("app.api", "<script>")),
@@ -264,7 +277,6 @@ def test_format_html_is_self_contained() -> None:
     assert page.startswith("<!DOCTYPE html>")
     assert "<title>Graph &amp; co</title>" in page
     assert 'data-name="app.api"' in page
-    assert "class=\"edge runtime violation\"" in page
     assert "1 import breaking rules" in page
     assert "&lt;script&gt;" in page
     # Nothing is loaded from the network.
@@ -274,66 +286,194 @@ def test_format_html_is_self_contained() -> None:
     assert "<link" not in page
 
 
-@pytest.mark.parametrize(
-    "edges",
-    [
-        [("app.a", "app.d"), ("app.b", "app.d")],
-        [("app.a", "app.b"), ("app.a", "app.d")],
-    ],
-    ids=["incoming", "outgoing"],
-)
-def test_format_html_keeps_import_counts_separate(edges: list[tuple[str, str]]) -> None:
-    graph = _graph(*edges)
-    for count, edge in enumerate(edges, start=2):
-        graph.edges[edge]["count"] = count
+def test_format_html_embeds_every_import_safely() -> None:
+    graph = _graph(("app.api", "app.db"), ("app.db", "</script><b>"))
+    graph.edges["app.api", "app.db"].update(violation=True, count=3)
+    graph.edges["app.db", "</script><b>"]["kind"] = "type_checking"
 
     page = graph_export.format_html(graph)
-    svg = ElementTree.fromstring(page[page.index("<svg "):page.index("</svg>") + 6])
-    labels = svg.findall('.//g[@class="edge-group"]/text[@class="count"]')
 
-    assert [label.text for label in labels] == ["2", "3"]
-    assert len({(label.attrib["x"], label.attrib["y"]) for label in labels}) == 2
+    assert page.count("</script>") == 2
+    assert _imports(page) == [
+        {
+            "source": "app.api",
+            "target": "app.db",
+            "count": 3,
+            "typing": False,
+            "violation": True,
+            "places": ["/app/api.py:1"],
+        },
+        {
+            "source": "app.db",
+            "target": "</script><b>",
+            "count": 1,
+            "typing": True,
+            "violation": False,
+            "places": ["/app/db.py:2"],
+        },
+    ]
 
 
-def test_format_html_keeps_count_clear_of_intermediate_module() -> None:
+def test_format_html_shortens_long_lists_of_places() -> None:
+    graph = _graph(("app.a", "app.b"))
+    graph.edges["app.a", "app.b"]["sites"] = [_site("a.py", line) for line in range(1, 14)]
+
+    places = _imports(graph_export.format_html(graph))[0]["places"]
+
+    assert places == [f"a.py:{line}" for line in range(1, 11)] + ["... and 3 more"]
+
+
+def test_format_html_puts_modules_above_what_they_import() -> None:
+    graph = _graph(("app.a", "app.b"), ("app.b", "app.c"), ("app.a", "app.c"), ("app.x", "app.c"))
+
+    assert _rows(graph_export.format_html(graph)) == [["app.a", "app.x"], ["app.b"], ["app.c"]]
+
+
+def test_format_html_keeps_cycles_in_their_place() -> None:
+    # Everything but one import of the cycle still points down.
+    graph = _graph(
+        ("app.main", "app.a"), ("app.a", "app.b"), ("app.b", "app.c"), ("app.c", "app.a"), ("app.c", "app.util")
+    )
+
+    rows = _rows(graph_export.format_html(graph))
+    row_of = {name: index for index, row in enumerate(rows) for name in row}
+
+    assert rows[0] == ["app.main"]
+    assert rows[-1] == ["app.util"]
+    assert sum(row_of[source] >= row_of[target] for source, target in graph.edges) == 1
+
+
+def test_format_html_groups_modules_by_package() -> None:
+    graph = _graph(("app.api.views", "app.db.models"), ("app.api", "app.api.views"), ("app.db.models", "app.db.base"))
+
+    page = graph_export.format_html(graph)
+
+    assert re.findall(r"<h2>(.*?)</h2>", page) == ["app.api", "app.db"]
+    assert _rows(page) == [["app.api", "app.api.views"], ["app.db.models", "app.db.base"]]
+    assert ">__init__</button>" in page
+    assert ">views</button>" in page
+
+
+def test_format_html_limits_the_number_of_packages() -> None:
+    graph = nx.DiGraph()
+    for package in range(4):
+        for child in range(6):
+            graph.add_node(f"app.p{package}.c{child}.module")
+
+    page = graph_export.format_html(graph)
+
+    assert re.findall(r"<h2>(.*?)</h2>", page) == ["app.p0", "app.p1", "app.p2", "app.p3"]
+    assert ">c0.module</button>" in page
+
+
+def test_format_html_keeps_the_boxes_of_a_project_with_many_packages() -> None:
+    graph = nx.DiGraph()
+    graph.add_nodes_from(f"app.p{package:02}.module" for package in range(30))
+
+    page = graph_export.format_html(graph)
+
+    assert re.findall(r"<h2>(.*?)</h2>", page) == [f"app.p{package:02}" for package in range(30)]
+
+
+def test_format_html_draws_all_arrows_only_when_they_are_few() -> None:
+    crowded = _graph(*((f"app.a{a}", f"app.b{b}") for a in range(10) for b in range(10)))
+
+    assert '<input id="all" type="checkbox" checked>' in graph_export.format_html(_graph(("a", "b")))
+    assert '<input id="all" type="checkbox" >' in graph_export.format_html(crowded)
+
+
+def test_format_html_marks_focused_modules_and_module_counts() -> None:
+    graph = _graph(("app.api.views", "app.db"), ("app.api.forms", "app.db"))
+    graph = graph_export.collapse(graph_export.focus(graph, ["app.db"]), 2)
+
+    page = graph_export.format_html(graph)
+
+    assert 'class="module focused" data-name="app.db"' in page
+    assert ">api (2 modules)</button>" in page
+
+
+def _legend_items(page: str) -> list[str]:
+    start = page.index('<ul class="legend"')
+    legend = ElementTree.fromstring(page[start : page.index("</ul>", start) + 5])
+    return ["".join(item.itertext()) for item in legend]
+
+
+def test_format_html_legend_explains_what_the_graph_shows() -> None:
     graph = _graph(("app.a", "app.b"), ("app.b", "app.c"), ("app.a", "app.c"))
-    graph.edges["app.a", "app.c"]["count"] = 2
+    assert _legend_items(graph_export.format_html(graph)) == ["points to the imported module"]
 
+    graph.edges["app.a", "app.b"]["violation"] = True
+    graph.edges["app.b", "app.c"]["kind"] = "type_checking"
+    graph.edges["app.a", "app.c"]["count"] = 3
+    assert _legend_items(graph_export.format_html(graph)) == [
+        "points to the imported module",
+        "breaks a rule",
+        "type checking only",
+        "2how many imports an arrow stands for",
+    ]
+
+
+def test_format_html_has_search_and_reset_controls() -> None:
+    page = graph_export.format_html(_graph(("app.a", "app.b")))
+
+    assert '<input id="search" type="search"' in page
+    assert '<span id="found" role="status">' in page
+    assert 'aria-label="Previous match"' in page
+    assert 'aria-label="Next match"' in page
+    assert '<button id="reset" type="button">Reset view</button>' in page
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to parse the script")
+def test_format_html_script_is_valid_javascript(tmp_path: Path) -> None:
+    page = graph_export.format_html(_graph(("app.a", "app.b")))
+    script = tmp_path / "graph.js"
+    script.write_text(page.rsplit("<script>")[-1].split("</script>")[0], encoding="utf-8")
+
+    result = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to run the script")
+def test_format_html_finds_what_a_change_can_affect(tmp_path: Path) -> None:
+    graph = _graph(
+        ("app.api", "app.services"),
+        ("app.services", "app.db"),
+        ("app.db", "app.api"),  # a cycle
+        ("app.cli", "app.api"),
+        ("app.cli", "app.services"),  # shorter than through app.api
+        ("app.types", "app.db"),
+        ("app.db", "app.log"),
+    )
+    graph.edges["app.types", "app.db"]["kind"] = "type_checking"
     page = graph_export.format_html(graph)
-    svg = ElementTree.fromstring(page[page.index("<svg "):page.index("</svg>") + 6])
-    labels = svg.findall('.//g[@class="edge-group"]/text[@class="count"]')
-    assert len(labels) == 1
-    label = labels[0]
-    x, y = float(label.attrib["x"]), float(label.attrib["y"])
-    boxes = svg.findall('.//g[@class="node"]/rect')
-    for box in boxes:
-        left = float(box.attrib["x"])
-        top = float(box.attrib["y"])
-        right = left + float(box.attrib["width"])
-        bottom = top + float(box.attrib["height"])
-        assert not (left < x + 3 and x - 3 < right and top < y and y - 10 < bottom)
+    functions = page.split("// --- Impact")[1].split("// --- Arrows")[0]
+    script = tmp_path / "impact.js"
+    script.write_text(
+        f"const imports = {json.dumps(_imports(page))};\n//{functions}\n"
+        "const affected = affectedBy('app.db');\n"
+        "console.log(JSON.stringify([...affected].map(([name, { steps }]) =>"
+        " [name, steps, wayFrom(name, affected).map(i => i.target)])));\n",
+        encoding="utf-8",
+    )
 
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True)
 
-def test_format_html_keeps_cycle_import_counts_in_viewbox() -> None:
-    graph = _graph(("app.a", "app.b"), ("app.b", "app.a"))
-    for edge in graph.edges:
-        graph.edges[edge]["count"] = 2
-
-    page = graph_export.format_html(graph)
-    svg = ElementTree.fromstring(page[page.index("<svg "):page.index("</svg>") + 6])
-    _, _, width, height = map(float, svg.attrib["viewBox"].split())
-    labels = svg.findall('.//g[@class="edge-group"]/text[@class="count"]')
-
-    assert len(labels) == 2
-    for label in labels:
-        assert 0 < float(label.attrib["x"]) < width
-        assert 10 < float(label.attrib["y"]) < height
+    assert result.returncode == 0, result.stderr
+    assert sorted(json.loads(result.stdout)) == [
+        ["app.api", 2, ["app.services", "app.db"]],
+        ["app.cli", 2, ["app.services", "app.db"]],
+        ["app.services", 1, ["app.db"]],
+    ]
 
 
 def test_format_html_handles_an_empty_graph() -> None:
     page = graph_export.format_html(nx.DiGraph())
 
     assert "0 modules, 0 imports" in page
+    assert "No modules to show." in page
+    assert '<ul class="legend"' not in page
+    assert "__LEGEND__" not in page
 
 
 # --- CLI ---------------------------------------------------------------------
