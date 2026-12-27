@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `must_not_depend_on()` builds the expanded dependency graph once per import
+  graph instead of once per rule. The cache is rebuilt when the imports
+  change, including when the counts stay the same.
+
 ## 0.8.1 - 2026-12-27
 
 ### Added
