@@ -122,8 +122,21 @@ def test_cached_graph_keeps_the_finding(tmp_path: Path) -> None:
             "src/pkg/a.py": "from pkg import b\n",
             "src/pkg/b.py": "",
         },
+            {
+            "core/src/myapp/__init__.py": "",
+            "core/src/myapp/db.py": "import sqlalchemy.orm\n",
+            "providers/compat/src/myapp/compat/__init__.py": "",
+            "providers/compat/src/myapp/compat/sqlalchemy/__init__.py": "",
+            "providers/compat/src/myapp/compat/sqlalchemy/orm.py": "x = 1\n",
+        },
     ],
-    ids=["no-internal-imports", "stdlib-name", "third-party-name", "src-layout"],
+    ids=[
+        "no-internal-imports",
+        "stdlib-name",
+        "third-party-name",
+        "src-layout",
+        "split-package",
+    ],
 )
 def test_legitimate_projects_are_not_flagged(
     tmp_path: Path, files: dict[str, str]
