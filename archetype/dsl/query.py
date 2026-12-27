@@ -255,13 +255,11 @@ def _expanded_graph(graph: nx.DiGraph) -> nx.DiGraph:
     graph, so expanding it again for each rule repeats the same work. The
     entry is dropped with the graph it was built from.
 
-    The entry records the node and edge counts it was built from, and is
-    rebuilt when they change, so a graph mutated after its first expansion
-    is not answered from stale results. Count-based detection is a guard,
-    not a full fingerprint: a change that keeps both counts the same is not
-    detected.
+    The entry records the nodes and edges it was built from, and is rebuilt
+    when either list changes, so a graph mutated after its first expansion
+    is not answered from stale results, even when the counts stay the same.
     """
-    shape = (graph.number_of_nodes(), graph.number_of_edges())
+    shape = (tuple(graph.nodes), tuple(graph.edges))
     cached = _EXPANDED_GRAPHS.get(graph)
     if cached is not None and cached[0] == shape:
         return cached[1]
@@ -485,7 +483,13 @@ class ImportQuery:
         if not target_nodes and not external_targets:
             _record_unmatched_target(target_pattern, self.graph, role="Target")
 
-        dependencies = _expanded_graph(allowances.without_allowed(self.graph))
+        filtered = allowances.without_allowed(self.graph)
+        # A filtered copy is new on every call, so caching it would never hit;
+        # only the unfiltered graph is shared between rules.
+        if allowances:
+            dependencies = _dependency_graph(filtered)
+        else:
+            dependencies = _expanded_graph(filtered)
         if allowances:
             allowances.note_chain_imports(
                 self.graph,

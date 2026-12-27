@@ -146,6 +146,25 @@ def test_expanded_graph_is_rebuilt_after_the_graph_changes() -> None:
     assert second.has_edge("myapp.a", "myapp.c")
 
 
+def test_expanded_graph_is_rebuilt_when_edges_change_but_counts_do_not() -> None:
+    import networkx as nx
+
+    graph = nx.DiGraph()
+    graph.add_edge("myapp.a", "myapp.b")
+    graph.add_edge("myapp.c", "myapp.d")
+    first = query_module._expanded_graph(graph)
+
+    # Same node and edge counts, different imports: the stale entry must not be reused.
+    graph.remove_edge("myapp.a", "myapp.b")
+    graph.remove_edge("myapp.c", "myapp.d")
+    graph.add_edge("myapp.a", "myapp.d")
+    graph.add_edge("myapp.c", "myapp.b")
+    second = query_module._expanded_graph(graph)
+    assert second is not first
+    assert second.has_edge("myapp.a", "myapp.d")
+    assert not second.has_edge("myapp.a", "myapp.b")
+
+
 def test_must_not_depend_on_passes_when_no_transitive_dependency_exists() -> None:
     load_project(_fixture_root())
 
