@@ -60,10 +60,13 @@ pytest
 # 4) Run mypy on the public API (mypy is in the dev extra installed above)
 mypy --strict archetype/api.py archetype/project.py
 
-# 5) Run Archetype checks against this codebase
+# 5) Run the linter
+ruff check archetype tests
+
+# 6) Run Archetype checks against this codebase
 archetype check .
 
-# 6) Commit and push your branch
+# 7) Commit and push your branch
 git add -A
 git commit -m "Fix relative import resolution in graph builder"
 git push -u origin fix/import-graph-relative-resolution
@@ -71,10 +74,12 @@ git push -u origin fix/import-graph-relative-resolution
 Open a pull request from your branch to `main`.
 
 ## Pull request guidelines
-- The PR description explains what changed and why.
+- The PR description explains what changed and why. GitHub fills in the [pull request template](https://github.com/MossabArektout/archetype-py/blob/main/.github/pull_request_template.md) for you.
 - All tests pass.
 - `mypy --strict archetype/api.py archetype/project.py` passes.
+- `ruff check archetype tests` passes.
 - `archetype check .` passes.
+- Changes users will notice are in the docs and in the "Unreleased" section of `CHANGELOG.md`.
 - New features include tests.
 - Commit messages are clear and descriptive.
 
@@ -84,41 +89,10 @@ AI-assisted contributions are welcome. If you use them:
 - Make sure you understand every change you submit and can explain it in review.
 - Make sure all tests and `archetype check .` pass before opening the PR.
 
-<details>
-<summary>Pull request template preview</summary>
-
-```md
-## Summary
-- What changed?
-- Why was this change needed?
-
-## Changes
-- 
-- 
-
-## How to test
-- [ ] Ran full test suite: `pytest`
-- [ ] Ran type checks: `mypy --strict archetype/api.py archetype/project.py`
-- [ ] Ran architecture checks: `archetype check .`
-
-## Related issue
-Closes #
-
-## Checklist
-- [ ] PR description explains what changed and why
-- [ ] All tests pass
-- [ ] `mypy --strict archetype/api.py archetype/project.py` passes
-- [ ] `archetype check .` passes
-- [ ] New features include tests
-- [ ] Commit messages are clear and descriptive
-```
-
-</details>
-
 ## Reporting bugs
-Open a GitHub issue with a minimal reproducible example.
-Include your Python version and operating system.
+Open a [bug report](https://github.com/MossabArektout/archetype-py/issues/new?template=1_bug_report.yml) with a minimal reproducible example.
+Include your Archetype version, Python version and operating system.
 
 ## Suggesting features
-Open a GitHub issue that explains the use case and the problem it solves.
+Open a [feature request](https://github.com/MossabArektout/archetype-py/issues/new?template=2_feature_request.yml) that explains the use case and the problem it solves.
 Describe the problem first, not only the proposed solution, so we can discuss the best approach.

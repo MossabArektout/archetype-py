@@ -2,6 +2,11 @@ name: Documentation issue
 description: Something in the docs is wrong, missing, or unclear
 labels: [documentation]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        For a typo or a small fix, you can skip the issue and open a pull request. The pages are in [`docs/`](https://github.com/MossabArektout/archetype-py/tree/main/docs).
+
   - type: input
     id: page
     attributes:
