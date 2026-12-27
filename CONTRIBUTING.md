@@ -22,8 +22,12 @@ gh repo fork MossabArektout/archetype-py --clone=true
 cd archetype-py
 
 # 3) Create and activate a virtual environment
-python3 -m venv .venv
+python3 -m venv .venv        # Windows: python -m venv .venv
+source .venv/bin/activate    # Windows (PowerShell): .venv\Scripts\Activate.ps1
 source .venv/bin/activate
+# On Windows (PowerShell):
+python -m venv .venv
+.venv\Scripts\Activate.ps1
 
 # 4) Install in development mode with dev dependencies
 python -m pip install --upgrade pip
