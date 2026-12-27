@@ -213,7 +213,7 @@ Archetype is a package, so there is no hosted app. Releases are published on [Py
 To run it on your own pull requests, add one step to a GitHub Actions job. It needs no secrets, includes checkout and Python setup, and shows violations as inline annotations:
 
 ```yaml
-- uses: MossabArektout/archetype-py@v0.8.0
+- uses: MossabArektout/archetype-py@v0.8.1
 ```
 
 Or use pre-commit:
@@ -221,7 +221,7 @@ Or use pre-commit:
 ```yaml
 repos:
   - repo: https://github.com/MossabArektout/archetype-py
-    rev: v0.8.0
+    rev: v0.8.1
     hooks:
       - id: archetype
 ```

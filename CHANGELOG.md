@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 - 2026-12-27
 
 ### Added
 - `archetype graph --format html` draws a map that stays readable on large
