@@ -296,6 +296,8 @@ _NODE_HEIGHT = 26
 _ROW_GAP = 14
 _COLUMN_GAP = 90
 _MARGIN = 24
+_Point = tuple[float, float]
+_Box = tuple[float, float, float, float]
 
 
 def _acyclic_edges(graph: nx.DiGraph) -> list[tuple[str, str]]:
@@ -381,7 +383,8 @@ def _layout(graph: nx.DiGraph) -> tuple[dict[str, tuple[float, float, float]], f
 
 def _edge_path(
     source: tuple[float, float, float], target: tuple[float, float, float]
-) -> str:
+) -> tuple[str, tuple[_Point, ...]]:
+    """Return the cubic path and its control points."""
     sx, sy, sw = source
     tx, ty, tw = target
     sy += _NODE_HEIGHT / 2
@@ -389,26 +392,56 @@ def _edge_path(
     if tx > sx:
         start_x, end_x = sx + sw, tx
         bend = max((end_x - start_x) / 2, 30)
-        return (
-            f"M{start_x:.1f},{sy:.1f} C{start_x + bend:.1f},{sy:.1f} "
-            f"{end_x - bend:.1f},{ty:.1f} {end_x:.1f},{ty:.1f}"
-        )
-    if tx < sx:
+        start, end = (start_x, sy), (end_x, ty)
+        control1, control2 = (start_x + bend, sy), (end_x - bend, ty)
+    elif tx < sx:
         # An import that closes a cycle points back: run it under both modules.
         start_x, end_x = sx + sw / 2, tx + tw / 2
         start_y, end_y = sy + _NODE_HEIGHT / 2, ty + _NODE_HEIGHT / 2
         drop = max(start_y, end_y) + 30 + (start_x - end_x) * 0.08
-        return (
-            f"M{start_x:.1f},{start_y:.1f} C{start_x:.1f},{drop:.1f} "
-            f"{end_x:.1f},{drop:.1f} {end_x:.1f},{end_y:.1f}"
-        )
-    # Same column: loop out to the right.
-    start_x, end_x = sx + sw, tx + tw
-    reach = max(start_x, end_x) + 40 + abs(ty - sy) / 4
-    return (
-        f"M{start_x:.1f},{sy:.1f} C{reach:.1f},{sy:.1f} "
-        f"{reach:.1f},{ty:.1f} {end_x:.1f},{ty:.1f}"
+        start, end = (start_x, start_y), (end_x, end_y)
+        control1, control2 = (start_x, drop), (end_x, drop)
+    else:
+        # Same column: loop out to the right.
+        start_x, end_x = sx + sw, tx + tw
+        reach = max(start_x, end_x) + 40 + abs(ty - sy) / 4
+        start, end = (start_x, sy), (end_x, ty)
+        control1, control2 = (reach, sy), (reach, ty)
+
+    path = (
+        f"M{start[0]:.1f},{start[1]:.1f} C{control1[0]:.1f},{control1[1]:.1f} "
+        f"{control2[0]:.1f},{control2[1]:.1f} {end[0]:.1f},{end[1]:.1f}"
     )
+    return path, (start, control1, control2, end)
+
+
+def _count_position(
+    points: tuple[_Point, ...], count: int, occupied: list[_Box]
+) -> _Point:
+    """Place a label along its edge, preferring the middle and clear space."""
+    # Estimate a padded box for the 10px count text. A long edge may cross
+    # a module in another column, or its midpoint may meet another label.
+    half_width = 3.5 * len(str(count)) + 2
+    fallback = (0.0, 0.0)
+    for t in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9):
+        u = 1 - t
+        weights = (u**3, 3 * u**2 * t, 3 * u * t**2, t**3)
+        x = sum(w * point[0] for w, point in zip(weights, points, strict=True))
+        y = sum(w * point[1] for w, point in zip(weights, points, strict=True)) - 4
+        box = (x - half_width, y - 12, x + half_width, y + 2)
+        if t == 0.5:
+            fallback = (x, y)
+        if not any(
+            left < box[2] and box[0] < right and top < box[3] and box[1] < bottom
+            for left, top, right, bottom in occupied
+        ):
+            occupied.append(box)
+            return x, y
+    # Very dense graphs can have no clear sampled point. Keep a visible
+    # count on the edge rather than dropping it.
+    x, y = fallback
+    occupied.append((x - half_width, y - 12, x + half_width, y + 2))
+    return x, y
 
 
 _HTML_TEMPLATE = """<!DOCTYPE html>
@@ -549,6 +582,7 @@ def format_html(graph: nx.DiGraph, *, title: str = "Import graph") -> str:
     placed, width, height = _layout(graph) if graph.number_of_nodes() else ({}, 200.0, 80.0)
 
     edge_parts: list[str] = []
+    occupied = [(x, y, x + w, y + _NODE_HEIGHT) for x, y, w in placed.values()]
     violations = 0
     for source, target, data in _sorted_edges(graph):
         classes = ["edge", str(data.get("kind", "runtime"))]
@@ -567,13 +601,16 @@ def format_html(graph: nx.DiGraph, *, title: str = "Import graph") -> str:
         ]
         if len(sites) > 10:
             tooltip_lines.append(f"... and {len(sites) - 10} more")
-        path = _edge_path(placed[source], placed[target])
+        path, points = _edge_path(placed[source], placed[target])
         label = ""
         if count > 1:
-            tx, ty, _ = placed[target]
+            label_x, label_y = _count_position(points, count, occupied)
+            # Loops and back edges can extend beyond the node layout.
+            width = max(width, label_x + _MARGIN)
+            height = max(height, label_y + _MARGIN)
             label = (
-                f'<text class="count" x="{tx - 6:.1f}" y="{ty + _NODE_HEIGHT / 2 - 4:.1f}" '
-                f'text-anchor="end">{count}</text>'
+                f'<text class="count" x="{label_x:.1f}" y="{label_y:.1f}" '
+                f'text-anchor="middle">{count}</text>'
             )
         edge_parts.append(
             f'<g class="edge-group" data-source="{html.escape(source)}" '
