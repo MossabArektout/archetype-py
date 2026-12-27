@@ -102,6 +102,50 @@ def test_must_not_depend_on_raises_for_transitive_dependency() -> None:
         imports("simple_project.main").must_not_depend_on("simple_project.db")
 
 
+def test_must_not_depend_on_builds_the_dependency_graph_once(
+    write_modules, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "myapp.a": "from myapp.b import x\n",
+            "myapp.b": "",
+            "myapp.db": "",
+        },
+    )
+    load_project(tmp_path, no_cache=True)
+
+    calls: list[object] = []
+    build = query_module._dependency_graph
+
+    def counting_build(graph):
+        calls.append(graph)
+        return build(graph)
+
+    monkeypatch.setattr(query_module, "_dependency_graph", counting_build)
+
+    for _ in range(3):
+        imports("myapp.a").must_not_depend_on("myapp.db")
+
+    # Three rules run against the same import graph; the expansion is built once.
+    assert len(calls) == 1
+
+
+def test_expanded_graph_is_rebuilt_after_the_graph_changes() -> None:
+    import networkx as nx
+
+    graph = nx.DiGraph()
+    graph.add_edge("myapp.a", "myapp.b.x")
+    graph.add_node("myapp.b")
+    first = query_module._expanded_graph(graph)
+    assert query_module._expanded_graph(graph) is first
+
+    graph.add_edge("myapp.a", "myapp.c")
+    second = query_module._expanded_graph(graph)
+    assert second is not first
+    assert second.has_edge("myapp.a", "myapp.c")
+
+
 def test_must_not_depend_on_passes_when_no_transitive_dependency_exists() -> None:
     load_project(_fixture_root())
 

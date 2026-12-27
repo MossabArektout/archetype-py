@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import types
+import weakref
 from collections import deque
 from collections.abc import Callable, Iterable
 from functools import lru_cache
@@ -242,6 +243,33 @@ def _dependency_graph(graph: nx.DiGraph) -> nx.DiGraph:
     return expanded
 
 
+_EXPANDED_GRAPHS: weakref.WeakKeyDictionary[
+    nx.DiGraph, tuple[tuple[int, int], nx.DiGraph]
+] = weakref.WeakKeyDictionary()
+
+
+def _expanded_graph(graph: nx.DiGraph) -> nx.DiGraph:
+    """``_dependency_graph(graph)``, built once per import graph and then reused.
+
+    Every ``must_not_depend_on()`` rule of a check runs on the same import
+    graph, so expanding it again for each rule repeats the same work. The
+    entry is dropped with the graph it was built from.
+
+    The entry records the node and edge counts it was built from, and is
+    rebuilt when they change, so a graph mutated after its first expansion
+    is not answered from stale results. Count-based detection is a guard,
+    not a full fingerprint: a change that keeps both counts the same is not
+    detected.
+    """
+    shape = (graph.number_of_nodes(), graph.number_of_edges())
+    cached = _EXPANDED_GRAPHS.get(graph)
+    if cached is not None and cached[0] == shape:
+        return cached[1]
+    expanded = _dependency_graph(graph)
+    _EXPANDED_GRAPHS[graph] = (shape, expanded)
+    return expanded
+
+
 def _indirect_paths(
     graph: nx.DiGraph,
     source: str,
@@ -457,11 +485,11 @@ class ImportQuery:
         if not target_nodes and not external_targets:
             _record_unmatched_target(target_pattern, self.graph, role="Target")
 
-        dependencies = _dependency_graph(allowances.without_allowed(self.graph))
+        dependencies = _expanded_graph(allowances.without_allowed(self.graph))
         if allowances:
             allowances.note_chain_imports(
                 self.graph,
-                _dependency_graph(self.graph),
+                _expanded_graph(self.graph),
                 sources=self.matched_nodes,
                 targets=target_nodes,
                 external_targets=external_targets,
