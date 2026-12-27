@@ -434,6 +434,39 @@ def test_format_html_script_is_valid_javascript(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to run the script")
+def test_format_html_finds_what_a_change_can_affect(tmp_path: Path) -> None:
+    graph = _graph(
+        ("app.api", "app.services"),
+        ("app.services", "app.db"),
+        ("app.db", "app.api"),  # a cycle
+        ("app.cli", "app.api"),
+        ("app.cli", "app.services"),  # shorter than through app.api
+        ("app.types", "app.db"),
+        ("app.db", "app.log"),
+    )
+    graph.edges["app.types", "app.db"]["kind"] = "type_checking"
+    page = graph_export.format_html(graph)
+    functions = page.split("// --- Impact")[1].split("// --- Arrows")[0]
+    script = tmp_path / "impact.js"
+    script.write_text(
+        f"const imports = {json.dumps(_imports(page))};\n//{functions}\n"
+        "const affected = affectedBy('app.db');\n"
+        "console.log(JSON.stringify([...affected].map(([name, { steps }]) =>"
+        " [name, steps, wayFrom(name, affected).map(i => i.target)])));\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(json.loads(result.stdout)) == [
+        ["app.api", 2, ["app.services", "app.db"]],
+        ["app.cli", 2, ["app.services", "app.db"]],
+        ["app.services", 1, ["app.db"]],
+    ]
+
+
 def test_format_html_handles_an_empty_graph() -> None:
     page = graph_export.format_html(nx.DiGraph())
 

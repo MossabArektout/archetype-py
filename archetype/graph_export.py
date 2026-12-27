@@ -481,11 +481,13 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
      from each other and from --bad with color blindness too. */
   :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #ffffff; --panel: #f6f8fa; --dim: #a5adb7;
     --line: #d1d9e0; --edge: #818b98; --accent: #0969da; --bad: __BAD__; --bad-text: #b42336;
-    --out: #0969da; --in: #8a5a00; --out-bg: #ddf0ff; --in-bg: #fff1cf; }
+    --out: #0969da; --in: #8a5a00; --out-bg: #ddf0ff; --in-bg: #fff1cf;
+    --near-1: #f7c65b; --near-2: #fde2a3; --near-3: #fff6df; }
   @media (prefers-color-scheme: dark) {
     :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --panel: #151b23; --dim: #535b65;
       --line: #3d444d; --edge: #6e7681; --accent: #4493f8; --bad-text: #ff7b84;
-      --out: #4493f8; --in: #c98500; --out-bg: #12294a; --in-bg: #35270a; }
+      --out: #4493f8; --in: #c98500; --out-bg: #12294a; --in-bg: #35270a;
+      --near-1: #624309; --near-2: #3c2d10; --near-3: #201c15; }
   }
   * { box-sizing: border-box; }
   ::selection { background: var(--accent); color: var(--bg); }
@@ -538,6 +540,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .module.out { background: var(--out-bg); border-color: var(--out); }
   .module.in { background: var(--in-bg); border-color: var(--in); }
   .module.out.in { background: linear-gradient(90deg, var(--in-bg) 50%, var(--out-bg) 50%); border-color: var(--out) var(--out) var(--in) var(--in); }
+  /* What a change can affect: lighter with each step away from the module. */
+  .near-1 { background: var(--near-1); border-color: var(--in); }
+  .near-2 { background: var(--near-2); border-color: var(--in); }
+  .near-3 { background: var(--near-3); border-color: var(--in); }
+  .module.why { box-shadow: 0 0 0 2px var(--fg); }
   .module.active { color: var(--bg); background: var(--fg); border-color: var(--fg); }
   .empty { margin: auto; color: var(--muted); }
 
@@ -557,6 +564,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   #details h3:first-child { margin-top: 0; }
   #details h3 span { color: var(--muted); font-weight: 400; }
   #details p { color: var(--muted); }
+  #details > button { margin-top: 14px; padding: 6px 12px; }
+  #details > button + p { margin-top: 14px; }
+  #details p + p { margin-top: 8px; }
   #details ul { margin: 0 -8px; }
   #details li button { display: block; width: 100%; padding: 5px 8px; text-align: left; background: none; border-color: transparent; overflow-wrap: anywhere; }
   #details li button:hover { background: var(--panel); }
@@ -581,7 +591,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   @media (pointer: coarse) {
     .search { height: 46px; }
-    .search button, #reset, #details header button { min-width: 44px; height: 44px; }
+    .search button, #reset, #details header button, #details > button { min-width: 44px; height: 44px; }
     .module { min-height: 36px; }
     #details li button { min-height: 44px; }
   }
@@ -635,6 +645,9 @@ __LEGEND__
   const crowded = imports.length >= __CROWDED__;
   const showAllAtFirst = all.checked = all.defaultChecked;
   let selected = null, pointed = null;
+  // While the impact of the selected module is shown: the modules it reaches,
+  // and the one of them whose way to the selected module is drawn.
+  let impact = null, explained = null;
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -646,6 +659,35 @@ __LEGEND__
     const node = document.createElementNS(lines.namespaceURI, tag);
     Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
     return node;
+  }
+
+  // --- Impact
+  // The modules that import `name`, directly or through others: how many steps
+  // away each is, and the import that is its first step on a shortest way.
+  // Imports for type checking only are left out: they never run.
+  function affectedBy(name) {
+    const importers = new Map();
+    imports.forEach(i => {
+      if (i.typing) return;
+      if (!importers.has(i.target)) importers.set(i.target, []);
+      importers.get(i.target).push(i);
+    });
+    const affected = new Map(), queue = [name];
+    for (const target of queue) {
+      const steps = target === name ? 1 : affected.get(target).steps + 1;
+      (importers.get(target) || []).forEach(i => {
+        if (i.source === name || affected.has(i.source)) return;
+        affected.set(i.source, { steps, next: i });
+        queue.push(i.source);
+      });
+    }
+    return affected;
+  }
+  // The imports that lead from an affected module to the changed one.
+  function wayFrom(name, affected) {
+    const way = [];
+    for (let step = affected.get(name); step; step = affected.get(step.next.target)) way.push(step.next);
+    return way;
   }
 
   // --- Arrows
@@ -676,7 +718,7 @@ __LEGEND__
   }
   function draw() {
     const focus = selected || pointed;
-    const shown = imports.filter(i => focus ? i.source === focus || i.target === focus : all.checked || i.violation);
+    const shown = impact ? (explained ? wayFrom(explained, impact) : []) : imports.filter(i => focus ? i.source === focus || i.target === focus : all.checked || i.violation);
     // Draw imports that break a rule last, so no other arrow hides them.
     shown.sort((a, b) => a.violation - b.violation);
     const places = new Map();
@@ -716,7 +758,8 @@ __LEGEND__
   function show() {
     const focus = selected || pointed;
     const out = new Set(), into = new Set();
-    if (focus) imports.forEach(i => {
+    const way = new Set(impact && explained ? wayFrom(explained, impact).map(i => i.source) : []);
+    if (focus && !impact) imports.forEach(i => {
       if (i.source === focus) out.add(i.target);
       if (i.target === focus) into.add(i.source);
     });
@@ -725,23 +768,43 @@ __LEGEND__
       m.classList.toggle("active", name === focus);
       m.classList.toggle("out", out.has(name));
       m.classList.toggle("in", into.has(name));
-      m.classList.toggle("dim", focus ? name !== focus && !out.has(name) && !into.has(name) : matches.length > 0 && !matches.includes(m));
+      const steps = impact && impact.has(name) ? Math.min(impact.get(name).steps, 3) : 0;
+      [1, 2, 3].forEach(n => m.classList.toggle("near-" + n, n === steps));
+      m.classList.toggle("why", way.has(name));
+      m.classList.toggle("dim", impact ? name !== focus && !steps : focus ? name !== focus && !out.has(name) && !into.has(name) : matches.length > 0 && !matches.includes(m));
       m.setAttribute("aria-pressed", name === selected);
     });
     draw();
   }
   function select(name) {
     selected = name;
-    pointed = null;
+    pointed = impact = explained = null;
     show();
     describe();
+  }
+  function showImpact(on) {
+    impact = on ? affectedBy(selected) : null;
+    explained = null;
+    show();
+    describe();
+    details.querySelector("#impact").focus();
+  }
+  function explain(name) {
+    explained = name;
+    show();
+    describe();
+    if (name) byName.get(name).scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   function goTo(name) {
     select(name);
     byName.get(name).scrollIntoView({ block: "center", inline: "nearest" });
   }
   modules.forEach(m => {
-    m.addEventListener("click", () => select(m.dataset.name === selected ? null : m.dataset.name));
+    m.addEventListener("click", () => {
+      const name = m.dataset.name;
+      if (impact && impact.has(name)) explain(name === explained ? null : name);
+      else select(name === selected ? null : name);
+    });
     m.addEventListener("pointerenter", ev => { if (!selected && ev.pointerType !== "touch") { pointed = m.dataset.name; show(); } });
     m.addEventListener("pointerleave", () => { if (pointed) { pointed = null; show(); } });
   });
@@ -770,7 +833,7 @@ __LEGEND__
       if (item.violation) button.appendChild(element("em", "Breaks a rule "));
       if (item.note) button.appendChild(element("small", item.note));
       button.addEventListener("click", () => {
-        goTo(item.go);
+        if (impact && item.go !== selected) explain(item.go); else goTo(item.go);
         details.querySelector("h2").focus();
       });
       rows.appendChild(element("li")).appendChild(button);
@@ -795,11 +858,35 @@ __LEGEND__
     close.addEventListener("click", () => { select(null); byName.get(name).focus(); });
     header.append(title, close);
     details.appendChild(header);
+    if (imports.some(i => i.target === name && !i.typing)) {
+      const button = element("button", impact ? "Back to imports" : "Show impact");
+      button.id = "impact";
+      button.type = "button";
+      button.addEventListener("click", () => showImpact(!impact));
+      details.appendChild(button);
+    }
+    if (impact) { describeImpact(name); return; }
     const out = imports.filter(i => i.source === name), into = imports.filter(i => i.target === name);
     section("Imports", out.length, "out");
     list(out.map(i => ({ ...i, names: [i.target], go: i.target, note: note(i) })), "It imports no other module in this graph.");
     section("Imported by", into.length, "in");
     list(into.map(i => ({ ...i, names: [i.source], go: i.source, note: note(i) })), "No other module in this graph imports it.");
+  }
+  function describeImpact(name) {
+    const boxes = new Set(Array.from(impact.keys(), n => byName.get(n).closest(".package")).filter(Boolean));
+    details.appendChild(element("p", "Changing it can affect " + impact.size + " of the " + (modules.length - 1) + " other modules" +
+      (boxes.size ? ", in " + boxes.size + (boxes.size === 1 ? " package." : " packages.") : ".")));
+    details.appendChild(element("p", "This follows imports, so it shows what could break, not what will. Imports for type checking only are left out."));
+    if (explained) {
+      section("Why " + explained);
+      list(wayFrom(explained, impact).map(i => ({ ...i, names: [i.source, "→ " + i.target], go: i.source, note: note(i) })));
+    }
+    const groups = [];
+    impact.forEach(({ steps }, n) => (groups[steps - 1] = groups[steps - 1] || []).push(n));
+    groups.forEach((names, index) => {
+      section(!index ? "Import it directly" : "Through " + index + (index === 1 ? " other module" : " other modules"), names.length, "near-" + Math.min(index + 1, 3));
+      list(names.sort().map(n => ({ names: [n], go: n })));
+    });
   }
   function describeGraph() {
     const broken = imports.filter(i => i.violation);
@@ -853,7 +940,9 @@ __LEGEND__
     $("scroller").scrollTo(0, 0);
   });
   window.addEventListener("keydown", ev => {
-    if (ev.key === "Escape" && selected) select(null);
+    if (ev.key === "Escape" && selected) {
+      if (explained) explain(null); else if (impact) showImpact(false); else select(null);
+    }
     if (ev.key === "/" && document.activeElement !== search && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
       ev.preventDefault();
       search.select();

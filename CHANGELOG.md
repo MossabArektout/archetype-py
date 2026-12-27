@@ -8,6 +8,9 @@
   ones they import. Every name has its normal size, so there is no zooming.
   - Pointing at a module shows what it imports and what imports it; clicking it
     lists both, with the file and line of each import.
+  - "Show impact" lights up every module that a change to the selected one can
+    affect, directly or through other modules, and shows the chain of imports
+    behind each.
   - In the search box, Enter goes to the first match and then to the next one.
   - A side panel lists the imports that break a rule and the modules imported
     the most, a legend explains the arrows, and "Reset view" starts over.
