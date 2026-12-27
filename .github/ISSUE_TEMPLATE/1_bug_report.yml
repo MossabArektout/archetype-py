@@ -1,0 +1,93 @@
+name: Bug report
+description: Something crashes, gives a wrong result, or doesn't match the docs
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. A small example we can run is what gets a bug fixed fastest.
+
+        Not sure it's a bug? Ask in [Discussions](https://github.com/MossabArektout/archetype-py/discussions). Found a security problem? Don't open an issue: follow the [security policy](https://github.com/MossabArektout/archetype-py/security/policy).
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the [existing issues](https://github.com/MossabArektout/archetype-py/issues?q=is%3Aissue), including closed ones.
+          required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: What did archetype do, and what did you expect instead?
+      placeholder: |
+        `must_not_import` reports a violation for an import that doesn't exist in my code.
+        I expected the rule to pass.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Files and imports that show the bug
+      description: The smallest set of files that reproduces it, with the imports that matter. A link to a public repository works too.
+      placeholder: |
+        myapp/api.py:       from myapp.services import orders
+        myapp/services.py:  (empty)
+    validations:
+      required: true
+
+  - type: textarea
+    id: rules
+    attributes:
+      label: Rules and configuration
+      description: The rule from `architecture.py`, and your `archetype.toml` if you have one. No backticks needed. Leave empty if the bug doesn't involve a rule.
+      render: python
+
+  - type: input
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: archetype check .
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The full output or traceback, as text rather than a screenshot. No backticks needed.
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: Archetype version
+      description: Run `archetype --version`. If it isn't the [latest release](https://pypi.org/project/archetype-py/), please check that the bug is still there after upgrading.
+      placeholder: "0.8.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Python version and operating system
+      placeholder: Python 3.12.4, Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: input
+    id: regression
+    attributes:
+      label: Last version that worked
+      description: Only if this used to work.
+      placeholder: "0.7.0"
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `archetype doctor`
+      description: Helps when modules are missing or imports don't resolve. Remove any paths or package names you don't want public.
+      render: text

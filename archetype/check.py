@@ -1574,13 +1574,15 @@ def add(
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(1) from exc
 
-    rule_count = len(template.rules())
+    rule_count = len(template.rules()) - len(rendered.commented_out_rules)
     where = {
         "created": f"Created {display_file} with {template.name}",
         "appended": f"Added {template.name} to {display_file}, after your existing rules",
         "replaced": f"Replaced the {template.name} block in {display_file}",
     }[status]
-    click.echo(f"{where}: {rule_count} rules for package {package_name}.")
+    click.echo(
+        f"{where}: {rule_count} rule{'s' if rule_count != 1 else ''} for package {package_name}."
+    )
     if rendered.commented_out:
         count = len(rendered.commented_out)
         click.echo(
@@ -1589,6 +1591,17 @@ def add(
         )
         for pattern in rendered.commented_out:
             click.echo(f"  {pattern}")
+    if rendered.commented_out_rules:
+        count = len(rendered.commented_out_rules)
+        click.echo(
+            f"Commented out {count} rule{'s' if count != 1 else ''} with nothing to check "
+            "in this project yet; uncomment them together with their patterns:"
+        )
+        for rule_name in rendered.commented_out_rules:
+            click.echo(f"  {rule_name}")
+    if rule_count == 0:
+        click.echo(f"\n{template.name} has nothing to enforce yet: none of its rules is active.")
+        raise SystemExit(0)
 
     results = templates.check_rendered(
         rendered, graph, analysis_root=analysis_root, project_root=project_path

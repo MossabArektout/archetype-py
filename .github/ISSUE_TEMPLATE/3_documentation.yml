@@ -1,0 +1,25 @@
+name: Documentation issue
+description: Something in the docs is wrong, missing, or unclear
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a typo or a small fix, you can skip the issue and open a pull request. The pages are in [`docs/`](https://github.com/MossabArektout/archetype-py/tree/main/docs).
+
+  - type: input
+    id: page
+    attributes:
+      label: Which page?
+      description: A link to the page or section. If the page doesn't exist yet, say where you looked for it.
+      placeholder: https://archetype-py.com/rules/
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong, missing, or unclear?
+      description: If you know how it should read, include your suggestion.
+    validations:
+      required: true

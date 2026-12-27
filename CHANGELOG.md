@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Fixed
+- `archetype add` comments out a template rule when the project has nothing
+  for it to check, and lists it in its output (#217). Before, only the rule's
+  patterns were commented out, so the rule stayed in `architecture.py`,
+  checked nothing and showed as passing. `--keep-missing` still keeps every
+  pattern and rule.
 - Keep import count labels readable in HTML dependency graphs, including cycles (#218).
 - `archetype init --infer` warns about packages it did not analyze, with the
   same message as `archetype check` (#216).
