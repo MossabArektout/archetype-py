@@ -291,281 +291,576 @@ def format_dot(graph: nx.DiGraph) -> str:
 
 # --- Self-contained HTML ----------------------------------------------------
 
-_CHAR_WIDTH = 7.2
-_NODE_HEIGHT = 26
-_ROW_GAP = 14
-_COLUMN_GAP = 90
-_MARGIN = 24
-_Point = tuple[float, float]
-_Box = tuple[float, float, float, float]
+# From this many arrows on, only those that break a rule are drawn at first.
+_CROWDED_EDGES = 100
+# Packages are split into subpackages as long as there are at most this many,
+# or when they would all end up in a single box otherwise.
+_MAX_PACKAGES = 16
 
 
-def _acyclic_edges(graph: nx.DiGraph) -> list[tuple[str, str]]:
-    """The edges of ``graph`` minus those that close a cycle in a depth-first walk."""
-    state: dict[str, int] = {}  # 1 while on the walk's path, 2 when finished
-    kept: list[tuple[str, str]] = []
-    for root in sorted(str(node) for node in graph.nodes):
-        if root in state:
-            continue
-        state[root] = 1
-        stack = [(root, iter(sorted(str(n) for n in graph.successors(root))))]
-        while stack:
-            node, successors = stack[-1]
-            successor = next(successors, None)
-            if successor is None:
-                state[node] = 2
-                stack.pop()
-            elif state.get(successor) == 1:
-                continue  # a back edge: it closes a cycle
-            else:
-                kept.append((node, successor))
-                if successor not in state:
-                    state[successor] = 1
-                    stack.append(
-                        (successor, iter(sorted(str(n) for n in graph.successors(successor))))
-                    )
-    return kept
+def _ordered_component(graph: nx.DiGraph, members: Iterable[str]) -> list[str]:
+    """Order modules that import each other so that few imports point backwards.
 
-
-def _layers(graph: nx.DiGraph) -> dict[str, int]:
-    """Column of each node: importers on the left, imported modules to the right.
-
-    In a cycle, the import that closes it points back to the left.
+    This is the greedy heuristic of Eades, Lin and Smyth: take away modules
+    nothing imports (first) and modules that import nothing (last), and when
+    there are none, the module that imports the most and is imported the least.
     """
-    dag = nx.DiGraph()
-    dag.add_nodes_from(str(node) for node in graph.nodes)
-    dag.add_edges_from(_acyclic_edges(graph))
-    column: dict[str, int] = {}
-    for node in nx.topological_sort(dag):
-        column[node] = max((column[p] + 1 for p in dag.predecessors(node)), default=0)
-    return column
-
-
-def _layout(graph: nx.DiGraph) -> tuple[dict[str, tuple[float, float, float]], float, float]:
-    """Return ``{node: (x, y, width)}`` and the drawing's width and height."""
-    layer_of = _layers(graph)
-    columns: dict[int, list[str]] = {}
-    for node in sorted(layer_of):
-        columns.setdefault(layer_of[node], []).append(node)
-
-    # A few barycenter sweeps put each module near the modules it imports
-    # and is imported by, which removes most crossings.
-    neighbours = {
-        node: [str(n) for n in (*graph.predecessors(node), *graph.successors(node))]
-        for node in layer_of
+    left = sorted(members)
+    inside = set(left)
+    outgoing = {
+        node: {t: int(graph.edges[node, t].get("count", 1)) for t in graph.successors(node) if t in inside and t != node}
+        for node in left
     }
-    for _ in range(4):
-        position = {
-            node: index for nodes in columns.values() for index, node in enumerate(nodes)
-        }
-        for index in sorted(columns):
-            weights = {}
-            for node in columns[index]:
-                linked = [position[n] for n in neighbours[node] if layer_of[n] != index]
-                weights[node] = sum(linked) / len(linked) if linked else position[node]
-            columns[index].sort(key=lambda node: (weights[node], node))
+    incoming: dict[str, dict[str, int]] = {node: {} for node in left}
+    for source, targets in outgoing.items():
+        for target, count in targets.items():
+            incoming[target][source] = count
 
-    placed: dict[str, tuple[float, float, float]] = {}
-    x = float(_MARGIN)
-    height = 0.0
-    for index in sorted(columns):
-        labels = {
-            node: _node_label(node, graph.nodes[node]) for node in columns[index]
-        }
-        width = max(len(label) for label in labels.values()) * _CHAR_WIDTH + 20
-        for row, node in enumerate(columns[index]):
-            y = _MARGIN + row * (_NODE_HEIGHT + _ROW_GAP)
-            placed[node] = (x, y, width)
-            height = max(height, y + _NODE_HEIGHT)
-        x += width + _COLUMN_GAP
-    return placed, max(x - _COLUMN_GAP + _MARGIN, 200.0), height + _MARGIN
-
-
-def _edge_path(
-    source: tuple[float, float, float], target: tuple[float, float, float]
-) -> tuple[str, tuple[_Point, ...]]:
-    """Return the cubic path and its control points."""
-    sx, sy, sw = source
-    tx, ty, tw = target
-    sy += _NODE_HEIGHT / 2
-    ty += _NODE_HEIGHT / 2
-    if tx > sx:
-        start_x, end_x = sx + sw, tx
-        bend = max((end_x - start_x) / 2, 30)
-        start, end = (start_x, sy), (end_x, ty)
-        control1, control2 = (start_x + bend, sy), (end_x - bend, ty)
-    elif tx < sx:
-        # An import that closes a cycle points back: run it under both modules.
-        start_x, end_x = sx + sw / 2, tx + tw / 2
-        start_y, end_y = sy + _NODE_HEIGHT / 2, ty + _NODE_HEIGHT / 2
-        drop = max(start_y, end_y) + 30 + (start_x - end_x) * 0.08
-        start, end = (start_x, start_y), (end_x, end_y)
-        control1, control2 = (start_x, drop), (end_x, drop)
-    else:
-        # Same column: loop out to the right.
-        start_x, end_x = sx + sw, tx + tw
-        reach = max(start_x, end_x) + 40 + abs(ty - sy) / 4
-        start, end = (start_x, sy), (end_x, ty)
-        control1, control2 = (reach, sy), (reach, ty)
-
-    path = (
-        f"M{start[0]:.1f},{start[1]:.1f} C{control1[0]:.1f},{control1[1]:.1f} "
-        f"{control2[0]:.1f},{control2[1]:.1f} {end[0]:.1f},{end[1]:.1f}"
-    )
-    return path, (start, control1, control2, end)
+    # How much more each module imports than it is imported.
+    balance = {node: sum(outgoing[node].values()) - sum(incoming[node].values()) for node in left}
+    first: list[str] = []
+    last: list[str] = []
+    while left:
+        node = next((n for n in left if not incoming[n]), None)
+        ends = first
+        if node is None:
+            node = next((n for n in left if not outgoing[n]), None)
+            ends = last
+        if node is None:
+            node = max(left, key=balance.__getitem__)
+            ends = first
+        ends.append(node)
+        left.remove(node)
+        for target in outgoing.pop(node):
+            balance[target] += incoming[target].pop(node)
+        for source in incoming.pop(node):
+            balance[source] -= outgoing[source].pop(node)
+    return first + last[::-1]
 
 
-def _count_position(
-    points: tuple[_Point, ...], count: int, occupied: list[_Box]
-) -> _Point:
-    """Place a label along its edge, preferring the middle and clear space."""
-    # Estimate a padded box for the 10px count text. A long edge may cross
-    # a module in another column, or its midpoint may meet another label.
-    half_width = 3.5 * len(str(count)) + 2
-    fallback = (0.0, 0.0)
-    for t in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9):
-        u = 1 - t
-        weights = (u**3, 3 * u**2 * t, 3 * u * t**2, t**3)
-        x = sum(w * point[0] for w, point in zip(weights, points, strict=True))
-        y = sum(w * point[1] for w, point in zip(weights, points, strict=True)) - 4
-        box = (x - half_width, y - 12, x + half_width, y + 2)
-        if t == 0.5:
-            fallback = (x, y)
-        if not any(
-            left < box[2] and box[0] < right and top < box[3] and box[1] < bottom
-            for left, top, right, bottom in occupied
-        ):
-            occupied.append(box)
-            return x, y
-    # Very dense graphs can have no clear sampled point. Keep a visible
-    # count on the edge rather than dropping it.
-    x, y = fallback
-    occupied.append((x - half_width, y - 12, x + half_width, y + 2))
-    return x, y
+def _levels(graph: nx.DiGraph) -> list[list[str]]:
+    """Sort the nodes into rows: each imports from the rows below it.
+
+    Only imports that are part of a cycle can point up or stay in a row.
+    """
+    components = nx.condensation(graph)
+    members = nx.get_node_attributes(components, "members")
+    position: dict[str, int] = {}
+    level: dict[str, int] = {}
+    for component in nx.lexicographical_topological_sort(components, key=lambda c: min(members[c])):
+        for node in _ordered_component(graph, members[component]):
+            position[node] = len(position)
+            above = [level[p] for p in graph.predecessors(node) if p in level and p != node]
+            level[node] = max(above, default=-1) + 1
+    rows: list[list[str]] = [[] for _ in range(max(level.values(), default=-1) + 1)]
+    for node in sorted(level):
+        rows[level[node]].append(node)
+    return rows
 
 
-_HTML_TEMPLATE = """<!DOCTYPE html>
+def _packages(names: Iterable[str]) -> dict[str, str]:
+    """The package box each module goes in: its package, or a parent of it.
+
+    Uses the deepest packages that still make a map of a few boxes.
+    """
+    known = sorted(names)
+    parents = {name.rpartition(".")[0] for name in known}
+    # A package's own module, its __init__.py, goes with the package's modules.
+    package = {name: name if name in parents else name.rpartition(".")[0] for name in known}
+    depth = max((key.count(".") + 1 for key in package.values()), default=1)
+    while depth > 1:
+        boxes = {_collapsed_name(key, depth) for key in package.values()}
+        if len(boxes) <= _MAX_PACKAGES or len({_collapsed_name(key, depth - 1) for key in boxes}) == 1:
+            break
+        depth -= 1
+    return {name: _collapsed_name(key, depth) for name, key in package.items()}
+
+
+def _package_graph(graph: nx.DiGraph, package: Mapping[str, str]) -> nx.DiGraph:
+    result = nx.DiGraph()
+    result.add_nodes_from(sorted(set(package.values())))
+    for source, target, data in _sorted_edges(graph):
+        ends = package[str(source)], package[str(target)]
+        if ends[0] != ends[1]:
+            count = result.edges[ends]["count"] if result.has_edge(*ends) else 0
+            result.add_edge(*ends, count=count + int(data.get("count", 1)))
+    return result
+
+
+def _module_buttons(graph: nx.DiGraph, nodes: Iterable[str], package: str) -> str:
+    buttons = []
+    for node in nodes:
+        data = graph.nodes[node]
+        short = node[len(package) + 1 :] if package and node != package else node
+        if package and node == package:
+            short = "__init__"
+        classes = "module focused" if data.get("focused") else "module"
+        buttons.append(
+            f'<button type="button" class="{classes}" data-name="{html.escape(node)}" '
+            f'title="{html.escape(node)}">{html.escape(_node_label(short, data))}</button>'
+        )
+    return "\n".join(buttons)
+
+
+def _map_html(graph: nx.DiGraph) -> str:
+    """The rows of package boxes, or of modules when there is a single package."""
+    if not graph.number_of_nodes():
+        return '<p class="empty">No modules to show. Check the folder you ran archetype graph on.</p>'
+    package = _packages(str(node) for node in graph.nodes)
+    module_rows = _levels(graph)
+    if len(set(package.values())) == 1:
+        name = next(iter(package.values()))
+        return "\n".join(
+            f'<div class="row">\n{_module_buttons(graph, row, name)}\n</div>' for row in module_rows
+        )
+    rows = []
+    for row in _levels(_package_graph(graph, package)):
+        boxes = []
+        for name in row:
+            modules = [node for level in module_rows for node in level if package[node] == name]
+            boxes.append(
+                f'<section class="package">\n<h2>{html.escape(name or "Top level")}</h2>\n'
+                f"<div>\n{_module_buttons(graph, modules, name)}\n</div>\n</section>"
+            )
+        rows.append('<div class="row">\n' + "\n".join(boxes) + "\n</div>")
+    return "\n".join(rows)
+
+
+def _import_data(graph: nx.DiGraph) -> str:
+    """The imports as JSON for the page's script, safe inside a ``<script>``."""
+    imports = []
+    for source, target, data in _sorted_edges(graph):
+        sites = edge_import_sites(graph, source, target)
+        places = [f"{site['file']}:{int(site.get('line') or 0)}" for site in sites if site.get("file")]
+        if len(places) > 10:
+            places[10:] = [f"... and {len(places) - 10} more"]
+        imports.append(
+            {
+                "source": source,
+                "target": target,
+                "count": int(data.get("count", 1)),
+                "typing": data.get("kind") == "type_checking",
+                "violation": bool(data.get("violation")),
+                "places": places,
+            }
+        )
+    return json.dumps(imports, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def _legend(graph: nx.DiGraph) -> str:
+    """Explain the kinds of arrows and the numbers that ``graph`` shows."""
+    edges = [data for _, _, data in graph.edges(data=True)]
+    if not edges:
+        return ""
+
+    def arrow(classes: str, marker: str = "arrow") -> str:
+        return (
+            f'<svg viewBox="0 0 34 10" aria-hidden="true"><path class="arrow {classes}" '
+            f'd="M0,5 L33,5" marker-end="url(#{marker})"/></svg>'
+        )
+
+    items = [arrow("") + "points to the imported module"]
+    if any(data.get("violation") for data in edges):
+        items.append(arrow("violation", "arrow-bad") + "breaks a rule")
+    if any(data.get("kind") == "type_checking" for data in edges):
+        items.append(arrow("typing") + "type checking only")
+    if any(int(data.get("count", 1)) > 1 for data in edges):
+        items.append("<b>2</b>how many imports an arrow stands for")
+    rows = "\n".join(f"  <li>{item}</li>" for item in items)
+    return f'<ul class="legend" aria-label="Legend">\n{rows}\n</ul>'
+
+
+_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
-  :root { color-scheme: light dark; --fg: #1f2328; --muted: #656d76; --bg: #ffffff;
-    --node: #f6f8fa; --line: #8c959f; --accent: #0969da; --bad: __BAD__; }
+  /* --out and --in are what a module imports and what imports it: told apart
+     from each other and from --bad with color blindness too. */
+  :root { color-scheme: light dark; --fg: #1f2328; --muted: #59636e; --bg: #ffffff; --panel: #f6f8fa; --dim: #a5adb7;
+    --line: #d1d9e0; --edge: #818b98; --accent: #0969da; --bad: __BAD__; --bad-text: #b42336;
+    --out: #0969da; --in: #8a5a00; --out-bg: #ddf0ff; --in-bg: #fff1cf; }
   @media (prefers-color-scheme: dark) {
-    :root { --fg: #e6edf3; --muted: #8d96a0; --bg: #0d1117; --node: #161b22;
-      --line: #6e7681; --accent: #4493f8; }
+    :root { --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --panel: #151b23; --dim: #535b65;
+      --line: #3d444d; --edge: #6e7681; --accent: #4493f8; --bad-text: #ff7b84;
+      --out: #4493f8; --in: #c98500; --out-bg: #12294a; --in-bg: #35270a; }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: var(--fg);
-    background: var(--bg); display: flex; flex-direction: column; height: 100vh; }
-  header { display: flex; gap: 16px; align-items: center; padding: 10px 16px;
-    border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  header h1 { font-size: 15px; margin: 0; }
-  header .stats, header .hint { color: var(--muted); }
-  header input { font: inherit; padding: 4px 8px; min-width: 220px; color: var(--fg);
-    background: var(--node); border: 1px solid var(--line); border-radius: 6px; }
-  #canvas { flex: 1; overflow: hidden; cursor: grab; }
-  #canvas.dragging { cursor: grabbing; }
-  svg { width: 100%; height: 100%; display: block; }
-  .node rect { fill: var(--node); stroke: var(--line); rx: 5; }
-  .node.focused rect { stroke: var(--accent); stroke-width: 2.5; }
-  .node text { fill: var(--fg); font: 12px ui-monospace, monospace; dominant-baseline: middle; }
-  .node { cursor: pointer; }
-  .edge { fill: none; stroke: var(--line); stroke-width: 1.2; }
-  .edge.type_checking { stroke-dasharray: 5 4; }
-  .edge.violation { stroke: var(--bad); stroke-width: 2.2; }
-  .count { fill: var(--muted); font-size: 10px; }
-  .faded { opacity: 0.12; }
-  .match rect { stroke: var(--accent); stroke-width: 2.5; }
-  .active rect { fill: var(--accent); }
-  .active text { fill: var(--bg); }
+  ::selection { background: var(--accent); color: var(--bg); }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+    font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  h1, h2, h3, p, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  button { font: inherit; color: inherit; cursor: pointer; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; }
+  button:hover:enabled { border-color: var(--fg); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .icon { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+
+  .top { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; padding: 10px 20px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  .top > div:first-child { flex: 1 1 240px; }
+  h1 { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+  .top p { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .top strong { color: var(--bad-text); font-weight: 600; }
+  .top label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .top input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  #reset { height: 34px; padding: 0 12px; }
+  .search { display: flex; align-items: center; flex: 0 1 380px; height: 34px; padding: 0 3px 0 10px;
+    background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; }
+  .search:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .search > .icon { color: var(--muted); }
+  .search input { flex: 1; min-width: 0; height: 100%; padding: 0 8px; font: inherit; color: inherit;
+    background: none; border: 0; outline: none; }
+  .search input::placeholder { color: var(--muted); opacity: 1; }
+  .search button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; background: none; border-color: transparent; }
+  .search button:disabled { opacity: 0.4; cursor: default; }
+  #found { padding: 0 8px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  main { flex: 1; min-height: 0; display: flex; }
+  #scroller { flex: 1; min-width: 0; overflow: auto; }
+  /* The arrows are painted over the package boxes and under the modules. */
+  #map { position: relative; min-height: 100%; padding: 28px 24px; display: flex; flex-direction: column;
+    justify-content: safe center; gap: __GAP__px; }
+  #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 16px; }
+  .package { flex: 0 1 auto; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .package h2 { position: relative; z-index: 1; width: fit-content; margin: -2px -4px 6px; padding: 2px 4px; background: var(--panel); border-radius: 4px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .package div { display: flex; flex-wrap: wrap; gap: 8px; }
+  .module { position: relative; z-index: 1; padding: 4px 9px; font: 12.5px/1.45 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+    text-align: left; overflow-wrap: anywhere; }
+  .module.focused { border: 2px solid var(--fg); }
+  .module.dim { color: var(--dim); }
+  .module.match { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .module.out { background: var(--out-bg); border-color: var(--out); }
+  .module.in { background: var(--in-bg); border-color: var(--in); }
+  .module.out.in { background: linear-gradient(90deg, var(--in-bg) 50%, var(--out-bg) 50%); border-color: var(--out) var(--out) var(--in) var(--in); }
+  .module.active { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+  .empty { margin: auto; color: var(--muted); }
+
+  .arrow { fill: none; stroke: var(--edge); stroke-width: 1.3; pointer-events: stroke; }
+  .arrow.typing { stroke-dasharray: 5 4; }
+  .arrow.faint { opacity: 0.3; }
+  .arrow.out { stroke: var(--out); stroke-width: 1.6; }
+  .arrow.in { stroke: var(--in); stroke-width: 1.6; }
+  .arrow.violation { stroke: var(--bad); stroke-width: 2.4; }
+  .count { fill: var(--fg); font-size: 11px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+
+  #details { flex: none; width: 320px; overflow-y: auto; padding: 18px 20px; border-left: 1px solid var(--line); }
+  #details header { display: flex; gap: 8px; align-items: flex-start; }
+  #details header h2 { flex: 1; padding-top: 3px; font: 600 14px/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; outline: none; }
+  #details header button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+  #details h3 { margin: 22px 0 6px; font-size: 14px; }
+  #details h3:first-child { margin-top: 0; }
+  #details h3 span { color: var(--muted); font-weight: 400; }
+  #details p { color: var(--muted); }
+  #details ul { margin: 0 -8px; }
+  #details li button { display: block; width: 100%; padding: 5px 8px; text-align: left; background: none; border-color: transparent; overflow-wrap: anywhere; }
+  #details li button:hover { background: var(--panel); }
+  #details b { display: block; font: 12.5px/1.45 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+  #details small { color: var(--muted); font-size: 12px; }
+  #details em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--bad-text); }
+  .key { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1px solid; border-radius: 3px; vertical-align: -1px; }
+  .key.out { background: var(--out-bg); border-color: var(--out); }
+  .key.in { background: var(--in-bg); border-color: var(--in); }
+
+  footer { display: flex; flex-wrap: wrap; gap: 4px 32px; justify-content: space-between; padding: 8px 20px;
+    font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .legend li { display: flex; gap: 8px; align-items: center; }
+  .legend svg { width: 34px; height: 10px; }
+  footer .key { margin: 0 4px 0 2px; }
+  @media (max-width: 760px) {
+    .search { flex: 1 1 100%; }
+    main { flex-direction: column; }
+    #map { padding: 20px 12px; }
+    #details { width: auto; height: 42%; border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (pointer: coarse) {
+    .search { height: 46px; }
+    .search button, #reset, #details header button { min-width: 44px; height: 44px; }
+    .module { min-height: 36px; }
+    #details li button { min-height: 44px; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>__TITLE__</h1>
-  <span class="stats">__STATS__</span>
-  <input id="search" type="search" placeholder="Find a module" aria-label="Find a module">
-  <span class="hint">Click a module to show its imports. Drag to pan, scroll to zoom.</span>
+<header class="top">
+  <div>
+    <h1>__TITLE__</h1>
+    <p>__STATS__</p>
+  </div>
+  <label><input id="all" type="checkbox" __ALL__> Show all arrows</label>
+  <div class="search" role="search">
+    <svg class="icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M9.2,9.2 L12.5,12.5 M10.5,6 A4.5,4.5 0 1 1 1.5,6 A4.5,4.5 0 1 1 10.5,6"/></svg>
+    <input id="search" type="search" placeholder="Find a module (press /)" aria-label="Find a module" autocomplete="off" spellcheck="false">
+    <span id="found" role="status"></span>
+    <button id="previous" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><svg class="icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M3,9 L7,5 L11,9"/></svg></button>
+    <button id="next" type="button" aria-label="Next match" title="Next match (Enter)" disabled><svg class="icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M3,5 L7,9 L11,5"/></svg></button>
+  </div>
+  <button id="reset" type="button">Reset view</button>
 </header>
-<div id="canvas">
-<svg id="graph" viewBox="0 0 __WIDTH__ __HEIGHT__" role="img" aria-label="Import graph">
+<main>
+<div id="scroller">
+<div id="map">
+<svg id="arrows" aria-hidden="true">
 <defs>
-  <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker>
-  <marker id="arrow-bad" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--bad)"/></marker>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"/></marker>
+  <marker id="arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--bad)"/></marker>
+  <marker id="arrow-out" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--out)"/></marker>
+  <marker id="arrow-in" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--in)"/></marker>
 </defs>
-<g id="viewport">
-__EDGES__
-__NODES__
-</g>
+<g id="lines"></g>
 </svg>
+__MAP__
 </div>
+</div>
+<aside id="details" aria-label="Details"></aside>
+</main>
+<footer>
+__LEGEND__
+<p>Rows import from the rows below them, except in cycles. Point at a module to see <span class="key out"></span>what it imports and <span class="key in"></span>what imports it.</p>
+</footer>
+<script id="imports" type="application/json">__IMPORTS__</script>
 <script>
 (function () {
-  const svg = document.getElementById("graph");
-  const canvas = document.getElementById("canvas");
-  const nodes = Array.from(svg.querySelectorAll(".node"));
-  const edges = Array.from(svg.querySelectorAll(".edge-group"));
-  let box = svg.viewBox.baseVal;
-  let selected = null;
+  const $ = id => document.getElementById(id);
+  const map = $("map"), lines = $("lines"), details = $("details"), search = $("search"), found = $("found"), all = $("all");
+  const imports = JSON.parse($("imports").textContent);
+  const modules = Array.from(map.querySelectorAll(".module")).sort((a, b) => a.dataset.name < b.dataset.name ? -1 : 1);
+  const byName = new Map(modules.map(m => [m.dataset.name, m]));
+  const crowded = imports.length >= __CROWDED__;
+  const showAllAtFirst = all.checked = all.defaultChecked;
+  let selected = null, pointed = null;
 
-  function clearState() {
-    nodes.forEach(n => n.classList.remove("faded", "active"));
-    edges.forEach(e => e.classList.remove("faded"));
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function shape(tag, attributes) {
+    const node = document.createElementNS(lines.namespaceURI, tag);
+    Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+    return node;
+  }
+
+  // --- Arrows
+  function place(module) {
+    const origin = map.getBoundingClientRect(), rect = module.getBoundingClientRect();
+    return { left: rect.left - origin.left, right: rect.right - origin.left, top: rect.top - origin.top,
+      bottom: rect.bottom - origin.top, x: rect.left - origin.left + rect.width / 2, side: Math.min(rect.width / 4, 10) };
+  }
+  // The four points of a curve from one module to another.
+  function curve(from, to) {
+    // Bend around the modules in between when one is right above the other.
+    const bow = Math.abs(to.x - from.x) < 60 ? 90 : 0;
+    if (to.top >= from.bottom) {
+      const bend = Math.max((to.top - from.bottom) / 2, 14);
+      return [[from.x + from.side, from.bottom], [from.x + from.side + (bend > 40 ? bow : 0), from.bottom + bend], [to.x + to.side + (bend > 40 ? bow : 0), to.top - bend], [to.x + to.side, to.top]];
+    }
+    if (to.bottom <= from.top) {
+      const bend = Math.max((from.top - to.bottom) / 2, 14);
+      return [[from.x - from.side, from.top], [from.x - from.side - (bend > 40 ? bow : 0), from.top - bend], [to.x - to.side - (bend > 40 ? bow : 0), to.bottom + bend], [to.x - to.side, to.bottom]];
+    }
+    const drop = Math.max(from.bottom, to.bottom) + 18 + Math.min(Math.abs(to.x - from.x) / 16, 24);
+    const lean = to.x > from.x ? 1 : -1;
+    return [[from.x + lean * from.side, from.bottom], [from.x + lean * from.side, drop], [to.x - lean * to.side, drop], [to.x - lean * to.side, to.bottom]];
+  }
+  function pointOn(points, t) {
+    const u = 1 - t, weights = [u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3];
+    return [0, 1].map(axis => points.reduce((sum, point, i) => sum + weights[i] * point[axis], 0));
+  }
+  function draw() {
+    const focus = selected || pointed;
+    const shown = imports.filter(i => focus ? i.source === focus || i.target === focus : all.checked || i.violation);
+    // Draw imports that break a rule last, so no other arrow hides them.
+    shown.sort((a, b) => a.violation - b.violation);
+    const places = new Map();
+    const placeOf = name => {
+      if (!places.has(name)) places.set(name, place(byName.get(name)));
+      return places.get(name);
+    };
+    const labels = [], drawn = document.createDocumentFragment();
+    shown.forEach(i => {
+      const direction = !focus ? "" : i.source === focus ? "out" : "in";
+      const points = curve(placeOf(i.source), placeOf(i.target));
+      const path = shape("path", {
+        class: ["arrow", direction, i.typing && "typing", i.violation && "violation", crowded && !focus && !i.violation && "faint"].filter(Boolean).join(" "),
+        d: "M" + points[0] + " C" + points[1] + " " + points[2] + " " + points[3],
+        "marker-end": "url(#arrow" + (i.violation ? "-bad" : direction && "-" + direction) + ")",
+      });
+      path.appendChild(shape("title", {})).textContent = [i.source + " imports " + i.target].concat(i.places).join("\n");
+      drawn.appendChild(path);
+      if (i.count > 1) labels.push([points, i.count]);
+    });
+    // Put each number on its own arrow, clear of the modules and other numbers.
+    const taken = labels.length ? modules.map(place) : [];
+    labels.forEach(([points, count]) => {
+      const half = 4 * String(count).length + 2;
+      const boxes = [0.5, 0.35, 0.65, 0.2, 0.8].map(t => {
+        const [x, y] = pointOn(points, t);
+        return { x, y, left: x - half, right: x + half, top: y - 8, bottom: y + 8 };
+      });
+      const box = boxes.find(b => !taken.some(o => o.left < b.right && b.left < o.right && o.top < b.bottom && b.top < o.bottom)) || boxes[0];
+      taken.push(box);
+      drawn.appendChild(shape("text", { class: "count", x: box.x, y: box.y + 4 })).textContent = count;
+    });
+    lines.replaceChildren(drawn);
+  }
+
+  // --- What is highlighted
+  function show() {
+    const focus = selected || pointed;
+    const out = new Set(), into = new Set();
+    if (focus) imports.forEach(i => {
+      if (i.source === focus) out.add(i.target);
+      if (i.target === focus) into.add(i.source);
+    });
+    modules.forEach(m => {
+      const name = m.dataset.name;
+      m.classList.toggle("active", name === focus);
+      m.classList.toggle("out", out.has(name));
+      m.classList.toggle("in", into.has(name));
+      m.classList.toggle("dim", focus ? name !== focus && !out.has(name) && !into.has(name) : matches.length > 0 && !matches.includes(m));
+      m.setAttribute("aria-pressed", name === selected);
+    });
+    draw();
   }
   function select(name) {
-    clearState();
-    if (!name || name === selected) { selected = null; return; }
     selected = name;
-    const linked = new Set([name]);
-    edges.forEach(e => {
-      const hit = e.dataset.source === name || e.dataset.target === name;
-      if (hit) { linked.add(e.dataset.source); linked.add(e.dataset.target); }
-      else e.classList.add("faded");
-    });
-    nodes.forEach(n => {
-      if (n.dataset.name === name) n.classList.add("active");
-      else if (!linked.has(n.dataset.name)) n.classList.add("faded");
-    });
+    pointed = null;
+    show();
+    describe();
   }
-  nodes.forEach(n => n.addEventListener("click", ev => { ev.stopPropagation(); select(n.dataset.name); }));
+  function goTo(name) {
+    select(name);
+    byName.get(name).scrollIntoView({ block: "center", inline: "nearest" });
+  }
+  modules.forEach(m => {
+    m.addEventListener("click", () => select(m.dataset.name === selected ? null : m.dataset.name));
+    m.addEventListener("pointerenter", ev => { if (!selected && ev.pointerType !== "touch") { pointed = m.dataset.name; show(); } });
+    m.addEventListener("pointerleave", () => { if (pointed) { pointed = null; show(); } });
+  });
+  map.addEventListener("click", ev => { if (selected && !ev.target.closest(".module")) select(null); });
 
-  document.getElementById("search").addEventListener("input", ev => {
-    const query = ev.target.value.trim().toLowerCase();
-    nodes.forEach(n => n.classList.toggle("match", !!query && n.dataset.name.toLowerCase().includes(query)));
-  });
+  // --- The panel
+  function section(title, count, key) {
+    const heading = element("h3");
+    if (key) heading.appendChild(element("i", "", "key " + key));
+    heading.append(title + " ");
+    if (count !== undefined) heading.appendChild(element("span", String(count)));
+    details.appendChild(heading);
+  }
+  function list(items, empty) {
+    if (!items.length) { details.appendChild(element("p", empty)); return; }
+    const rows = element("ul");
+    items.forEach(item => {
+      const button = element("button");
+      button.type = "button";
+      button.title = (item.places || []).join("\n");
+      item.names.forEach(name => {
+        // Let long names break after a dot.
+        const line = button.appendChild(element("b"));
+        name.split(/(?<=\.)/).forEach(part => line.append(part, element("wbr")));
+      });
+      if (item.violation) button.appendChild(element("em", "Breaks a rule "));
+      if (item.note) button.appendChild(element("small", item.note));
+      button.addEventListener("click", () => {
+        goTo(item.go);
+        details.querySelector("h2").focus();
+      });
+      rows.appendChild(element("li")).appendChild(button);
+    });
+    details.appendChild(rows);
+  }
+  function note(i) {
+    return [i.typing && "Type checking only", i.count > 1 && i.count + " imports", i.places[0]].filter(Boolean).join(", ");
+  }
+  function describe() {
+    details.replaceChildren();
+    details.scrollTop = 0;
+    if (selected) describeModule(selected); else describeGraph();
+  }
+  function describeModule(name) {
+    const header = element("header"), title = element("h2", name), close = element("button");
+    title.tabIndex = -1;
+    close.type = "button";
+    close.title = "Close (Esc)";
+    close.setAttribute("aria-label", "Close");
+    close.innerHTML = '<svg class="icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M3,3 L11,11 M11,3 L3,11"/></svg>';
+    close.addEventListener("click", () => { select(null); byName.get(name).focus(); });
+    header.append(title, close);
+    details.appendChild(header);
+    const out = imports.filter(i => i.source === name), into = imports.filter(i => i.target === name);
+    section("Imports", out.length, "out");
+    list(out.map(i => ({ ...i, names: [i.target], go: i.target, note: note(i) })), "It imports no other module in this graph.");
+    section("Imported by", into.length, "in");
+    list(into.map(i => ({ ...i, names: [i.source], go: i.source, note: note(i) })), "No other module in this graph imports it.");
+  }
+  function describeGraph() {
+    const broken = imports.filter(i => i.violation);
+    if (broken.length) {
+      section("Imports that break a rule", broken.length);
+      list(broken.map(i => ({ places: i.places, names: [i.source, "→ " + i.target], go: i.source, note: note(i) })));
+    }
+    const users = new Map();
+    imports.forEach(i => users.set(i.target, (users.get(i.target) || 0) + 1));
+    const most = Array.from(users).filter(([, count]) => count > 1).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    if (most.length) {
+      section("Most imported");
+      list(most.map(([name, count]) => ({ names: [name], go: name, note: "by " + count + " modules" })));
+    }
+    if (!broken.length && !most.length) details.appendChild(element("p", "Select a module to list its imports."));
+  }
 
-  let drag = null;
-  canvas.addEventListener("pointerdown", ev => {
-    drag = { x: ev.clientX, y: ev.clientY, bx: box.x, by: box.y, moved: false };
-    canvas.classList.add("dragging");
-  });
-  window.addEventListener("pointermove", ev => {
-    if (!drag) return;
-    const scale = box.width / svg.clientWidth;
-    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    box.x = drag.bx - dx * scale;
-    box.y = drag.by - dy * scale;
-  });
-  window.addEventListener("pointerup", () => {
-    if (drag && !drag.moved && selected) select(null);
-    drag = null;
-    canvas.classList.remove("dragging");
-  });
-  canvas.addEventListener("wheel", ev => {
+  // --- Search
+  let matches = [], current = -1;
+  function findMatches() {
+    const query = search.value.trim().toLowerCase();
+    matches = query ? modules.filter(m => m.dataset.name.toLowerCase().includes(query)) : [];
+    current = -1;
+    modules.forEach(m => m.classList.toggle("match", matches.includes(m)));
+    $("previous").disabled = $("next").disabled = !matches.length;
+    found.textContent = !query ? "" : matches.length === 1 ? "1 match" : (matches.length || "No") + " matches";
+    select(null);
+  }
+  function goToMatch(step) {
+    if (!matches.length) return;
+    current = current < 0 && step < 0 ? matches.length - 1 : (current + step + matches.length) % matches.length;
+    goTo(matches[current].dataset.name);
+    found.textContent = (current + 1) + " of " + matches.length;
+    // Screen readers also hear which module that is.
+    found.appendChild(element("span", ": " + selected, "spoken"));
+  }
+  search.addEventListener("input", findMatches);
+  search.addEventListener("keydown", ev => {
+    if (ev.key !== "Enter" || ev.isComposing) return;
     ev.preventDefault();
-    const factor = ev.deltaY > 0 ? 1.15 : 1 / 1.15;
-    const rect = svg.getBoundingClientRect();
-    const px = box.x + (ev.clientX - rect.left) / rect.width * box.width;
-    const py = box.y + (ev.clientY - rect.top) / rect.height * box.height;
-    box.x = px - (px - box.x) * factor;
-    box.y = py - (py - box.y) * factor;
-    box.width *= factor;
-    box.height *= factor;
-  }, { passive: false });
+    goToMatch(ev.shiftKey ? -1 : 1);
+  });
+  $("previous").addEventListener("click", () => goToMatch(-1));
+  $("next").addEventListener("click", () => goToMatch(1));
+
+  all.addEventListener("change", () => select(null));
+  $("reset").addEventListener("click", () => {
+    search.value = "";
+    all.checked = showAllAtFirst;
+    findMatches();
+    $("scroller").scrollTo(0, 0);
+  });
+  window.addEventListener("keydown", ev => {
+    if (ev.key === "Escape" && selected) select(null);
+    if (ev.key === "/" && document.activeElement !== search && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      search.select();
+    }
+  });
+  new ResizeObserver(draw).observe(map);
+  select(null);
 })();
 </script>
 </body>
@@ -578,75 +873,26 @@ def _plural(count: int, word: str) -> str:
 
 
 def format_html(graph: nx.DiGraph, *, title: str = "Import graph") -> str:
-    """Return a single HTML page that draws the graph. It loads nothing from the network."""
-    placed, width, height = _layout(graph) if graph.number_of_nodes() else ({}, 200.0, 80.0)
-
-    edge_parts: list[str] = []
-    occupied = [(x, y, x + w, y + _NODE_HEIGHT) for x, y, w in placed.values()]
-    violations = 0
-    for source, target, data in _sorted_edges(graph):
-        classes = ["edge", str(data.get("kind", "runtime"))]
-        marker = "arrow"
-        if data.get("violation"):
-            classes.append("violation")
-            marker = "arrow-bad"
-            violations += 1
-        count = int(data.get("count", 1))
-        sites = edge_import_sites(graph, source, target)
-        tooltip_lines = [f"{source} imports {target}"]
-        if count > 1:
-            tooltip_lines[0] += f" ({_plural(count, 'import')})"
-        tooltip_lines += [
-            f"{site.get('file')}:{int(site.get('line') or 0)}" for site in sites[:10]
-        ]
-        if len(sites) > 10:
-            tooltip_lines.append(f"... and {len(sites) - 10} more")
-        path, points = _edge_path(placed[source], placed[target])
-        label = ""
-        if count > 1:
-            label_x, label_y = _count_position(points, count, occupied)
-            # Loops and back edges can extend beyond the node layout.
-            width = max(width, label_x + _MARGIN)
-            height = max(height, label_y + _MARGIN)
-            label = (
-                f'<text class="count" x="{label_x:.1f}" y="{label_y:.1f}" '
-                f'text-anchor="middle">{count}</text>'
-            )
-        edge_parts.append(
-            f'<g class="edge-group" data-source="{html.escape(source)}" '
-            f'data-target="{html.escape(target)}">'
-            f"<title>{html.escape(chr(10).join(tooltip_lines))}</title>"
-            f'<path class="{" ".join(classes)}" d="{path}" marker-end="url(#{marker})"/>'
-            f"{label}</g>"
-        )
-
-    node_parts: list[str] = []
-    for node in sorted(placed):
-        x, y, node_width = placed[node]
-        data = graph.nodes[node]
-        classes = "node focused" if data.get("focused") else "node"
-        label = html.escape(_node_label(node, data))
-        node_parts.append(
-            f'<g class="{classes}" data-name="{html.escape(node)}">'
-            f"<title>{html.escape(node)}</title>"
-            f'<rect x="{x:.1f}" y="{y:.1f}" width="{node_width:.1f}" height="{_NODE_HEIGHT}"/>'
-            f'<text x="{x + 10:.1f}" y="{y + _NODE_HEIGHT / 2:.1f}">{label}</text></g>'
-        )
-
-    stats = (
+    """Return a single HTML page that maps the graph. It loads nothing from the network."""
+    crowded = graph.number_of_edges() >= _CROWDED_EDGES
+    violations = sum(1 for _, _, data in graph.edges(data=True) if data.get("violation"))
+    stats = html.escape(
         f"{_plural(graph.number_of_nodes(), 'module')}, "
         f"{_plural(graph.number_of_edges(), 'import')}"
     )
     if violations:
-        stats += f", {_plural(violations, 'import')} breaking rules"
+        stats += f", <strong>{_plural(violations, 'import')} breaking rules</strong>"
     replacements = {
         "__TITLE__": html.escape(title),
-        "__STATS__": html.escape(stats),
+        "__STATS__": stats,
         "__BAD__": _VIOLATION_COLOR,
-        "__WIDTH__": f"{width:.0f}",
-        "__HEIGHT__": f"{height:.0f}",
-        "__EDGES__": "\n".join(edge_parts),
-        "__NODES__": "\n".join(node_parts),
+        "__ALL__": "" if crowded else "checked",
+        # Arrows need more room between the rows when all of them are drawn.
+        "__GAP__": "22" if crowded else "56",
+        "__CROWDED__": str(_CROWDED_EDGES),
+        "__MAP__": _map_html(graph),
+        "__LEGEND__": _legend(graph),
+        "__IMPORTS__": _import_data(graph),
     }
     return re.sub(
         "|".join(re.escape(key) for key in replacements),

@@ -131,7 +131,15 @@ Graphviz DOT output works with `dot` and any tool that reads DOT:
 archetype graph . --format dot | dot -Tsvg > graph.svg
 ```
 
-HTML output is one page that works offline: it loads nothing from the network, so you can attach it to a CI run or open it from disk. Click a module to show only its imports, type in the search box to find one, drag to pan and scroll to zoom.
+HTML output is one page that works offline: it loads nothing from the network, so you can attach it to a CI run or open it from disk.
+
+The page is a map of your project. Each package is a box with its modules inside, and packages sit above the ones they import: entry points at the top, the code everything relies on at the bottom. A project with a single package gets one row of modules per level instead.
+
+- **See one module's imports:** point at it. What it imports turns blue, and what imports it turns amber. Click it to keep that view and list both in the side panel, with the file and line of each import. Click a name in the list to go to that module, and press Escape to go back.
+- **Find a module:** type part of its name, then press Enter to go to the first match. Enter again goes to the next one, Shift+Enter to the previous one, and so do the arrow buttons. `/` moves to the search box.
+- **See what matters first:** with nothing selected, the side panel lists the imports that break a rule (with `--highlight-violations`) and the modules imported the most.
+
+With 100 imports or more, only the arrows that break a rule are drawn at first. **Show all arrows** draws the rest, and **Reset view** goes back to the start.
 
 ```bash
 archetype graph . --format html > graph.html
