@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import os
 import sys
+import warnings
 from collections import deque
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -351,7 +352,9 @@ def _parse_python_file(
         except OSError as exc:
             raise ImportGraphBuildError(f"failed to read {file_path}: {exc}") from exc
     try:
-        return ast.parse(source, filename=str(file_path))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            return ast.parse(source, filename=str(file_path))
     except SyntaxError as exc:
         if is_rules_file:
             raise ImportGraphBuildError(format_rules_syntax_error(file_path, exc)) from exc
