@@ -17,7 +17,7 @@ from archetype.analysis.imports import (
     build_import_graph,
     without_type_checking_imports,
 )
-from archetype.analysis.models import ArchitectureViolation, ImportSite
+from archetype.analysis.models import ArchitectureViolation, ImportSite, Violation
 from archetype.check import cli
 from archetype.config import load_check_config
 from archetype.dsl.query import imports, load_project
@@ -344,3 +344,132 @@ def test_graph_command_exports_import_kinds(tmp_path: Path) -> None:
     assert mermaid_result.exit_code == 0
     assert "m_pkg_b -.-> m_pkg_a" in mermaid_result.output
     assert "m_pkg_a --> m_pkg_b" in mermaid_result.output
+
+
+LAZY_RULES = """
+from archetype import Violation, current_project, imports, rule
+from archetype.rules import no_cycles
+
+
+@rule("direct")
+def direct():
+    imports("pkg.api").must_not_import("pkg.db")
+
+
+@rule("external")
+def external():
+    imports("pkg.api").must_not_import("flask")
+
+
+@rule("chain")
+def chain():
+    imports("pkg.web").must_not_depend_on("pkg.db")
+
+
+@rule("cycle")
+def cycle():
+    no_cycles("pkg.loop_*")
+
+
+@rule("custom")
+def custom():
+    file, line = current_project().import_location("pkg.web", "pkg.api")
+    return [Violation(module="pkg.web", file=file, line=line, message="no", target="pkg.api")]
+
+
+@rule("whole-module")
+def whole_module():
+    imports("pkg.db").fan_in_at_most(0)
+"""
+
+
+def _lazy_project(root: Path) -> Path:
+    _write_package(
+        root,
+        {
+            "api": "import pkg.db\n\ndef f():\n    import pkg.db\n    from flask import g\n",
+            "db": "",
+            "web": "def f():\n    from pkg import api\n",
+            "loop_a": "def f():\n    from pkg import loop_b\n",
+            "loop_b": "from pkg import loop_a\n",
+        },
+    )
+    (root / "architecture.py").write_text(LAZY_RULES, encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("workers", ["1", "4"])
+def test_json_report_gives_the_kind_of_each_violating_import(
+    tmp_path: Path, workers: str
+) -> None:
+    root = _lazy_project(tmp_path)
+
+    result = CliRunner().invoke(
+        cli, ["check", str(root), "--no-cache", "--format", "json", "--workers", workers]
+    )
+
+    found = {
+        rule["name"]: [(v["line"], v["import_kind"]) for v in rule["violations"]]
+        for rule in json.loads(result.output)["rules"]
+    }
+    assert found == {
+        "direct": [(1, "runtime"), (4, "lazy")],
+        "external": [(5, "lazy")],
+        "chain": [(2, "lazy")],
+        "cycle": [(2, "lazy")],
+        "custom": [(2, "lazy")],
+        "whole-module": [(0, None)],
+    }
+
+
+def test_terminal_report_marks_only_imports_inside_functions(tmp_path: Path) -> None:
+    root = _lazy_project(tmp_path)
+
+    # The second run reads the import graph from the cache.
+    for _ in range(2):
+        result = CliRunner().invoke(cli, ["check", str(root)])
+
+        lines = [line.strip() for line in result.output.splitlines()]
+        assert lines[lines.index("- pkg/api.py:1") + 1] == "imports pkg.db"
+        assert lines[lines.index("- pkg/api.py:4") + 1] == "imports pkg.db (inside a function)"
+        assert "imports flask (inside a function)" in lines
+        assert "imports pkg.api (inside a function)" in lines
+        # Long lines wrap at the terminal width.
+        unwrapped = " ".join(result.output.split())
+        assert unwrapped.count("(inside a function)") == 3
+        assert unwrapped.count("(first import is inside a function)") == 2
+
+
+def test_moving_an_import_into_a_function_keeps_it_in_the_baseline(tmp_path: Path) -> None:
+    root = _write_package(tmp_path, {"api": "from pkg import db\n", "db": ""})
+    (root / "architecture.py").write_text(
+        "from archetype import imports, rule\n\n"
+        "@rule('direct')\n"
+        "def direct():\n"
+        "    imports('pkg.api').must_not_import('pkg.db')\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    baseline = root / "baseline.json"
+    args = ["check", str(root), "--no-cache"]
+    runner.invoke(cli, [*args, "--write-baseline", str(baseline)])
+    assert "kind" not in baseline.read_text(encoding="utf-8")
+    assert runner.invoke(cli, args).exit_code == 1
+
+    (root / "pkg" / "api.py").write_text("def f():\n    from pkg import db\n", encoding="utf-8")
+    result = runner.invoke(cli, [*args, "--baseline", str(baseline)])
+
+    assert result.exit_code == 0, result.output
+
+
+def test_a_kind_set_by_the_rule_is_kept(tmp_path: Path) -> None:
+    root = _write_package(tmp_path, {"api": "from pkg import db\n", "db": ""})
+
+    def check() -> list[Violation]:
+        file, line = archetype.current_project().import_location("pkg.api", "pkg.db")
+        return [Violation("pkg.api", file, line, "no", target="pkg.db", import_kind="lazy")]
+
+    registry.register(check)
+    [result] = registry.run_all(project=Project.load(root, use_cache=False))
+
+    assert [violation.import_kind for violation in result.violations] == ["lazy"]

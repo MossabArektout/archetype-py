@@ -66,6 +66,15 @@ Leaving type-checking imports out means type hints don't cause layer violations 
 
 When a module imports the same target on several lines, rules that flag direct imports report each line, so one run shows every place to fix.
 
+Violations from imports inside a function are marked in the terminal, since they are easy to miss in review:
+
+```text
+    - shop/services/orders.py:12
+        imports flask (inside a function)
+```
+
+For a chain or a cycle, the location is that of its first import, and so is the mark: `(first import is inside a function)`. The [JSON report](reports.md#json-report-contract) gives every import violation an `import_kind`.
+
 You can see the graph archetype built with `archetype graph .` (Mermaid, JSON, DOT or an offline HTML page), and a summary with `archetype doctor .`. See the [CLI reference](usage.md#diagnostics).
 
 ## Project layouts

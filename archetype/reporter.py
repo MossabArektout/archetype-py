@@ -11,6 +11,7 @@ from urllib.parse import quote
 from rich.console import Console
 
 from archetype.analysis.codeowners import Codeowners
+from archetype.analysis.imports import IMPORT_KIND_LAZY
 from archetype.analysis.models import AllowedImport, RuleResult, Violation
 from archetype.baseline import ViolationCounts
 
@@ -56,34 +57,49 @@ def _dependency_path(violation: Violation) -> str | None:
     return None
 
 
+def _import_kind_note(violation: Violation) -> str:
+    """Text that marks a function-level import, or nothing for any other violation."""
+    if violation.import_kind != IMPORT_KIND_LAZY:
+        return ""
+    # The location of a chain or a cycle is that of its first import; the
+    # others can be of another kind.
+    if _dependency_path(violation) is not None:
+        return " (first import is inside a function)"
+    return " (inside a function)"
+
+
 def _violation_detail(violation: Violation) -> str:
     """The line shown under a violation's location in text output.
 
     Violations about one import (``Violation.target`` set) read
     "imports <target>". Violations without a target, such as naming rules
-    and most custom checks, show their own message.
+    and most custom checks, show their own message. An import inside a
+    function is marked as such.
     """
+    note = _import_kind_note(violation)
     dependency_path = _dependency_path(violation)
     if dependency_path is not None:
-        return dependency_path
+        return f"{dependency_path}{note}"
     target = violation.target
     if not target or target == violation.module:
-        return violation.message
-    return f"imports {target}"
+        return f"{violation.message}{note}"
+    return f"imports {target}{note}"
 
 
 def format_violation(violation: Violation) -> str:
     """Format a violation into a concise, actionable message."""
     location = _violation_location(violation)
+    note = _import_kind_note(violation)
     dependency_path = _dependency_path(violation)
     if dependency_path is not None:
-        return f"{location} {dependency_path}" if location is not None else dependency_path
+        path = f"{dependency_path}{note}"
+        return f"{location} {path}" if location is not None else path
     subject = violation.module
     if violation.target and violation.target != violation.module:
         subject = f"{violation.module} -> {violation.target}"
     if location is not None:
-        return f"{location} {subject}: {violation.message}"
-    return f"{subject}: {violation.message}"
+        return f"{location} {subject}: {violation.message}{note}"
+    return f"{subject}: {violation.message}{note}"
 
 
 def _relative_violation_path(
@@ -424,6 +440,7 @@ def format_results_json(
                         "file": _json_file_path(violation.file, project_root),
                         "line": violation.line,
                         "target": _extract_target(violation),
+                        "import_kind": violation.import_kind,
                         "message": violation.message,
                         "owners": list(_violation_owners(violation, codeowners)),
                     }

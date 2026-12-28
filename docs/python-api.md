@@ -67,7 +67,7 @@ report = archetype.run("services/billing", rules=base_rules)
 | `report.project` | The `Project` the rules ran against. |
 | `report.to_dict()` | The same payload as `archetype check --format json` (see [Report formats](reports.md)). |
 
-Each `RuleResult` has `name`, `passed`, `warned`, `skipped`, `timed_out`, `error`, `group`, `violations` and `violation_context`. Each `Violation` has `module`, `file`, `line` and `message`.
+Each `RuleResult` has `name`, `passed`, `warned`, `skipped`, `timed_out`, `error`, `group`, `violations` and `violation_context`. Each `Violation` has `module`, `file`, `line`, `message`, `target` (the imported module) and `import_kind` (`runtime`, `lazy` or `type_checking`, see [Import kinds](concepts.md#import-kinds)). The last two are `None` when the violation is not about an import.
 
 ## Working with a `Project`
 

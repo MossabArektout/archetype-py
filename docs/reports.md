@@ -38,6 +38,7 @@ Each violation includes:
 - `file`: the path relative to the project folder, with forward slashes, so the report is the same on every machine. A file outside the project folder keeps its absolute path. `null` when the violation has no file.
 - `line`
 - `target`
+- `import_kind`: how the import at `file` and `line` runs: `runtime`, `lazy` (inside a function) or `type_checking`. See [Import kinds](concepts.md#import-kinds). For a chain or a cycle, it is the kind of the first import. `null` when the violation is not about an import.
 - `message`
 - `owners`: CODEOWNERS entries matching the violation's file, if a
   [CODEOWNERS file](integrations.md#codeowners-integration) is present (empty otherwise)
@@ -73,6 +74,7 @@ Example:
           "file": "myapp/api/users.py",
           "line": 7,
           "target": "myapp.db.internal.session",
+          "import_kind": "runtime",
           "message": "Module 'myapp.api.users' must not import 'myapp.db' (found import to 'myapp.db.internal.session').",
           "owners": ["@acme/api-team"]
         }
