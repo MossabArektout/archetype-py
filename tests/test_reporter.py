@@ -318,6 +318,7 @@ def test_format_results_json_contract_shape_is_stable() -> None:
                         "file": "simple_project/api.py",
                         "line": 1,
                         "target": "simple_project.db",
+                        "import_kind": None,
                         "message": "Module 'simple_project.api' must not import 'simple_project.db'",
                         "owners": [],
                     }
@@ -556,6 +557,7 @@ def test_dependency_path_keeps_structured_report_contracts() -> None:
             "file": "myapp/a.py",
             "line": 3,
             "target": "<unknown>",
+            "import_kind": None,
             "message": path,
             "owners": [],
         }

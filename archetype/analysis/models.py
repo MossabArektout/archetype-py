@@ -45,6 +45,12 @@ class Violation:
     # group while the cycle shown for it changes. When set, a baseline
     # matches the violation by rule and fingerprint alone.
     fingerprint: str | None = None
+    # How the import at ``file`` and ``line`` runs: "runtime", "lazy" (inside
+    # a function) or "type_checking", as in ``ImportSite.kind``. For a chain
+    # or a cycle, that is its first import. Filled in from the import graph
+    # when a rule leaves it out; None when there is no import at that line.
+    # Baselines ignore it, so moving an import into a function is not new.
+    import_kind: str | None = None
 
 
 @dataclass(frozen=True)

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- `archetype check` marks violations that come from an import inside a function
+  with "(inside a function)", in the terminal and in pytest output (#213). For
+  a chain or a cycle, the mark is about its first import.
+- Violations have an `import_kind` in the JSON report and in Python:
+  `runtime`, `lazy` (inside a function), `type_checking`, or `null` when the
+  violation is not about one import. Existing baselines keep working.
+
 ### Fixed
 - Suppress Python syntax warnings while building the import graph, without
   hiding actual syntax errors (#215).

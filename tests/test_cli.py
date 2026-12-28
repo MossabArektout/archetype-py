@@ -79,6 +79,7 @@ def test_cli_shows_full_dependency_path(
         "line": 1,
         # The module the chain reaches, not a guess from the message.
         "target": f"myapp.{modules[-1]}",
+        "import_kind": "runtime",
         "message": path,
         "owners": ["@api-team"],
     }

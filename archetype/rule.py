@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date
 from functools import wraps
 from pathlib import Path
@@ -16,6 +17,7 @@ from types import ModuleType
 from archetype.analysis.allow import clear_allowed_imports, get_allowed_imports
 from archetype.analysis.deadline import RuleTimeout, set_deadline
 from archetype.analysis.git_utils import get_files_modified_after, parse_date_string
+from archetype.analysis.imports import import_kinds_by_location
 from archetype.analysis.models import (
     AllowedImport,
     ArchitectureViolation,
@@ -94,6 +96,33 @@ def _invoke(func: RuleFn) -> None | RuleResult:
         f"The rule returned {got}. A rule must return a list of Violation objects, "
         "or nothing when it passes."
     )
+
+
+def _fill_import_kinds(results: list[RuleResult]) -> list[RuleResult]:
+    """Set ``import_kind`` on violations about an import, from the active project's graph.
+
+    Done here, once for every rule, so custom checks get it too without
+    having to look it up. A kind the rule set itself is kept.
+    """
+    project = get_current_project()
+    if project is None or project.graph is None:
+        return results
+    root = project.project_root or project.root or Path()
+    kinds_by_module: dict[str, dict[tuple[Path, int], str]] = {}
+
+    def filled(violation: Violation) -> Violation:
+        if violation.target is None or violation.import_kind is not None:
+            return violation
+        module = violation.module
+        if module not in kinds_by_module:
+            kinds_by_module[module] = import_kinds_by_location(project.graph, module)
+        # Joining keeps an absolute path as it is.
+        kind = kinds_by_module[module].get((root / violation.file, violation.line))
+        return violation if kind is None else replace(violation, import_kind=kind)
+
+    for result in results:
+        result.violations = [filled(violation) for violation in result.violations]
+    return results
 
 
 def group(name: str) -> _RuleGroupContext:
@@ -353,10 +382,12 @@ class RuleRegistry:
             for func, _group_name in entries
         ]
         if workers <= 1:
-            return [
-                self._run_entry(func, group_name, policy)
-                for (func, group_name), policy in zip(entries, policies, strict=True)
-            ]
+            return _fill_import_kinds(
+                [
+                    self._run_entry(func, group_name, policy)
+                    for (func, group_name), policy in zip(entries, policies, strict=True)
+                ]
+            )
         with ThreadPoolExecutor(max_workers=workers) as executor:
             # Each task gets its own copy of the caller's context so worker
             # threads check the same project as the caller.
@@ -370,7 +401,7 @@ class RuleRegistry:
                 )
                 for (func, group_name), policy in zip(entries, policies, strict=True)
             ]
-            return [future.result() for future in futures]
+            return _fill_import_kinds([future.result() for future in futures])
 
     @property
     def groups(self) -> list[str]:
