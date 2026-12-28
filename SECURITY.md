@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Archetype is pre-1.0 (Alpha). Security fixes are made against the latest
+Archetype is pre-1.0 (Beta). Security fixes are made against the latest
 released version on PyPI. Older `0.x` releases do not receive backports.
 
 | Version | Supported |

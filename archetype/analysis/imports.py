@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import os
 import sys
+import warnings
 from collections import deque
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -217,6 +218,23 @@ def external_import_sites(
     return [dict(site) for site in data.get("sites", [])]
 
 
+def import_kinds_by_location(graph: nx.DiGraph, source: str) -> dict[tuple[Path, int], str]:
+    """Return the kind of each import statement in ``source``, by file and line.
+
+    Covers imports of local and external modules. When several imports share
+    a line, the strongest kind wins.
+    """
+    imported = list(external_imports(graph).get(source, {}).values())
+    if source in graph:
+        imported.extend(data for _, _, data in graph.out_edges(source, data=True))
+    sites_by_location: dict[tuple[Path, int], list[dict[str, Any]]] = {}
+    for data in imported:
+        for site in data.get("sites", ()):
+            location = (Path(site["file"]), site["line"])
+            sites_by_location.setdefault(location, []).append(site)
+    return {location: _strongest_kind(sites) for location, sites in sites_by_location.items()}
+
+
 def without_type_checking_imports(graph: nx.DiGraph) -> nx.DiGraph:
     """Return a copy of ``graph`` without imports that only run under type checking.
 
@@ -351,7 +369,9 @@ def _parse_python_file(
         except OSError as exc:
             raise ImportGraphBuildError(f"failed to read {file_path}: {exc}") from exc
     try:
-        return ast.parse(source, filename=str(file_path))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            return ast.parse(source, filename=str(file_path))
     except SyntaxError as exc:
         if is_rules_file:
             raise ImportGraphBuildError(format_rules_syntax_error(file_path, exc)) from exc

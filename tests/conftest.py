@@ -31,6 +31,12 @@ def _write_modules(root: Path, modules: dict[str, str]) -> None:
         path.write_text(source, encoding="utf-8")
 
 
+@pytest.fixture(autouse=True)
+def _default_cache_location(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a developer's own ARCHETYPE_CACHE_DIR out of the tests."""
+    monkeypatch.delenv("ARCHETYPE_CACHE_DIR", raising=False)
+
+
 @pytest.fixture
 def write_modules():
     """Return a helper that writes ``{"pkg.mod": "source"}`` into a folder."""

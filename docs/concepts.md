@@ -66,6 +66,15 @@ Leaving type-checking imports out means type hints don't cause layer violations 
 
 When a module imports the same target on several lines, rules that flag direct imports report each line, so one run shows every place to fix.
 
+Violations from imports inside a function are marked in the terminal, since they are easy to miss in review:
+
+```text
+    - shop/services/orders.py:12
+        imports flask (inside a function)
+```
+
+For a chain or a cycle, the location is that of its first import, and so is the mark: `(first import is inside a function)`. The [JSON report](reports.md#json-report-contract) gives every import violation an `import_kind`.
+
 You can see the graph archetype built with `archetype graph .` (Mermaid, JSON, DOT or an offline HTML page), and a summary with `archetype doctor .`. See the [CLI reference](usage.md#diagnostics).
 
 ## Project layouts
@@ -158,9 +167,19 @@ A baseline is for debt you mean to remove. For an import that is fine and should
 
 ## Caching
 
-Building the graph is the slowest step, so archetype saves it in a `.archetype_cache/` folder at the project root and reuses it when no Python file has changed. To rebuild from scratch, pass `--no-cache`.
+Building the graph is the slowest step, so archetype saves it in a `.archetype_cache/` folder at the project root and reuses it when no Python file has changed. To rebuild from scratch, pass `--no-cache`. To delete the saved graph, run `archetype cache clear`.
 
-The folder ignores itself: it holds its own `.gitignore` (`*`) and a [`CACHEDIR.TAG`](https://bford.info/cachedir/), as pytest's and ruff's caches do, so you don't need to add it to your `.gitignore`. Archetype never edits your `.gitignore` or any other file of the project; `archetype check` writes only inside `.archetype_cache/`. Versions before 0.8 kept the cache in a single `.archetype_cache` file and appended that name to `.gitignore`; that line is harmless, and you can delete it.
+The folder ignores itself: it holds its own `.gitignore` (`*`) and a [`CACHEDIR.TAG`](https://bford.info/cachedir/), as pytest's and ruff's caches do, so you don't need to add it to your `.gitignore`. Archetype never edits your `.gitignore` or any other file of the project; `archetype check` writes only inside the cache folder, and to files you name in options such as `--write-baseline`. Versions before 0.8 kept the cache in a single `.archetype_cache` file and appended that name to `.gitignore`; that line is harmless, and you can delete it.
+
+To keep the cache somewhere else, such as outside a read-only checkout, set the `ARCHETYPE_CACHE_DIR` environment variable:
+
+```bash
+ARCHETYPE_CACHE_DIR=~/.cache/archetype archetype check .
+```
+
+Each project gets its own folder inside it, such as `~/.cache/archetype/shop-1f0c9a7be254/`, so several projects can share one location. A relative path starts from the project folder. `archetype doctor` shows where the cache is.
+
+`archetype cache clear` deletes only the cache of the project you run it on, in the location `ARCHETYPE_CACHE_DIR` gives at that moment. It deletes a folder only if archetype created it and it holds nothing but archetype's files. Otherwise it deletes nothing, says why and exits `1`.
 
 ## Exit codes
 

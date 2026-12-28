@@ -46,6 +46,7 @@ Every command and flag of the `archetype` command line tool. For settings you ca
 | `archetype graph [path] --focus PATTERN --depth N` | Export only the modules matching `PATTERN` and those within `N` imports of them (default 1). |
 | `archetype graph [path] --collapse-to N` | Merge modules into packages `N` names deep, with import counts on the edges. |
 | `archetype graph [path] --highlight-violations` | Run the rules in `architecture.py` and colour the imports that break them. |
+| `archetype cache clear [path]` | Delete the project's saved import graph. See [Caching](concepts.md#caching). |
 | `archetype trend <file> --format text\|json` | Show violation counts recorded over time. See [Trend reporting](#trend-reporting). |
 | `archetype install-hook [path]` | Install or update a managed Git pre-commit hook. See [Pre-commit hook](integrations.md#pre-commit-hook). |
 | `archetype completion [bash\|zsh\|fish]` | Print a shell completion script (auto-detects your shell if omitted). See [Shell completion](integrations.md#shell-completion). |

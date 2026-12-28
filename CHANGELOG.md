@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+### Added
+- `archetype check` marks violations that come from an import inside a function
+  with "(inside a function)", in the terminal and in pytest output (#213). For
+  a chain or a cycle, the mark is about its first import.
+- Violations have an `import_kind` in the JSON report and in Python:
+  `runtime`, `lazy` (inside a function), `type_checking`, or `null` when the
+  violation is not about one import. Existing baselines keep working.
+- `ARCHETYPE_CACHE_DIR` sets where the import graph cache is kept (#129). Each
+  project gets its own folder inside it, so projects can share one location.
+- `archetype cache clear` deletes a project's cache (#129). It only deletes a
+  folder that archetype created and that holds nothing else.
+
 ### Fixed
 - Split packages no longer trigger false misrooted import warnings: every
   root of a split package is now checked, not just the first one found (#221).
+- Suppress Python syntax warnings while building the import graph, without
+  hiding actual syntax errors (#215).
 - `must_not_depend_on()` builds the expanded dependency graph once per import
   graph instead of once per rule. The cache is rebuilt when the imports
   change, including when the counts stay the same.

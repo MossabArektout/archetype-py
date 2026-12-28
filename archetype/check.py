@@ -19,7 +19,10 @@ from click.shell_completion import CompletionItem, get_completion_class
 
 from archetype import graph_export, migrate, templates
 from archetype.analysis.cache import (
+    CacheClearError,
+    clear_cache,
     compute_file_signatures,
+    get_cache_dir,
     get_cache_path,
     is_cache_valid,
     load_cached_graph,
@@ -1608,6 +1611,38 @@ def add(
     )
     _echo_template_results(results, path)
     raise SystemExit(0)
+
+
+@cli.group("cache")
+def cache_group() -> None:
+    """Manage the saved import graph."""
+
+
+@cache_group.command("clear")
+@click.argument(
+    "path",
+    required=False,
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+)
+def cache_clear(path: Path) -> None:
+    """Delete the saved import graph of the project at PATH.
+
+    Deletes .archetype_cache/, or the project's folder inside
+    ARCHETYPE_CACHE_DIR when that is set. A folder that archetype did not
+    create, or that holds other files, is left as it is.
+    """
+    project_path = path.resolve()
+    cache_dir = get_cache_dir(project_path)
+    try:
+        cleared = clear_cache(project_path)
+    except CacheClearError as exc:
+        click.echo(f"Error: cache not cleared: {exc}", err=True)
+        raise SystemExit(1) from exc
+    if cleared:
+        click.echo(f"Deleted the cache: {cache_dir}")
+    else:
+        click.echo(f"No cache to clear: {cache_dir} does not exist.")
 
 
 @cli.group("migrate")

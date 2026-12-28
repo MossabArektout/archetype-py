@@ -14,6 +14,8 @@ No. It reads source files and parses their `import` statements with Python's `as
 
 The exception is `architecture.py`, which is ordinary Python that archetype runs to register your rules. See [Security](security.md).
 
+While building the import graph, archetype ignores Python’s `SyntaxWarning` diagnostics, such as invalid escape sequences. Actual syntax errors still stop the analysis.
+
 ### Which imports does it check?
 
 Imports between your own modules, and the standard library and third-party packages they import. Only your own modules are part of the import graph, so cycle and layer rules never need to mention `os` or `requests`. Rules can still name a package, such as "the domain must not import `sqlalchemy`": see [third-party and standard library packages](rules.md#third-party-and-standard-library-packages).
@@ -122,7 +124,7 @@ Use the `YYYY-MM-DD` format. `@since` reads Git history, so the project must be 
 
 ### Results look outdated
 
-The import graph cache is rebuilt when a Python file changes. If something still looks stale, run with `--no-cache` to rebuild from scratch, or delete the `.archetype_cache/` folder.
+The import graph cache is rebuilt when a Python file changes. If something still looks stale, run with `--no-cache` to rebuild from scratch, or delete the cache with `archetype cache clear`.
 
 ### The pre-commit hook says the CLI isn't on `PATH`
 
