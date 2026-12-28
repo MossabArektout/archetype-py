@@ -170,6 +170,37 @@ def test_cli_exits_one_when_architecture_file_defines_no_rules(tmp_path: Path) -
     assert "Warning: architecture.py defines no rules." in result.output
 
 
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="invalid escapes warn on Python 3.12+")
+@pytest.mark.parametrize("action", ["always", "error"])
+def test_cli_ignores_source_syntax_warnings(tmp_path: Path, action: str) -> None:
+    package = tmp_path / "myapp"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "a.py").write_text(r'PATTERN = "\d+"' + "\n", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import rule\n"
+        "from archetype.rules import no_cycles\n\n"
+        "@rule('no-cycles')\n"
+        "def cycles():\n"
+        "    no_cycles('myapp')\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable, "-W", f"{action}::SyntaxWarning", "-m", "archetype",
+            "check", str(tmp_path), "--no-cache",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "1 passed, 0 failed" in result.stdout
+    assert "SyntaxWarning" not in result.stderr
+
+
 def test_cli_reports_invalid_python_source_without_traceback(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     invalid_file = project_path / "simple_project" / "broken.py"
