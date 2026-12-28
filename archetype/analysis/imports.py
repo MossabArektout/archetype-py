@@ -875,10 +875,14 @@ def _find_misrooted_imports(
             candidates = import_roots_of(".".join(parts[:start]))
             if not candidates:
                 continue
-            if any(
-                is_package_dir.setdefault(candidate, (candidate / "__init__.py").exists())
-                for candidate in candidates
-            ):
+            is_package = False
+            for candidate in candidates:
+                if candidate not in is_package_dir:
+                    is_package_dir[candidate] = (candidate / "__init__.py").is_file()
+                if is_package_dir[candidate]:
+                    is_package = True
+                    break
+            if is_package:
                 continue
             import_root = next(
                 (candidate for candidate in candidates if candidate.is_dir()), candidates[0]
