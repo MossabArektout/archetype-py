@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Fixed
+- Suppress Python syntax warnings while building the import graph, without
+  hiding actual syntax errors (#215).
 - `must_not_depend_on()` builds the expanded dependency graph once per import
   graph instead of once per rule. The cache is rebuilt when the imports
   change, including when the counts stay the same.
