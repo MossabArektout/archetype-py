@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Fixed
+- Split packages no longer trigger false misrooted import warnings: every
+  root of a split package is now checked, not just the first one found (#221).
 - `must_not_depend_on()` builds the expanded dependency graph once per import
   graph instead of once per rule. The cache is rebuilt when the imports
   change, including when the counts stay the same.
