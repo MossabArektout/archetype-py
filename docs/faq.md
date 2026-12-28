@@ -124,7 +124,7 @@ Use the `YYYY-MM-DD` format. `@since` reads Git history, so the project must be 
 
 ### Results look outdated
 
-The import graph cache is rebuilt when a Python file changes. If something still looks stale, run with `--no-cache` to rebuild from scratch, or delete the `.archetype_cache/` folder.
+The import graph cache is rebuilt when a Python file changes. If something still looks stale, run with `--no-cache` to rebuild from scratch, or delete the cache with `archetype cache clear`.
 
 ### The pre-commit hook says the CLI isn't on `PATH`
 

@@ -9,6 +9,10 @@
 - Violations have an `import_kind` in the JSON report and in Python:
   `runtime`, `lazy` (inside a function), `type_checking`, or `null` when the
   violation is not about one import. Existing baselines keep working.
+- `ARCHETYPE_CACHE_DIR` sets where the import graph cache is kept (#129). Each
+  project gets its own folder inside it, so projects can share one location.
+- `archetype cache clear` deletes a project's cache (#129). It only deletes a
+  folder that archetype created and that holds nothing else.
 
 ### Fixed
 - Suppress Python syntax warnings while building the import graph, without

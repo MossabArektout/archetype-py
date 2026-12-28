@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import re
 import tomllib
 from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, distribution
@@ -66,6 +68,7 @@ def _version_string(value: object) -> str | None:
 
 
 CACHE_DIR_NAME = ".archetype_cache"
+CACHE_DIR_ENV = "ARCHETYPE_CACHE_DIR"
 _CACHE_FILE_NAME = "graph.json"
 # The JSON layout is independent of the graph semantics and analyzer version.
 _CACHE_JSON_VERSION = 1
@@ -76,11 +79,32 @@ _CACHEDIR_TAG = (
     "# This file is a cache directory tag created by archetype.\n"
     "# For information about cache directory tags, see https://bford.info/cachedir/\n"
 )
+# Every file archetype puts in a cache directory: ``graph.pickle`` comes from
+# development versions before 0.8, a ``.tmp`` file from a write that was killed.
+_OWN_FILE = re.compile(
+    r"graph\.json|graph\.pickle|\.gitignore|CACHEDIR\.TAG|\.graph\.json\.[0-9a-f]+\.tmp"
+)
+
+
+class CacheClearError(Exception):
+    """The cache directory was not deleted; the message says why."""
 
 
 def get_cache_dir(project_root: Path) -> Path:
-    """Return the directory archetype keeps its cache in."""
-    return project_root.resolve() / CACHE_DIR_NAME
+    """Return the directory archetype keeps the cache of a project in.
+
+    That is ``.archetype_cache/`` in the project, or a folder of the project's
+    own inside ``ARCHETYPE_CACHE_DIR`` when that is set. Projects can then share
+    one location, and archetype never writes its ``.gitignore`` (``*``) into a
+    folder the user picked. A relative location starts from the project.
+    """
+    root = project_root.resolve()
+    location = os.environ.get(CACHE_DIR_ENV, "").strip()
+    if not location:
+        return root / CACHE_DIR_NAME
+    digest = hashlib.blake2b(os.path.normcase(root).encode("utf-8", "surrogatepass"), digest_size=6)
+    base = os.path.abspath(root / os.path.expanduser(location))
+    return Path(base) / f"{root.name[:40]}-{digest.hexdigest()}"
 
 
 def get_cache_path(project_root: Path) -> Path:
@@ -97,15 +121,61 @@ def _prepare_cache_dir(cache_dir: Path) -> None:
     single *file* of the same name; that file is only ever archetype's own
     cache, so it is replaced.
     """
-    if cache_dir.is_file():
+    if cache_dir.name == CACHE_DIR_NAME and cache_dir.is_file():
         cache_dir.unlink()
-    cache_dir.mkdir(exist_ok=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
     gitignore = cache_dir / ".gitignore"
     if not gitignore.exists():
         gitignore.write_text(_CACHE_GITIGNORE, encoding="utf-8")
     tag = cache_dir / "CACHEDIR.TAG"
     if not tag.exists():
         tag.write_text(_CACHEDIR_TAG, encoding="utf-8")
+
+
+def _is_link(path: Path) -> bool:
+    """Whether ``path`` itself is a symbolic link or a Windows junction."""
+    unlinked = os.path.join(os.path.realpath(path.parent), path.name)
+    return os.path.normcase(os.path.realpath(path)) != os.path.normcase(unlinked)
+
+
+def clear_cache(project_root: Path) -> bool:
+    """Delete a project's cache directory; return False when there is none.
+
+    Only a directory archetype created is deleted: it must carry archetype's
+    ``CACHEDIR.TAG`` and hold nothing but archetype's own files. Otherwise
+    nothing is deleted and :class:`CacheClearError` is raised. Files are removed
+    one by one, never recursively, so a file added meanwhile is kept too.
+    """
+    cache_dir = get_cache_dir(project_root)
+    try:
+        if not os.path.lexists(cache_dir):
+            return False
+        if _is_link(cache_dir) or not cache_dir.is_dir():
+            raise CacheClearError(f"{cache_dir} is not a folder archetype created.")
+        tag = cache_dir / "CACHEDIR.TAG"
+        if not tag.is_file() or tag.read_text(encoding="utf-8", errors="replace") != _CACHEDIR_TAG:
+            raise CacheClearError(
+                f"{cache_dir} does not have archetype's CACHEDIR.TAG, "
+                "so archetype may not have created it."
+            )
+        entries = sorted(cache_dir.iterdir())
+        foreign = [
+            entry.name
+            for entry in entries
+            if not _OWN_FILE.fullmatch(entry.name) or entry.is_symlink() or not entry.is_file()
+        ]
+        if foreign:
+            shown = ", ".join(foreign[:3]) + (", ..." if len(foreign) > 3 else "")
+            raise CacheClearError(f"{cache_dir} holds files archetype did not create: {shown}.")
+        # The tag goes last, so an interrupted clear can be run again.
+        for entry in entries:
+            if entry != tag:
+                entry.unlink(missing_ok=True)
+        tag.unlink(missing_ok=True)
+        cache_dir.rmdir()
+    except OSError as exc:
+        raise CacheClearError(f"could not delete {cache_dir}: {exc}") from exc
+    return True
 
 
 def _content_signature(file_path: Path) -> str:
