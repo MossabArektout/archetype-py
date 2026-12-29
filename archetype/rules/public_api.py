@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 import archetype.dsl.query as query_module
-from archetype.analysis.ast_utils import read_source
+from archetype.analysis.ast_utils import parse_source, read_source
 from archetype.analysis.deadline import check_deadline
 from archetype.analysis.imports import discover_package_roots
 from archetype.analysis.models import ArchitectureViolation, Violation
@@ -62,7 +62,7 @@ def _find_init_file(package: str) -> Path | None:
 def _read_declared_all(init_file: Path) -> list[str] | None:
     """Return the string literals assigned to __all__, or None if __all__
     isn't declared as a literal list/tuple of string constants."""
-    tree = ast.parse(read_source(init_file), filename=str(init_file))
+    tree = parse_source(read_source(init_file), str(init_file))
 
     for node in tree.body:
         if isinstance(node, ast.Assign):

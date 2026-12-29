@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import warnings
 from pathlib import Path
 
 import pytest
@@ -94,3 +95,31 @@ def test_a_missing_function_violation_names_its_file_only_in_the_file_field(
     assert violations
     assert str(tmp_path) not in violations[0].message
     assert violations[0].file is not None
+
+
+def test_naming_rules_ignore_syntax_warning_in_analyzed_code(tmp_path: Path) -> None:
+    project_path = tmp_path / "project"
+    pkg = project_path / "myapp"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "a.py").write_text(
+        'PATTERN = "\\d+"\n\nclass FooService:\n    pass\n\ndef handle():\n    pass\n',
+        encoding="utf-8",
+    )
+    load_project(project_path)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SyntaxWarning)
+        classes_in("myapp.a").all_match(r".*Service$")
+        functions_in("myapp.a").must_include("handle")
+
+
+def test_naming_rules_still_raise_on_real_syntax_error(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    load_project(project_path)
+    (project_path / "simple_project" / "services.py").write_text(
+        "class Broken(:\n    pass\n", encoding="utf-8"
+    )
+
+    with pytest.raises(SyntaxError):
+        classes_in("simple_project.services").all_match(r".*Service$")

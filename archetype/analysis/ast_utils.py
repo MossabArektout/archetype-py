@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import warnings
 from pathlib import Path
 
 
@@ -15,6 +16,13 @@ def read_source(file_path: Path) -> bytes:
     encoding.
     """
     return file_path.read_bytes()
+
+
+def parse_source(source: bytes | str, filename: str) -> ast.AST:
+    """Parse Python source while ignoring SyntaxWarning from analyzed code."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        return ast.parse(source, filename=filename)
 
 
 def get_class_names(tree: ast.AST) -> list[str]:
