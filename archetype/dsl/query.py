@@ -804,11 +804,11 @@ class ImportQuery:
             if count <= max_count:
                 continue
             violation_file, violation_line = _module_violation_location(node)
-            edge_files: list[Path] = []
-            for importer in importers:
-                for import_file, _ in _edge_violation_locations(self.graph, importer, node):
-                    if import_file not in edge_files:
-                        edge_files.append(import_file)
+            edge_files = dict.fromkeys(
+                import_file
+                for importer in importers
+                for import_file, _ in _edge_violation_locations(self.graph, importer, node)
+            )
             violations.append(
                 Violation(
                     module=node,
