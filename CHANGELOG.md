@@ -15,6 +15,9 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- Naming (`classes_in`, `functions_in`) and `public_api` rules now ignore
+  Python `SyntaxWarning` diagnostics when parsing source files, matching
+  import-graph parsing (#236).
 - Split packages no longer trigger false misrooted import warnings: every
   root of a split package is now checked, not just the first one found (#221).
 - Suppress Python syntax warnings while building the import graph, without

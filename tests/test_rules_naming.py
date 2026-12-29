@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import shutil
+import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -94,3 +96,36 @@ def test_a_missing_function_violation_names_its_file_only_in_the_file_field(
     assert violations
     assert str(tmp_path) not in violations[0].message
     assert violations[0].file is not None
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="invalid escapes warn on Python 3.12+")
+def test_naming_rules_ignore_syntax_warnings(tmp_path: Path) -> None:
+    package = tmp_path / "myapp"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "a.py").write_text(
+        r'PATTERN = "\d+"' + "\n\nclass FooService:\n    pass\n\ndef handle():\n    return 1\n",
+        encoding="utf-8",
+    )
+
+    load_project(tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SyntaxWarning)
+        classes_in("myapp.a").all_match(r".*Service$")
+        functions_in("myapp.a").must_include("handle")
+
+
+def test_naming_rules_still_raise_on_real_syntax_error(tmp_path: Path) -> None:
+    package = tmp_path / "myapp"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    target = package / "a.py"
+    target.write_text("class FooService:\n    pass\n", encoding="utf-8")
+
+    load_project(tmp_path)
+    target.write_text("def broken(:\n    pass\n", encoding="utf-8")
+
+    with pytest.raises(SyntaxError):
+        classes_in("myapp.a").all_match(r".*Service$")
+    with pytest.raises(SyntaxError):
+        functions_in("myapp.a").must_include("handle")

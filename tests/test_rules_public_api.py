@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -141,3 +143,29 @@ def test_public_api_enforces_every_package_matched_by_a_wildcard_pattern(
     violated_targets = {v.message for v in violations}
     assert any("billing.internal" in message for message in violated_targets)
     assert any("orders.internal" in message for message in violated_targets)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="invalid escapes warn on Python 3.12+")
+def test_public_api_ignores_syntax_warnings(tmp_path: Path) -> None:
+    project_path = _build_project(tmp_path, package_all='["Widget"]')
+    init_file = project_path / "pkg" / "__init__.py"
+    init_file.write_text(
+        r'PATTERN = "\d+"' + "\n" + init_file.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    load_project(project_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SyntaxWarning)
+        public_api("pkg").enforce()
+
+
+def test_public_api_still_raises_on_real_syntax_error(tmp_path: Path) -> None:
+    project_path = _build_project(tmp_path, package_all='["Widget"]')
+    init_file = project_path / "pkg" / "__init__.py"
+
+    load_project(project_path)
+    init_file.write_text("def broken(:\n    pass\n", encoding="utf-8")
+
+    with pytest.raises(SyntaxError):
+        public_api("pkg").enforce()

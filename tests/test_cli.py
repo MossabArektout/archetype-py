@@ -202,6 +202,51 @@ def test_cli_ignores_source_syntax_warnings(tmp_path: Path, action: str) -> None
     assert "SyntaxWarning" not in result.stderr
 
 
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="invalid escapes warn on Python 3.12+")
+@pytest.mark.parametrize("action", ["always", "error"])
+def test_cli_naming_and_public_api_ignore_source_syntax_warnings(
+    tmp_path: Path, action: str
+) -> None:
+    package = tmp_path / "myapp"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        r'PATTERN = "\d+"' + '\n__all__ = ["a"]\n',
+        encoding="utf-8",
+    )
+    (package / "a.py").write_text(
+        r'PATTERN = "\d+"' + "\n\nclass FooService:\n    pass\n\ndef handle():\n    return 1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import rule\n"
+        "from archetype.rules import classes_in, functions_in, public_api\n\n"
+        "@rule('classes')\n"
+        "def classes_rule():\n"
+        "    classes_in('myapp.a').all_match(r'.*Service')\n\n"
+        "@rule('functions')\n"
+        "def functions_rule():\n"
+        "    functions_in('myapp.a').must_include('handle')\n\n"
+        "@rule('public-api')\n"
+        "def public_api_rule():\n"
+        "    public_api('myapp').enforce()\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable, "-W", f"{action}::SyntaxWarning", "-m", "archetype",
+            "check", str(tmp_path), "--no-cache",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "3 passed, 0 failed" in result.stdout
+    assert "SyntaxWarning" not in result.stderr
+
+
 def test_cli_reports_invalid_python_source_without_traceback(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     invalid_file = project_path / "simple_project" / "broken.py"

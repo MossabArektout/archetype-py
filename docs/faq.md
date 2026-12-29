@@ -14,7 +14,7 @@ No. It reads source files and parses their `import` statements with Python's `as
 
 The exception is `architecture.py`, which is ordinary Python that archetype runs to register your rules. See [Security](security.md).
 
-While building the import graph, archetype ignores Python’s `SyntaxWarning` diagnostics, such as invalid escape sequences. Actual syntax errors still stop the analysis.
+While parsing source files (for the import graph and for rules that inspect ASTs), archetype ignores Python’s `SyntaxWarning` diagnostics, such as invalid escape sequences. Actual syntax errors still stop the analysis.
 
 ### Which imports does it check?
 

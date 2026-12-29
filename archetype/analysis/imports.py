@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import os
 import sys
-import warnings
 from collections import deque
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +13,7 @@ from typing import Any
 
 import networkx as nx
 
-from archetype.analysis.ast_utils import read_source
+from archetype.analysis.ast_utils import parse_source, read_source
 from archetype.analysis.path_filters import (
     is_resolved_path_excluded,
     normalize_exclude_patterns,
@@ -369,9 +368,7 @@ def _parse_python_file(
         except OSError as exc:
             raise ImportGraphBuildError(f"failed to read {file_path}: {exc}") from exc
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
-            return ast.parse(source, filename=str(file_path))
+        return parse_source(source, file_path)
     except SyntaxError as exc:
         if is_rules_file:
             raise ImportGraphBuildError(format_rules_syntax_error(file_path, exc)) from exc
