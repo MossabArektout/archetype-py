@@ -15,7 +15,7 @@ schema_version: 3
 Top-level fields:
 
 - `schema_version`: report contract version
-- `summary`: counts for passed, failed, warned, skipped, and total rules
+- `summary`: counts for passed, failed, warned, skipped, timed out, and total rules. The `timed_out` count is separate from `failed`.
 - `violations`: total, new, and baseline-suppressed violation counts
 - `rules`: per-rule results
 - `scope`: optional changed-files metadata when `--changed-from` is used
@@ -24,6 +24,8 @@ Each rule includes:
 
 - `name`
 - `status`
+- `error` when a rule raises an exception, with its `type` and `message`
+- `timeout_seconds` when the status is `timeout`
 - `group`
 - `since_date`
 - `escalate_date`
@@ -53,6 +55,7 @@ Example:
     "failed": 1,
     "warned": 0,
     "skipped": 0,
+    "timed_out": 0,
     "total": 3
   },
   "violations": {
@@ -99,6 +102,8 @@ archetype check . --format sarif > archetype.sarif
 ```
 
 Each Archetype rule is emitted as a SARIF rule descriptor using the rule name as the stable `ruleId`. Each violation is emitted as a SARIF result with a readable message, severity level, source module, imported target, and file/line location when available.
+
+A rule that crashes or times out produces an error result without a source location. Its message names the rule and the reason. The result properties include the same `error` or `timeout_seconds` as the JSON report.
 
 An import allowed by an [`Allow` exception](rules.md#allowing-specific-imports) is also emitted, with a `suppressions` entry (`kind: inSource`, `status: accepted`) whose `justification` is the exception's reason. GitHub Code Scanning shows such results as dismissed rather than as open alerts.
 

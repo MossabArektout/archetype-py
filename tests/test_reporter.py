@@ -286,6 +286,7 @@ def test_format_results_json_contract_shape_is_stable() -> None:
             "failed": 1,
             "warned": 0,
             "skipped": 0,
+            "timed_out": 0,
             "total": 2,
         },
         "violations": {
@@ -356,6 +357,7 @@ def test_format_results_json_reports_warning_and_off_policy_statuses() -> None:
         "failed": 0,
         "warned": 1,
         "skipped": 1,
+        "timed_out": 0,
         "total": 2,
     }
     assert payload["rules"][0]["status"] == "warned"
@@ -751,3 +753,38 @@ def test_print_results_prints_brackets_in_names_and_messages_as_written(
     assert "soft [/yellow]" in output
     assert "Rule error: [/red] in a warning" in output
     assert "later [dim] (see [/link])" in output
+
+
+def test_json_explains_execution_failures_and_counts_timeouts() -> None:
+    payload = format_results_json([
+        RuleResult(name="crash", passed=False, error=KeyError("boom")),
+        RuleResult(name="slow", passed=False, timed_out=True, timeout_seconds=0.2),
+    ])
+
+    assert payload["summary"] == {
+        "passed": 0, "failed": 1, "warned": 0, "skipped": 0, "timed_out": 1, "total": 2,
+    }
+    crash, slow = payload["rules"]
+    assert crash["error"] == {"type": "KeyError", "message": "'boom'"}
+    assert slow["status"] == "timeout"
+    assert slow["timeout_seconds"] == 0.2
+    assert payload["violations"]["total"] == 0
+
+
+def test_sarif_reports_execution_failures_without_inventing_locations(tmp_path: Path) -> None:
+    report = format_results_sarif(
+        [
+            RuleResult(name="ok", passed=True),
+            RuleResult(name="crash", passed=False, error=KeyError("boom")),
+            RuleResult(name="slow", passed=False, timed_out=True, timeout_seconds=0.2),
+        ],
+        project_root=tmp_path,
+    )
+    crash, slow = report["runs"][0]["results"]
+    assert crash["message"]["text"] == "crash: KeyError: 'boom'"
+    assert slow["message"]["text"] == "slow: timed out after 0.2s"
+    for index, item in enumerate((crash, slow), start=1):
+        assert item["level"] == "error"
+        assert item["ruleIndex"] == index
+        assert item["ruleId"] == report["runs"][0]["tool"]["driver"]["rules"][index]["id"]
+        assert "locations" not in item

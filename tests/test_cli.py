@@ -1659,6 +1659,7 @@ def test_cli_format_json_summary_counts_are_correct(tmp_path: Path) -> None:
         "failed": 1,
         "warned": 2,
         "skipped": 1,
+        "timed_out": 0,
         "total": 6,
     }
     assert payload["violations"] == {"total": 3, "new": 3, "suppressed": 0}
@@ -1681,6 +1682,7 @@ def test_cli_format_json_quiet_outputs_parseable_json_with_full_summary(
         "failed": 1,
         "warned": 2,
         "skipped": 1,
+        "timed_out": 0,
         "total": 6,
     }
     assert payload["violations"] == {"total": 3, "new": 3, "suppressed": 0}
@@ -2160,6 +2162,7 @@ def test_cli_changed_from_json_violation_counts_reflect_scoped_results(
         "failed": 0,
         "warned": 0,
         "skipped": 0,
+        "timed_out": 0,
         "total": 1,
     }
     assert payload["violations"] == {"total": 0, "new": 0, "suppressed": 0}
