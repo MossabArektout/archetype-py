@@ -15,6 +15,8 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- Split packages no longer trigger false misrooted import warnings: every
+  root of a split package is now checked, not just the first one found (#221).
 - Suppress Python syntax warnings while building the import graph, without
   hiding actual syntax errors (#215).
 - `must_not_depend_on()` builds the expanded dependency graph once per import

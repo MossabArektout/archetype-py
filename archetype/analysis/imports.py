@@ -872,14 +872,18 @@ def _find_misrooted_imports(
     """
     if not unresolved_names:
         return {}
-    module_roots: dict[str, Path] = {}
+    module_roots: dict[str, list[Path]] = {}
     for package_root, module_name, _ in modules:
-        module_roots.setdefault(module_name.split(".", 1)[0], package_root)
+        roots = module_roots.setdefault(module_name.split(".", 1)[0], [])
+        if package_root not in roots:
+            roots.append(package_root)
     is_package_dir: dict[Path, bool] = {}
 
-    def import_root_of(prefix: str) -> Path | None:
-        package_root = module_roots.get(prefix.split(".", 1)[0])
-        return package_root.joinpath(*prefix.split(".")) if package_root is not None else None
+    def import_roots_of(prefix: str) -> list[Path]:
+        return [
+            root.joinpath(*prefix.split("."))
+            for root in module_roots.get(prefix.split(".", 1)[0], [])
+        ]
 
     by_suffix: dict[str, tuple[str, Path]] = {}
     for name in sorted(local_names):
@@ -888,13 +892,22 @@ def _find_misrooted_imports(
             suffix = ".".join(parts[start:])
             if suffix not in unresolved_names or suffix in by_suffix:
                 continue
-            import_root = import_root_of(".".join(parts[:start]))
-            if import_root is None:
+            candidates = import_roots_of(".".join(parts[:start]))
+            if not candidates:
                 continue
-            if import_root not in is_package_dir:
-                is_package_dir[import_root] = (import_root / "__init__.py").is_file()
-            if not is_package_dir[import_root]:
-                by_suffix[suffix] = (name, import_root)
+            is_package = False
+            for candidate in candidates:
+                if candidate not in is_package_dir:
+                    is_package_dir[candidate] = (candidate / "__init__.py").is_file()
+                if is_package_dir[candidate]:
+                    is_package = True
+                    break
+            if is_package:
+                continue
+            import_root = next(
+                (candidate for candidate in candidates if candidate.is_dir()), candidates[0]
+            )
+            by_suffix[suffix] = (name, import_root)
     found: dict[str, dict[str, Any]] = {}
     for imported, sites in sorted(unresolved_names.items()):
         match = by_suffix.get(imported)
