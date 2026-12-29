@@ -15,6 +15,10 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- `archetype add django-best-practices` also comments out
+  `django-apps-do-not-reach-into-other-apps` when no app has a module it
+  protects, such as `views` or `admin`. It showed as passing in projects
+  without any Django app.
 - Split packages no longer trigger false misrooted import warnings: every
   root of a split package is now checked, not just the first one found (#221).
 - Suppress Python syntax warnings while building the import graph, without

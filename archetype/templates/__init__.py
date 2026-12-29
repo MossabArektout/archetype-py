@@ -60,6 +60,10 @@ class Template:
     summary: str
     filename: str
     aliases: tuple[str, ...] = ()
+    # For a rule written as code instead of a list of patterns: its name, and
+    # the patterns of the modules it looks for. When none of them matches, the
+    # rule has nothing to check and is commented out on install.
+    needs: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @property
     def source(self) -> str:
@@ -84,6 +88,20 @@ TEMPLATES: tuple[Template, ...] = (
         "HTTP-free business logic; private app internals.",
         "django.tmpl",
         aliases=("django",),
+        needs=(
+            (
+                "django-apps-do-not-reach-into-other-apps",
+                (
+                    "myapp.*.views.**",
+                    "myapp.*.apis.**",
+                    "myapp.*.urls.**",
+                    "myapp.*.admin.**",
+                    "myapp.*.migrations.**",
+                    "myapp.*.management.**",
+                    "myapp.*.tests.**",
+                ),
+            ),
+        ),
     ),
     Template(
         "fastapi-best-practices",
@@ -398,7 +416,11 @@ def render_template(
     (see the module docstring). Without one, every rule is kept.
     """
     validate_package_name(package)
-    content = re.sub(rf"\b{PLACEHOLDER_PACKAGE}\b", package, template.source)
+
+    def for_package(text: str) -> str:
+        return re.sub(rf"\b{PLACEHOLDER_PACKAGE}\b", package, text)
+
+    content = for_package(template.source)
     rendered = RenderedTemplate(template=template, package=package, content=content)
     if graph is None:
         return rendered
@@ -422,12 +444,22 @@ def render_template(
         return f'{match.group("indent")}# "{pattern}",  {MISSING_MARK}'
 
     pruned = _OPTIONAL_PATTERN_LINE.sub(comment_out, content)
-    rendered.content, rendered.commented_out_rules = _comment_out_idle_rules(pruned)
+    missing_modules = {
+        rule_name
+        for rule_name, patterns in template.needs
+        if not any(exists(for_package(pattern)) for pattern in patterns)
+    }
+    rendered.content, rendered.commented_out_rules = _comment_out_idle_rules(
+        pruned, missing_modules
+    )
     return rendered
 
 
-def _comment_out_idle_rules(content: str) -> tuple[str, list[str]]:
+def _comment_out_idle_rules(content: str, missing_modules: set[str]) -> tuple[str, list[str]]:
     """Comment out the rules that check nothing, and return their names too.
+
+    ``missing_modules`` names the rules whose modules don't exist, for rules
+    where the code alone doesn't show it (see ``Template.needs``).
 
     A ``with group(...)`` block left without rules is commented out with
     them, since a block that holds only comments is a syntax error.
@@ -446,7 +478,11 @@ def _comment_out_idle_rules(content: str) -> tuple[str, list[str]]:
         idle = [
             node
             for node in block.body
-            if isinstance(node, ast.FunctionDef) and not _checks_something(node.body)
+            if isinstance(node, ast.FunctionDef)
+            and (
+                not _checks_something(node.body)
+                or not missing_modules.isdisjoint(map(_rule_name, node.decorator_list))
+            )
         ]
         idle_names += [name for node in idle for name in map(_rule_name, node.decorator_list) if name]
         if len(idle) == len(block.body):

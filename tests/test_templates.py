@@ -345,7 +345,7 @@ def test_render_comments_out_patterns_that_match_nothing(tmp_path: Path) -> None
 
 
 # These look at the whole package, so they check something in any project.
-WHOLE_PACKAGE_RULES = {"django-apps-do-not-reach-into-other-apps"} | {
+WHOLE_PACKAGE_RULES = {
     rule.name
     for template in templates.TEMPLATES
     for rule in template.rules()
@@ -361,16 +361,17 @@ def test_cli_rules_with_nothing_to_check_do_not_pass(tmp_path: Path) -> None:
     checked = CliRunner().invoke(cli, ["check", str(tmp_path), "--no-cache"])
 
     assert added.exit_code == 0, added.output
-    assert "with django-best-practices: 2 rules for package myapp." in added.output
-    assert "Commented out 4 rules" in added.output
-    assert "Checked against your code: 2 passing, 0 failing." in added.output
+    assert "with django-best-practices: 1 rule for package myapp." in added.output
+    assert "Commented out 5 rules" in added.output
+    assert "Checked against your code: 1 passing, 0 failing." in added.output
     assert checked.exit_code == 0, checked.output
-    assert "Summary: 2 passed, 0 failed, 0 warned, 0 skipped, 2 total rules." in checked.output
+    assert "Summary: 1 passed, 0 failed, 0 warned, 0 skipped, 1 total rules." in checked.output
     for name in (
         "django-layers-point-down",
         "django-urls-only-route",
         "django-views-do-not-build-queries",
         "django-business-logic-is-http-free",
+        "django-apps-do-not-reach-into-other-apps",
     ):
         assert f"  {name}\n" in added.output
         assert name not in checked.output
@@ -413,6 +414,11 @@ def test_no_template_rule_passes_without_its_modules(
         ("fastapi", {"app/domain.py": ""}, "fastapi-domain-is-framework-free", False),
         # One blueprint today; the rule picks up the next one by itself.
         ("flask", {"app/blog/routes.py": ""}, "flask-blueprints-keep-their-routes-private", False),
+        # Written as code: active as soon as one app has a private module.
+        ("django", {"app/orders/admin.py": ""}, "django-apps-do-not-reach-into-other-apps", False),
+        ("django", {"app/orders/models.py": ""}, "django-apps-do-not-reach-into-other-apps", True),
+        # Not inside an app, so it is nobody's private module.
+        ("django", {"app/views.py": ""}, "django-apps-do-not-reach-into-other-apps", True),
     ],
 )
 def test_render_comments_out_only_rules_with_nothing_to_check(
@@ -428,6 +434,23 @@ def test_render_comments_out_only_rules_with_nothing_to_check(
     assert (rule_name in active) is not commented_out
 
 
+def test_django_private_modules_match_the_ones_add_looks_for() -> None:
+    """The rule's own list and ``Template.needs`` must not drift apart."""
+    template = templates.get_template("django")
+    found = re.search(r"private = (\{[^}]+\})", template.source)
+    assert found is not None
+    private = ast.literal_eval(found.group(1))
+
+    needs = dict(template.needs)["django-apps-do-not-reach-into-other-apps"]
+
+    assert set(needs) == {f"myapp.*.{module}.**" for module in private}
+
+
+@pytest.mark.parametrize("template", templates.TEMPLATES, ids=lambda template: template.name)
+def test_needs_name_rules_of_the_template(template: templates.Template) -> None:
+    assert {name for name, _ in template.needs} <= {rule.name for rule in template.rules()}
+
+
 def test_commented_out_rules_can_be_uncommented(tmp_path: Path) -> None:
     _write_project(tmp_path, {"myapp/main.py": ""})
     graph, _ = templates.load_graph(tmp_path)
@@ -435,9 +458,11 @@ def test_commented_out_rules_can_be_uncommented(tmp_path: Path) -> None:
     rendered = templates.render_template(template, "myapp", graph)
 
     start = rendered.content.index('# with group("Django"):')
-    end = rendered.content.index('with group("Django apps"):')
-    uncommented = re.sub(r"^# ", "", rendered.content[start:end], flags=re.MULTILINE)
-    restored = rendered.content[:start] + uncommented + rendered.content[end:]
+    middle = rendered.content.index('with group("Django apps"):')
+    # The first group is commented out whole, the second only one rule of it.
+    first = re.sub(r"^# ", "", rendered.content[start:middle], flags=re.MULTILINE)
+    second = re.sub(r"^    # ", "    ", rendered.content[middle:], flags=re.MULTILINE)
+    restored = rendered.content[:start] + first + second
 
     assert templates.defined_rules(restored) == template.rules()
 
