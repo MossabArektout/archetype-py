@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import threading
 import warnings
 from pathlib import Path
+
+_PARSE_LOCK = threading.Lock()
 
 
 def read_source(file_path: Path) -> bytes:
@@ -18,9 +21,13 @@ def read_source(file_path: Path) -> bytes:
     return file_path.read_bytes()
 
 
-def parse_source(source: bytes | str, filename: str) -> ast.AST:
-    """Parse Python source while ignoring SyntaxWarning from analyzed code."""
-    with warnings.catch_warnings():
+def parse_source(source: bytes | str, filename: str) -> ast.Module:
+    """Parse Python source while ignoring SyntaxWarning from analyzed code.
+
+    Serialized with a lock because ``warnings.catch_warnings()`` mutates the
+    process-global warning filters and rules may run in worker threads.
+    """
+    with _PARSE_LOCK, warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
         return ast.parse(source, filename=filename)
 

@@ -15,6 +15,9 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- `classes_in()`, `functions_in()`, and `public_api()` now suppress
+  `SyntaxWarning` when parsing analyzed source files, sharing a thread-safe
+  `parse_source()` helper with import-graph building (#236).
 - `archetype add django-best-practices` also comments out
   `django-apps-do-not-reach-into-other-apps` when no app has a module it
   protects, such as `views` or `admin`. It showed as passing in projects

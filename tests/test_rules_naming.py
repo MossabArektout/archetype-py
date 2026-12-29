@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import shutil
+import sys
+import threading
 import warnings
 from pathlib import Path
 
@@ -123,3 +125,35 @@ def test_naming_rules_still_raise_on_real_syntax_error(tmp_path: Path) -> None:
 
     with pytest.raises(SyntaxError):
         classes_in("simple_project.services").all_match(r".*Service$")
+
+
+def test_parse_source_ignores_syntax_warning_across_threads(tmp_path: Path) -> None:
+    from archetype.analysis.ast_utils import parse_source
+
+    source = b'PATTERN = "\\d+"\nclass FooService:\n    pass\n'
+    errors: list[BaseException] = []
+    barrier = threading.Barrier(4)
+    old_interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+
+    def worker() -> None:
+        try:
+            barrier.wait()
+            for _ in range(50):
+                tree = parse_source(source, str(tmp_path / "a.py"))
+                assert isinstance(tree.body, list)
+        except BaseException as exc:
+            errors.append(exc)
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", SyntaxWarning)
+            threads = [threading.Thread(target=worker) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+    finally:
+        sys.setswitchinterval(old_interval)
+
+    assert not errors
