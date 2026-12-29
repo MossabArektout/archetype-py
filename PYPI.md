@@ -36,6 +36,11 @@ Two rules fail here. Each one names the file and line of the forbidden import, a
   <img src="https://raw.githubusercontent.com/MossabArektout/archetype-py/main/assets/demo-check.svg" alt="Terminal output of archetype check: two rules fail, each pointing at the file and line of the forbidden import, and the command exits 1" width="720">
 </p>
 
+## Found with archetype
+
+- [zigpy #2101](https://github.com/zigpy/zigpy/pull/2101): a circular import that crashed `zigpy.zgp.manager` when it was imported first (merged)
+- [Dify](https://dev.to/mossab_arektout/difys-docs-say-never-depend-on-the-web-framework-i-found-15-flask-imports-466n): 15 Flask imports in `services/`, which its docs say should never depend on the web framework (article)
+
 ## Does it work well?
 
 ### Evaluation
