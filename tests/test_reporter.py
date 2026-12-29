@@ -771,7 +771,7 @@ def test_json_explains_execution_failures_and_counts_timeouts() -> None:
     assert payload["violations"]["total"] == 0
 
 
-def test_sarif_reports_execution_failures_without_inventing_locations(tmp_path: Path) -> None:
+def test_sarif_points_execution_failures_at_the_rules_file(tmp_path: Path) -> None:
     report = format_results_sarif(
         [
             RuleResult(name="ok", passed=True),
@@ -787,4 +787,31 @@ def test_sarif_reports_execution_failures_without_inventing_locations(tmp_path: 
         assert item["level"] == "error"
         assert item["ruleIndex"] == index
         assert item["ruleId"] == report["runs"][0]["tool"]["driver"]["rules"][index]["id"]
-        assert "locations" not in item
+        assert item["locations"] == [
+            {"physicalLocation": {"artifactLocation": {"uri": "architecture.py"}}}
+        ]
+
+
+def test_sarif_warning_rule_crashes_warn_but_timeouts_fail(tmp_path: Path) -> None:
+    results = [
+        RuleResult(
+            name="crash",
+            passed=False,
+            policy="warning",
+            is_warning=True,
+            warned=True,
+            error=ValueError("boom"),
+        ),
+        RuleResult(
+            name="slow",
+            passed=False,
+            policy="warning",
+            timed_out=True,
+            timeout_seconds=0.2,
+        ),
+    ]
+
+    report = format_results_sarif(results, project_root=tmp_path)
+    crash, slow = report["runs"][0]["results"]
+    assert crash["level"] == "warning"
+    assert slow["level"] == "error"

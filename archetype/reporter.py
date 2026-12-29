@@ -646,7 +646,7 @@ def format_results_sarif(
         if result.passed:
             continue
 
-        # A rule that could not finish has no violation or source location to report.
+        # GitHub Code Scanning requires a location even when the rule itself failed.
         if result.timed_out or result.error is not None:
             reason = (
                 f"timed out after {_format_timeout_seconds(result.timeout_seconds)}"
@@ -656,9 +656,12 @@ def format_results_sarif(
             sarif_results.append({
                 "ruleId": result.name,
                 "ruleIndex": rule_index_by_id[result.name],
-                "level": "error",
+                "level": "error" if result.timed_out else _sarif_level(result),
                 "kind": "fail",
                 "message": {"text": f"{result.name}: {reason}"},
+                "locations": [
+                    {"physicalLocation": {"artifactLocation": {"uri": "architecture.py"}}}
+                ],
                 "properties": _execution_details(result),
             })
 
