@@ -15,6 +15,10 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- Baselines identify `must_not_depend_on()` and indirect dependency chain
+  violations by their source and target modules (`fingerprint`), so changing
+  only the middle of a chain keeps the violation suppressed while a new source
+  or target still fails (#233). Existing baseline files keep working.
 - Split packages no longer trigger false misrooted import warnings: every
   root of a split package is now checked, not just the first one found (#221).
 - Suppress Python syntax warnings while building the import graph, without

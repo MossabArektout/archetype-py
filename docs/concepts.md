@@ -153,9 +153,12 @@ A baseline is a snapshot of the violations that exist today, so that only new on
 
 A direct import matches by rule (including group and `since_date`), source module and target module. The file, line and message are kept for reference. Moving an import to another line no longer makes it appear new.
 
-For a cycle, dependency path or check without a single import target, `target` is null. The source module, file and message identify the finding under that rule. Older snapshots without a `target` field still work: they use this file-and-message match for every finding, also ignoring line numbers.
+For a cycle, dependency path or check without a single import target, `target` is null. Without a `fingerprint`, the source module, file and message identify the finding under that rule. Older snapshots without a `target` or `fingerprint` field still work: they fall back to this file-and-message match, also ignoring line numbers.
 
-Some findings also have a `fingerprint`, and then the rule and fingerprint alone identify them. `no_cycles()` sets it to the sorted modules of each [group of modules that import each other](rules.md#import-cycles), so the group stays suppressed while the cycle shown for it, and its file and message, change. A module joining the group changes the fingerprint, and the group shows up as new.
+Some findings also have a `fingerprint`, and then the rule and fingerprint alone identify them:
+
+- `no_cycles()` sets it to the sorted modules of each [group of modules that import each other](rules.md#import-cycles), so the group stays suppressed while the cycle shown for it, and its file and message, change. A module joining the group changes the fingerprint, and the group shows up as new.
+- `must_not_depend_on()`, `layers(...).are_ordered(indirect=True)` and `independent(..., indirect=True)` set it to `"<source> → <target>"`, so a dependency chain stays suppressed when only the modules in the middle change, while a new source or target module still shows up as new.
 
 - **Adding a second import of the same target** still counts as new. Each entry suppresses one violation, not every matching import.
 - **Renaming a rule or a module** makes its entries stop matching.
