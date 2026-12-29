@@ -15,6 +15,9 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- `fan_in_at_most()` now records importing files on its violations, so
+  `--changed-from` reports fan-in violations caused by a changed importer
+  (#234).
 - `archetype add django-best-practices` also comments out
   `django-apps-do-not-reach-into-other-apps` when no app has a module it
   protects, such as `views` or `admin`. It showed as passing in projects
