@@ -323,6 +323,11 @@ def _indirect_paths(
     return sorted(paths, key=lambda path: path[-1])
 
 
+def _dependency_fingerprint(source: str, target: str) -> str:
+    """Stable baseline identity for a dependency chain, independent of intermediate hops."""
+    return f"{source} → {target}"
+
+
 def _indirect_violation(graph: nx.DiGraph, path: list[str]) -> Violation:
     """A violation for an import chain, located at its first import.
 
@@ -337,6 +342,7 @@ def _indirect_violation(graph: nx.DiGraph, path: list[str]) -> Violation:
         message=" → ".join(path),
         edge_files=_path_edge_files(graph, path),
         target=path[-1],
+        fingerprint=_dependency_fingerprint(path[0], path[-1]),
     )
 
 
@@ -528,6 +534,7 @@ class ImportQuery:
                         message=" → ".join(path),
                         edge_files=_path_edge_files(dependencies, path),
                         target=target,
+                        fingerprint=_dependency_fingerprint(source, target),
                     )
                 )
 
@@ -588,6 +595,7 @@ class ImportQuery:
                         message=" → ".join([*path, target]),
                         edge_files=tuple(edge_files),
                         target=target,
+                        fingerprint=_dependency_fingerprint(source, target),
                     )
                 )
         return violations

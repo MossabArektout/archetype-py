@@ -119,3 +119,57 @@ def test_baseline_rejects_a_fingerprint_that_is_not_a_string(tmp_path: Path) -> 
 
     with pytest.raises(ValueError, match="'fingerprint' must be a string or null"):
         load_baseline(path)
+
+
+@pytest.mark.parametrize("legacy_without_target", [False, True])
+def test_baseline_matches_fingerprinted_finding_against_pre_fingerprint_snapshot(
+    tmp_path: Path, legacy_without_target: bool
+) -> None:
+    """Snapshots written before a rule set a fingerprint keep suppressing unchanged findings."""
+    entry: dict[str, object] = {
+        "rule": "api-not-db",
+        "group": None,
+        "since_date": None,
+        "module": "myapp.api",
+        "file": "myapp/api.py",
+        "line": 1,
+        "message": "myapp.api → myapp.service → myapp.old → myapp.db",
+    }
+    if not legacy_without_target:
+        entry["target"] = None
+    path = tmp_path / "baseline.json"
+    write_baseline(path, {"version": 1, "violations": [entry]})
+
+    unchanged = Violation(
+        "myapp.api",
+        Path("myapp/api.py"),
+        4,
+        "myapp.api → myapp.service → myapp.old → myapp.db",
+        edge_files=(Path("myapp/api.py"), Path("myapp/service.py"), Path("myapp/old.py")),
+        target="myapp.db",
+        fingerprint="myapp.api → myapp.db",
+    )
+    other_source = replace(
+        unchanged,
+        module="myapp.web",
+        file=Path("myapp/web.py"),
+        message="myapp.web → myapp.service → myapp.old → myapp.db",
+        fingerprint="myapp.web → myapp.db",
+    )
+    other_target = replace(
+        unchanged,
+        message="myapp.api → myapp.service → myapp.old → myapp.cache",
+        target="myapp.cache",
+        fingerprint="myapp.api → myapp.cache",
+    )
+    rule = RuleResult(
+        "api-not-db",
+        passed=False,
+        violations=[other_source, other_target, unchanged],
+    )
+
+    counts = apply_baseline([rule], load_baseline(path), tmp_path)
+
+    assert counts == ViolationCounts(total=3, new=2, suppressed=1)
+    assert rule.suppressed_violations == [unchanged]
+    assert rule.violations == [other_source, other_target]

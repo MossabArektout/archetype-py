@@ -1875,6 +1875,172 @@ def test_cli_exit_code_is_non_zero_only_for_new_violations_with_baseline(
     assert payload["violations"] == {"total": 2, "new": 1, "suppressed": 1}
 
 
+def _write_chain_project(root: Path) -> None:
+    files = {
+        "myapp/__init__.py": "",
+        "myapp/front/__init__.py": "",
+        "myapp/front/api.py": "import myapp.service\n",
+        "myapp/service.py": "import myapp.old\n",
+        "myapp/old.py": "import myapp.storage.db\n",
+        "myapp/new.py": "import myapp.storage.db\n",
+        "myapp/storage/__init__.py": "",
+        "myapp/storage/db.py": "",
+        "architecture.py": (
+            "from archetype import imports, rule\n\n"
+            '@rule("front-not-storage")\n'
+            "def front_not_storage():\n"
+            '    imports("myapp.front").must_not_depend_on("myapp.storage.*")\n'
+        ),
+    }
+    for rel, content in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+
+def test_cli_baseline_must_not_depend_on_survives_middle_chain_change(tmp_path: Path) -> None:
+    _write_chain_project(tmp_path)
+    baseline = tmp_path / "baseline.json"
+    runner = CliRunner()
+    base_args = ["check", str(tmp_path), "--no-cache", "--format", "json"]
+
+    written = runner.invoke(cli, [*base_args, "--write-baseline", str(baseline)])
+    assert written.exit_code == 1
+    saved = json.loads(baseline.read_text(encoding="utf-8"))
+    assert len(saved["violations"]) == 1
+    assert saved["violations"][0]["target"] is None
+    assert saved["violations"][0]["fingerprint"] == "myapp.front.api → myapp.storage.db"
+
+    # Unchanged project passes against baseline.
+    unchanged = runner.invoke(cli, [*base_args, "--baseline", str(baseline)])
+    assert unchanged.exit_code == 0
+    assert json.loads(unchanged.output)["violations"] == {"total": 1, "new": 0, "suppressed": 1}
+
+    # Changing only the middle of the import chain stays suppressed.
+    (tmp_path / "myapp" / "service.py").write_text("import myapp.new\n", encoding="utf-8")
+    middle_changed = runner.invoke(cli, [*base_args, "--baseline", str(baseline)])
+    assert middle_changed.exit_code == 0
+    assert json.loads(middle_changed.output)["violations"] == {
+        "total": 1,
+        "new": 0,
+        "suppressed": 1,
+    }
+
+    # A new source module depending on the same target is reported as new.
+    web = tmp_path / "myapp" / "front" / "web.py"
+    web.write_text("import myapp.service\n", encoding="utf-8")
+    new_source = runner.invoke(cli, [*base_args, "--baseline", str(baseline)])
+    assert new_source.exit_code == 1
+    new_source_report = json.loads(new_source.output)
+    assert new_source_report["violations"] == {"total": 2, "new": 1, "suppressed": 1}
+    assert new_source_report["rules"][0]["violations"][0]["module"] == "myapp.front.web"
+
+    # A new target module reached by the original source is also reported as new.
+    web.write_text("", encoding="utf-8")
+    (tmp_path / "myapp" / "storage" / "cache.py").write_text("", encoding="utf-8")
+    (tmp_path / "myapp" / "new.py").write_text(
+        "import myapp.storage.db\nimport myapp.storage.cache\n",
+        encoding="utf-8",
+    )
+    new_target = runner.invoke(cli, [*base_args, "--baseline", str(baseline)])
+    assert new_target.exit_code == 1
+    new_target_report = json.loads(new_target.output)
+    assert new_target_report["violations"] == {"total": 2, "new": 1, "suppressed": 1}
+    assert new_target_report["rules"][0]["violations"][0]["target"] == "myapp.storage.cache"
+
+
+@pytest.mark.parametrize("legacy_without_target", [False, True])
+def test_cli_baseline_must_not_depend_on_keeps_existing_baseline_working(
+    tmp_path: Path, legacy_without_target: bool
+) -> None:
+    _write_chain_project(tmp_path)
+    baseline = tmp_path / "baseline.json"
+    runner = CliRunner()
+    base_args = ["check", str(tmp_path), "--no-cache", "--format", "json"]
+
+    assert runner.invoke(cli, [*base_args, "--write-baseline", str(baseline)]).exit_code == 1
+    payload = json.loads(baseline.read_text(encoding="utf-8"))
+    for entry in payload["violations"]:
+        entry.pop("fingerprint", None)
+        if legacy_without_target:
+            entry.pop("target", None)
+    baseline.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = runner.invoke(cli, [*base_args, "--baseline", str(baseline)])
+    assert result.exit_code == 0
+    assert json.loads(result.output)["violations"] == {"total": 1, "new": 0, "suppressed": 1}
+
+
+def test_cli_baseline_must_not_depend_on_external_survives_middle_change(tmp_path: Path) -> None:
+    files = {
+        "myapp/__init__.py": "",
+        "myapp/api.py": "import myapp.old\n",
+        "myapp/old.py": "import sqlalchemy\n",
+        "myapp/new.py": "import sqlalchemy\n",
+        "architecture.py": (
+            "from archetype import imports, rule\n\n"
+            '@rule("api-not-sqlalchemy")\n'
+            "def api_not_sqlalchemy():\n"
+            '    imports("myapp.api").must_not_depend_on("sqlalchemy")\n'
+        ),
+    }
+    for rel, content in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    baseline = tmp_path / "baseline.json"
+    runner = CliRunner()
+    base_args = ["check", str(tmp_path), "--no-cache", "--format", "json"]
+
+    assert runner.invoke(cli, [*base_args, "--write-baseline", str(baseline)]).exit_code == 1
+    (tmp_path / "myapp" / "api.py").write_text("import myapp.new\n", encoding="utf-8")
+
+    result = runner.invoke(cli, [*base_args, "--baseline", str(baseline)])
+    assert result.exit_code == 0
+    assert json.loads(result.output)["violations"] == {"total": 1, "new": 0, "suppressed": 1}
+
+
+def test_cli_baseline_indirect_layers_and_independent_survive_middle_change(
+    tmp_path: Path,
+) -> None:
+    files = {
+        "myapp/__init__.py": "",
+        "myapp/high.py": "",
+        "myapp/low.py": "import myapp.old_helper\n",
+        "myapp/old_helper.py": "import myapp.high\nimport myapp.orders\n",
+        "myapp/new_helper.py": "import myapp.high\nimport myapp.orders\n",
+        "myapp/billing.py": "import myapp.old_helper\n",
+        "myapp/orders.py": "",
+        "architecture.py": (
+            "from archetype import rule\n"
+            "from archetype.rules import independent, layers\n\n"
+            '@rule("layers-indirect")\n'
+            "def check_layers():\n"
+            '    layers(["myapp.high", "myapp.low"]).are_ordered(indirect=True)\n\n'
+            '@rule("independent-indirect")\n'
+            "def check_independent():\n"
+            '    independent(["myapp.billing", "myapp.orders"], indirect=True)\n'
+        ),
+    }
+    for rel, content in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    baseline = tmp_path / "baseline.json"
+    runner = CliRunner()
+    base_args = ["check", str(tmp_path), "--no-cache", "--format", "json"]
+
+    assert runner.invoke(cli, [*base_args, "--write-baseline", str(baseline)]).exit_code == 1
+    (tmp_path / "myapp" / "low.py").write_text("import myapp.new_helper\n", encoding="utf-8")
+    (tmp_path / "myapp" / "billing.py").write_text("import myapp.new_helper\n", encoding="utf-8")
+
+    result = runner.invoke(cli, [*base_args, "--baseline", str(baseline)])
+    assert result.exit_code == 0
+    assert json.loads(result.output)["violations"] == {"total": 2, "new": 0, "suppressed": 2}
+
+
 def test_cli_format_text_behavior_is_unchanged(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     _write_quiet_mode_fixture(project_path)

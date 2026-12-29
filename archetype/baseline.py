@@ -58,6 +58,33 @@ def _fingerprint_key(
     return (rule, group, since_date, None, None, None, None, fingerprint)
 
 
+def _baseline_keys(
+    result: RuleResult,
+    violation: Violation,
+    prefix: _BaselineKey,
+    file: str,
+) -> tuple[_BaselineKey, ...]:
+    """Candidate keys in lookup order, from newest snapshot shape to oldest.
+
+    Falling back when a violation has a fingerprint lets snapshots written
+    before a rule started setting one keep matching unchanged findings; entries
+    that do record a fingerprint are indexed only under ``_fingerprint_key``.
+    """
+    violation_key = _violation_key(
+        prefix, _import_target(violation), file, violation.message
+    )
+    legacy_key = (*prefix, file, violation.message)
+    if violation.fingerprint is not None:
+        return (
+            _fingerprint_key(
+                result.name, result.group, result.since_date, violation.fingerprint
+            ),
+            violation_key,
+            legacy_key,
+        )
+    return (violation_key, legacy_key)
+
+
 def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Mapping[str, Any]:
     """Build a JSON-serializable baseline payload from current violations."""
     entries: list[dict[str, Any]] = []
@@ -89,6 +116,7 @@ def build_baseline_payload(results: list[RuleResult], project_root: Path) -> Map
             item["line"],
             item["message"],
             item["target"] or "",
+            item.get("fingerprint") or "",
         )
     )
     return {"version": BASELINE_VERSION, "violations": entries}
@@ -191,17 +219,16 @@ def apply_baseline(
             total += 1
             prefix = (result.name, result.group, result.since_date, violation.module)
             file = _normalize_violation_file(violation.file, project_root)
-            if violation.fingerprint is not None:
-                key = _fingerprint_key(
-                    result.name, result.group, result.since_date, violation.fingerprint
-                )
-            else:
-                key = _violation_key(prefix, _import_target(violation), file, violation.message)
-            if not baseline_counter[key] and violation.fingerprint is None:
-                # Only a legacy entry can match both kinds of finding.
-                key = (*prefix, file, violation.message)
-            if baseline_counter[key] > 0:
-                baseline_counter[key] -= 1
+            matched_key = next(
+                (
+                    key
+                    for key in _baseline_keys(result, violation, prefix, file)
+                    if baseline_counter[key] > 0
+                ),
+                None,
+            )
+            if matched_key is not None:
+                baseline_counter[matched_key] -= 1
                 suppressed += 1
                 hidden.append(violation)
             else:
