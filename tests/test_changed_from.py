@@ -203,3 +203,56 @@ def test_cli_changed_from_in_a_shallow_clone_explains_the_missing_history(
     assert "'origin/main' and HEAD have no commit in common in this clone" in result.output
     assert "fetch-depth: 0" in result.output
     assert "exit status" not in result.output
+
+
+def test_cli_changed_from_reports_fan_in_violation_when_importer_changes(repo: Path) -> None:
+    project = repo / "fanin"
+    _write(project / "myapp" / "__init__.py", "")
+    _write(project / "myapp" / "core.py", "")
+    _write(project / "myapp" / "a.py", "import myapp.core\n")
+    _write(project / "myapp" / "b.py", "")
+    _write(project / "myapp" / "other.py", "x = 1\n")
+    _write(
+        project / "architecture.py",
+        "from archetype import imports, rule\n"
+        "\n"
+        "@rule('core-fan-in')\n"
+        "def core_fan_in() -> None:\n"
+        "    imports('myapp.core').fan_in_at_most(1)\n",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "add fanin project")
+
+    _write(project / "myapp" / "b.py", "import myapp.core\n")
+    result = CliRunner().invoke(cli, ["check", str(project), "--changed-from", "HEAD"])
+
+    assert result.exit_code == 1, result.output
+    assert "core-fan-in" in result.output
+
+
+def test_cli_changed_from_skips_fan_in_violation_when_neither_target_nor_importers_change(
+    repo: Path,
+) -> None:
+    project = repo / "fanin"
+    _write(project / "myapp" / "__init__.py", "")
+    _write(project / "myapp" / "core.py", "")
+    _write(project / "myapp" / "a.py", "import myapp.core\n")
+    _write(project / "myapp" / "b.py", "import myapp.core\n")
+    _write(project / "myapp" / "other.py", "x = 1\n")
+    _write(
+        project / "architecture.py",
+        "from archetype import imports, rule\n"
+        "\n"
+        "@rule('core-fan-in')\n"
+        "def core_fan_in() -> None:\n"
+        "    imports('myapp.core').fan_in_at_most(1)\n",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "add fanin project with pre-existing violation")
+
+    _write(project / "myapp" / "other.py", "x = 2\n")
+    result = CliRunner().invoke(cli, ["check", str(project), "--changed-from", "HEAD"])
+
+    assert result.exit_code == 0, result.output
+    assert "Fan-in violation" not in result.output
+    assert "1 passed, 0 failed" in result.output
