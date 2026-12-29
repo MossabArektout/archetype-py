@@ -32,7 +32,7 @@ from pathlib import Path
 
 import networkx as nx
 
-from archetype.analysis.coverage import require_scope_coverage
+from archetype.analysis.coverage import ScopeCoverage, require_scope_coverage
 from archetype.analysis.imports import (
     IMPORT_KIND_LAZY,
     IMPORT_KIND_RUNTIME,
@@ -156,6 +156,9 @@ class Inference:
     module_count: int
     import_count: int
     components: list[str]
+    # Top-level modules next to ``scope`` (``app.py`` beside a lone package):
+    # the inferred rules do not cover them.
+    outside_scope: list[str] = field(default_factory=list)
     layers: list[str] = field(default_factory=list)
     layers_adjacent: bool = False
     layers_leaky: bool = False
@@ -198,6 +201,7 @@ class InferredArchitecture:
     inference: Inference
     content: str
     results: list[RuleResult]
+    coverage: ScopeCoverage
 
 
 def _is_ignored_segment(segment: str) -> bool:
@@ -587,6 +591,11 @@ def infer_architecture(graph: nx.DiGraph, project_root: Path) -> Inference:
         module_count=len(scoped_modules),
         import_count=len(scoped_edges),
         components=sorted(component_graph.nodes),
+        outside_scope=sorted(
+            module_name
+            for module_name in modules
+            if not _within(module_name, scope) and not scope.startswith(f"{module_name}.")
+        ),
     )
 
     # Shared packages (settings, config) may be imported from anywhere, so
@@ -1126,8 +1135,6 @@ def build_inferred_architecture(
         packages=packages,
         **build_kwargs,  # type: ignore[arg-type]
     )
-    # Never infer "no violations today" from an analysis that missed the code.
-    require_scope_coverage(graph, resolved_root)
     # Infer from production code only, but verify against the same graph
     # `archetype check` will see.
     production_graph = build_import_graph(
@@ -1141,6 +1148,8 @@ def build_inferred_architecture(
     if not config.include_type_checking_imports:
         graph = without_type_checking_imports(graph)
         production_graph = without_type_checking_imports(production_graph)
+    # Never infer "no violations today" from an analysis that missed the code.
+    coverage = require_scope_coverage(graph, resolved_root)
 
     inference = infer_architecture(production_graph, resolved_root)
     content = render_architecture_py(inference, today=today)
@@ -1164,4 +1173,6 @@ def build_inferred_architecture(
             content, graph, analysis_root=analysis_root, project_root=resolved_root
         )
 
-    return InferredArchitecture(inference=inference, content=content, results=results)
+    return InferredArchitecture(
+        inference=inference, content=content, results=results, coverage=coverage
+    )

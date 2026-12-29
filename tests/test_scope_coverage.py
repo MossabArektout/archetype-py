@@ -272,6 +272,78 @@ def test_init_infer_warns_about_packages_it_did_not_analyze(tmp_path: Path) -> N
     assert warnings[0] in written.output.splitlines()
 
 
+def _warning_lines(output: str) -> list[str]:
+    lines = output.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.startswith("Warning:"))
+    return [line for line in lines[start:] if line][:5]
+
+
+def test_init_infer_warns_about_imports_that_did_not_resolve(tmp_path: Path) -> None:
+    """Too few to stop the run, so nothing used to mention them."""
+    project = _write(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/a.py": "",
+            "app/b.py": "import app.a\n",
+            "app/c.py": "import app.a\n",
+            "tools/svc/__init__.py": "",
+            "tools/svc/core.py": "",
+            "tools/svc/run.py": "import svc.core\n",
+        },
+    )
+
+    written = CliRunner().invoke(cli, ["init", str(project), "--infer"])
+    checked = _check(project)
+
+    assert written.exit_code == 0, written.output
+    assert "tools/svc/run.py:1 imports svc.core" in written.output
+    assert _warning_lines(written.output) == _warning_lines(checked.output)
+
+
+def test_init_infer_warns_about_modules_the_packages_setting_leaves_out(tmp_path: Path) -> None:
+    project = _write(
+        tmp_path,
+        {
+            "archetype.toml": 'packages = ["models"]\n',
+            "models/__init__.py": "",
+            "models/a.py": "",
+            "app.py": "",
+        },
+    )
+
+    written = CliRunner().invoke(cli, ["init", str(project), "--infer"])
+
+    warning = "Warning: Left out of scope: app.py"
+    assert written.exit_code == 0, written.output
+    assert warning in written.output.splitlines()
+    assert warning in _check(project).output.splitlines()
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_init_infer_names_modules_the_rules_do_not_cover(
+    tmp_path: Path, extra: list[str]
+) -> None:
+    project = _write(
+        tmp_path,
+        {
+            "models/__init__.py": "",
+            "models/a.py": "",
+            "app.py": "import models.a\n",
+            "worker.py": "",
+            "test_app.py": "",
+            "setup.py": "",
+        },
+    )
+
+    result = CliRunner().invoke(cli, ["init", str(project), "--infer", *extra])
+
+    note = "Note: the rules only cover models. Not covered: app, worker."
+    assert result.exit_code == 0, result.output
+    assert note in result.stderr.splitlines()
+    assert note not in result.stdout  # --dry-run output stays valid Python
+
+
 def test_init_infer_is_silent_when_every_package_is_analyzed(tmp_path: Path) -> None:
     project = _write(
         tmp_path,
@@ -281,4 +353,4 @@ def test_init_infer_is_silent_when_every_package_is_analyzed(tmp_path: Path) -> 
     result = CliRunner().invoke(cli, ["init", str(project), "--infer"])
 
     assert result.exit_code == 0, result.output
-    assert "Not analyzed" not in result.output
+    assert result.stderr == ""

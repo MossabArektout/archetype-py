@@ -29,6 +29,7 @@ from archetype.analysis.cache import (
 )
 from archetype.analysis.codeowners import load_codeowners
 from archetype.analysis.coverage import (
+    ScopeCoverage,
     format_scope_coverage,
     format_unanalyzed_packages,
     require_modules,
@@ -177,6 +178,52 @@ def _render_pre_commit_hook(existing: str | None, check_argument: str) -> tuple[
 
     updated = existing.rstrip("\n") + "\n\n" + block
     return (updated, "appended")
+
+
+def _warn_about_skipped_code(
+    coverage: ScopeCoverage | None,
+    project_path: Path,
+    *,
+    exclude_patterns: list[str],
+    packages: list[str],
+) -> bool:
+    """Print a warning for each kind of project code the rules don't see.
+
+    Shared by ``check`` and ``init --infer``, so the rules are never written
+    without a warning that checking them would print. Returns whether imports
+    or packages were missed; modules left out by ``packages`` don't count.
+    """
+    missed = False
+    if coverage is not None and not coverage.is_complete:
+        headline, *details = format_scope_coverage(coverage, project_path)
+        label = "Error" if coverage.is_blocking else "Warning"
+        click.echo(f"{label}: {headline}", err=True)
+        for line in details:
+            click.echo(line, err=True)
+        if coverage.is_blocking:
+            return True
+        missed = True
+
+    unanalyzed = unanalyzed_packages(
+        project_path, exclude_patterns=exclude_patterns, packages=packages
+    )
+    if unanalyzed:
+        click.echo(f"Warning: {format_unanalyzed_packages(unanalyzed)}", err=True)
+        missed = True
+
+    # A restricted scope can silently drop top-level modules (e.g. an
+    # ``app.py`` next to a packaged ``models/``). Tooling modules such as
+    # ``setup.py``/``conftest.py``/the root ``architecture.py`` are excluded
+    # by ``top_level_modules_out_of_scope``; warn about the rest so dropped
+    # code is visible, as ``doctor`` does.
+    left_out = [
+        name
+        for name in top_level_modules_out_of_scope(project_path, packages)
+        if not is_path_excluded(project_path / name, project_path, exclude_patterns)
+    ]
+    if left_out:
+        click.echo(f"Warning: Left out of scope: {', '.join(left_out)}", err=True)
+    return missed
 
 
 def _scope_results_to_changed_files(
@@ -541,36 +588,11 @@ def check(
             click.echo(f"Error: {exc}", err=True)
             raise SystemExit(1) from exc
     coverage = scope_coverage(loaded_graph) if loaded_graph is not None else None
-    coverage_warned = False
-    if coverage is not None and not coverage.is_complete:
-        headline, *details = format_scope_coverage(coverage, project_path)
-        label = "Error" if coverage.is_blocking else "Warning"
-        click.echo(f"{label}: {headline}", err=True)
-        for line in details:
-            click.echo(line, err=True)
-        if coverage.is_blocking:
-            raise SystemExit(1)
-        coverage_warned = True
-
-    unanalyzed = unanalyzed_packages(
-        project_path, exclude_patterns=effective_excludes, packages=effective_packages
+    coverage_warned = _warn_about_skipped_code(
+        coverage, project_path, exclude_patterns=effective_excludes, packages=effective_packages
     )
-    if unanalyzed:
-        click.echo(f"Warning: {format_unanalyzed_packages(unanalyzed)}", err=True)
-        coverage_warned = True
-
-    # A restricted scope can silently drop top-level modules (e.g. an
-    # ``app.py`` next to a packaged ``models/``). Tooling modules such as
-    # ``setup.py``/``conftest.py``/the root ``architecture.py`` are excluded
-    # by ``top_level_modules_out_of_scope``; warn about the rest so dropped
-    # code is visible, as ``doctor`` does.
-    left_out = [
-        name
-        for name in top_level_modules_out_of_scope(project_path, effective_packages)
-        if not is_path_excluded(project_path / name, project_path, effective_excludes)
-    ]
-    if left_out:
-        click.echo(f"Warning: Left out of scope: {', '.join(left_out)}", err=True)
+    if coverage is not None and coverage.is_blocking:
+        raise SystemExit(1)
 
     _exec_architecture_file(project_path, architecture_file)
     warn_unknown_rule_policies(
@@ -1265,13 +1287,18 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
             )
             raise SystemExit(1)
         config = load_check_config(project_path)
-        unanalyzed = unanalyzed_packages(
+        _warn_about_skipped_code(
+            inferred.coverage,
             project_path,
-            exclude_patterns=config.exclude_patterns,
+            exclude_patterns=list(config.exclude_patterns or []),
             packages=resolve_packages(project_path, config.packages or []),
         )
-        if unanalyzed:
-            click.echo(f"Warning: {format_unanalyzed_packages(unanalyzed)}", err=True)
+        if inference.outside_scope:
+            not_covered = summarize_names(inference.outside_scope, ", ")
+            click.echo(
+                f"Note: the rules only cover {inference.scope}. Not covered: {not_covered}.",
+                err=True,
+            )
         if dry_run:
             click.echo(inferred.content, nl=False)
             raise SystemExit(0)

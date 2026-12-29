@@ -19,6 +19,10 @@
   `django-apps-do-not-reach-into-other-apps` when no app has a module it
   protects, such as `views` or `admin`. It showed as passing in projects
   without any Django app.
+- `archetype init --infer` prints every warning `archetype check` prints about
+  code it did not analyze: imports that did not resolve and modules that the
+  `packages` setting leaves out, not only packages. It also names the
+  top-level modules, such as `app.py`, that the inferred rules do not cover.
 - Split packages no longer trigger false misrooted import warnings: every
   root of a split package is now checked, not just the first one found (#221).
 - Suppress Python syntax warnings while building the import graph, without

@@ -318,6 +318,7 @@ Useful to know:
 
 - `--dry-run` prints the generated file instead of writing it.
 - Tests, docs, examples, benchmarks and scripts are left out of inference. Exclusions from `archetype.toml` apply too.
+- Code that was not analyzed is reported before the summary, with the same warnings as `archetype check`. When the project has a single package, its rules don't cover the modules next to it, such as `app.py`, and a note names them.
 - Modules that import the root package itself (`import myapp`) hide what they actually use. Those packages are left out of independence rules, and the summary tells you how many there are.
 - Packages that import each other heavily in both directions cannot be layered. They are listed as *tangled* rather than guessed at.
 
