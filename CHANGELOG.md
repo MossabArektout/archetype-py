@@ -18,6 +18,8 @@
 - `archetype migrate import-linter` writes one rule per `forbidden` contract
   (#245). It checks every source and target pair and collects all violations.
   After regenerating the file, select the contract with `--rule "<contract name>"`.
+  Contracts that used to become several rules get a new rule name, so write
+  existing baselines again with `--write-baseline`.
 
 ### Fixed
 - `classes_in()`, `functions_in()`, and `public_api()` now suppress
@@ -32,7 +34,9 @@
   shell-expanded or explicit paths when needed.
 - GitHub annotations and SARIF locations now use the Git repository root
   for checks of subprojects, and CODEOWNERS matches against that same root
-  (#244). JSON file paths remain relative to the checked project.
+  (#244). JSON file paths remain relative to the checked project. A CODEOWNERS
+  file inside a subproject is no longer used, only the repository's own, as on
+  GitHub.
 - JSON and SARIF reports explain rule errors and timeouts. The JSON summary
   counts timed-out rules separately (#232).
 - `fan_in_at_most()` now records importing files on its violations, so
