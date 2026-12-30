@@ -20,7 +20,7 @@ from archetype.analysis.git_utils import (
 from archetype.analysis.models import Violation
 from archetype.check import cli
 from archetype.dsl import query as query_module
-from archetype.rule import registry, rule, since
+from archetype.rule import escalate, registry, rule, since, warn
 
 rule_module = importlib.import_module("archetype.rule")
 
@@ -251,3 +251,83 @@ def test_since_rule_fails_on_an_uncommitted_violation_in_an_old_file(tmp_path: P
     result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
 
     assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("severity", ["warn", "escalate"])
+@pytest.mark.parametrize("since_outermost", [False, True])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_since_and_warning_decorators_compose(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    severity: str,
+    since_outermost: bool,
+    mixed: bool,
+) -> None:
+    query_module._current_root = tmp_path
+    recent_file = (tmp_path / "recent.py").resolve()
+    old_file = (tmp_path / "old.py").resolve()
+    monkeypatch.setattr(
+        rule_module,
+        "get_files_modified_after",
+        lambda *_args, **_kwargs: {recent_file},
+    )
+    monkeypatch.setattr(rule_module, "_today", lambda: date(2026, 1, 1))
+    old = Violation(module="old", file=old_file, line=1, message="old")
+    recent = Violation(module="recent", file=recent_file, line=1, message="recent")
+
+    def fails() -> None:
+        exc = AssertionError("rule failed")
+        setattr(exc, "violations", [old, recent] if mixed else [old])
+        raise exc
+
+    severity_decorator = warn if severity == "warn" else escalate("2026-02-01")
+    since_decorator = since("2025-01-01")
+    decorated = (
+        since_decorator(severity_decorator(fails))
+        if since_outermost
+        else severity_decorator(since_decorator(fails))
+    )
+    rule("scoped-warning")(decorated)
+    [result] = registry.run_all()
+
+    assert result.passed is not mixed
+    assert result.warned is mixed
+    assert result.violations == ([recent] if mixed else [])
+    assert result.filtered_violations == [old]
+    assert result.since_date == "2025-01-01"
+    if severity == "escalate":
+        assert result.escalate_date == "2026-02-01"
+
+
+@_needs_git
+@pytest.mark.parametrize("severity", ["@warn", '@escalate(warn_until="2099-01-01")'])
+@pytest.mark.parametrize("since_outermost", [False, True])
+def test_cli_since_and_warning_decorators_filter_old_violations(
+    tmp_path: Path, severity: str, since_outermost: bool
+) -> None:
+    repo = _old_repo(tmp_path)
+    decorators = ['@since("2021-01-01")', severity]
+    if not since_outermost:
+        decorators.reverse()
+    (repo / "architecture.py").write_text(
+        "from archetype import imports, rule, since, warn, escalate\n"
+        "@rule('db-must-not-import-api')\n"
+        + "\n".join(decorators)
+        + "\ndef db_must_not_import_api() -> None:\n"
+        "    imports('myapp.db').must_not_import('myapp.api')\n",
+        encoding="utf-8",
+    )
+    models = repo / "myapp" / "db" / "models.py"
+    models.write_text("from myapp.api import views\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "old violation", when=_OLD_DATE)
+
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
+    assert result.exit_code == 0, result.output
+    assert "myapp/db/models.py:1" not in result.output
+
+    # An edit to that file after the date makes the warning visible again.
+    models.write_text("from myapp.api import views\n# edited\n", encoding="utf-8")
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
+    assert result.exit_code == 0, result.output
+    assert "myapp/db/models.py:1" in result.output

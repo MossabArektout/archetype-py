@@ -543,7 +543,10 @@ def warn(func: RuleFn) -> RuleFn:
             getattr(func, "_rule_name", func.__name__),
         )
         try:
-            _invoke(func)
+            outcome = _invoke(func)
+            if isinstance(outcome, RuleResult) and outcome.since_date is not None:
+                outcome.is_warning = True
+                return outcome
             return RuleResult(name=rule_name, passed=True, is_warning=True)
         except AssertionError as exc:
             violations = getattr(exc, "violations", [])
@@ -555,6 +558,8 @@ def warn(func: RuleFn) -> RuleFn:
                 violation_context=violation_context,
                 warned=True,
                 is_warning=True,
+                since_date=getattr(exc, "since_date", None),
+                filtered_violations=getattr(exc, "filtered_violations", []),
             )
 
     return wrapped
@@ -654,6 +659,8 @@ def escalate(warn_until: str) -> Callable[[RuleFn], RuleFn]:
                     warned=True,
                     is_warning=True,
                     escalate_date=warn_until,
+                    since_date=getattr(exc, "since_date", None),
+                    filtered_violations=getattr(exc, "filtered_violations", []),
                 )
 
             if isinstance(outcome, RuleResult):
@@ -676,6 +683,41 @@ def since(date_str: str) -> Callable[[RuleFn], RuleFn]:
     def decorator(func: RuleFn) -> RuleFn:
         setattr(func, "_since_date", date_str)
 
+        def scope_violations(
+            violations: list[Violation],
+        ) -> tuple[list[Violation], list[Violation]]:
+            project = get_current_project()
+            # Not ``project.root``: that is ``src/`` in a src layout, and a
+            # violation in a top-level module beside it would count as old.
+            project_root = (
+                (project.project_root or project.root) if project is not None else None
+            )
+
+            recent_files = (
+                get_files_modified_after(
+                    date_str,
+                    project_root,
+                    exclude_patterns=project.exclude_patterns,
+                )
+                if project_root is not None
+                else None
+            )
+
+            scoped_violations = []
+            filtered_violations = []
+            for violation in violations:
+                violation_file = Path(violation.file)
+                if not violation_file.is_absolute() and project_root is not None:
+                    violation_path = (project_root / violation_file).resolve()
+                else:
+                    violation_path = violation_file.resolve()
+
+                if recent_files is None or violation_path in recent_files:
+                    scoped_violations.append(violation)
+                else:
+                    filtered_violations.append(violation)
+            return scoped_violations, filtered_violations
+
         @wraps(func)
         def wrapped() -> None | RuleResult:
             rule_name = getattr(
@@ -687,36 +729,7 @@ def since(date_str: str) -> Callable[[RuleFn], RuleFn]:
                 outcome = _invoke(func)
             except AssertionError as exc:
                 violations = getattr(exc, "violations", [])
-                project = get_current_project()
-                # Not ``project.root``: that is ``src/`` in a src layout, and a
-                # violation in a top-level module beside it would count as old.
-                project_root = (
-                    (project.project_root or project.root) if project is not None else None
-                )
-
-                recent_files = (
-                    get_files_modified_after(
-                        date_str,
-                        project_root,
-                        exclude_patterns=project.exclude_patterns,
-                    )
-                    if project_root is not None
-                    else None
-                )
-
-                scoped_violations = []
-                filtered_violations = []
-                for violation in violations:
-                    violation_file = Path(violation.file)
-                    if not violation_file.is_absolute() and project_root is not None:
-                        violation_path = (project_root / violation_file).resolve()
-                    else:
-                        violation_path = violation_file.resolve()
-
-                    if recent_files is None or violation_path in recent_files:
-                        scoped_violations.append(violation)
-                    else:
-                        filtered_violations.append(violation)
+                scoped_violations, filtered_violations = scope_violations(violations)
 
                 if not scoped_violations:
                     return RuleResult(
@@ -740,6 +753,13 @@ def since(date_str: str) -> Callable[[RuleFn], RuleFn]:
             if isinstance(outcome, RuleResult):
                 if outcome.since_date is None:
                     outcome.since_date = date_str
+                if outcome.violations:
+                    scoped, filtered = scope_violations(outcome.violations)
+                    outcome.violations = scoped
+                    outcome.filtered_violations.extend(filtered)
+                    if not scoped:
+                        outcome.passed = True
+                        outcome.warned = False
                 return outcome
 
             return RuleResult(name=rule_name, passed=True, since_date=date_str)
