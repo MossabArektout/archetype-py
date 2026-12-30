@@ -386,6 +386,14 @@ def _json_file_path(file: object, project_root: Path | None) -> str | None:
     return file_path.as_posix()
 
 
+def _execution_details(result: RuleResult) -> dict[str, object]:
+    if result.timed_out:
+        return {"timeout_seconds": result.timeout_seconds}
+    if result.error is not None:
+        return {"error": {"type": type(result.error).__name__, "message": str(result.error)}}
+    return {}
+
+
 def format_results_json(
     results: list[RuleResult],
     *,
@@ -419,6 +427,7 @@ def format_results_json(
             "failed": failed,
             "warned": warned,
             "skipped": skipped,
+            "timed_out": timed_out,
             "total": len(results),
         },
         "violations": {
@@ -430,6 +439,7 @@ def format_results_json(
             {
                 "name": result.name,
                 "status": _result_status(result),
+                **_execution_details(result),
                 "group": result.group,
                 "since_date": result.since_date,
                 "escalate_date": result.escalate_date,
@@ -635,6 +645,25 @@ def format_results_sarif(
         )
         if result.passed:
             continue
+
+        # GitHub Code Scanning requires a location even when the rule itself failed.
+        if result.timed_out or result.error is not None:
+            reason = (
+                f"timed out after {_format_timeout_seconds(result.timeout_seconds)}"
+                if result.timed_out
+                else f"{type(result.error).__name__}: {result.error}"
+            )
+            sarif_results.append({
+                "ruleId": result.name,
+                "ruleIndex": rule_index_by_id[result.name],
+                "level": "error" if result.timed_out else _sarif_level(result),
+                "kind": "fail",
+                "message": {"text": f"{result.name}: {reason}"},
+                "locations": [
+                    {"physicalLocation": {"artifactLocation": {"uri": "architecture.py"}}}
+                ],
+                "properties": _execution_details(result),
+            })
 
         for violation in result.violations:
             sarif_result: dict[str, object] = {

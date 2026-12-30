@@ -15,6 +15,8 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- JSON and SARIF reports explain rule errors and timeouts. The JSON summary
+  counts timed-out rules separately (#232).
 - `fan_in_at_most()` now records importing files on its violations, so
   `--changed-from` reports fan-in violations caused by a changed importer
   (#234).
