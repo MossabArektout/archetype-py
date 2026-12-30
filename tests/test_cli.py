@@ -450,15 +450,17 @@ def test_cli_reports_repository_paths_and_owners(
     tmp_path: Path, layout: str, output: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project_path = _make_project_copy(tmp_path)
+    in_subfolder = layout in {"subproject", "git-unavailable"}
     if layout == "git-unavailable":
+        # git is not installed, or refuses to run ("dubious ownership").
         def missing_git(*args: object) -> str:
             raise FileNotFoundError("git")
 
         monkeypatch.setattr("archetype.analysis.git_utils._run_git", missing_git)
-    repository_root = tmp_path if layout == "subproject" else project_path
+    repository_root = tmp_path if in_subfolder else project_path
     if layout != "standalone":
         subprocess.run(["git", "init", "-q", str(repository_root)], check=True)
-    prefix = "project/" if layout == "subproject" else ""
+    prefix = "project/" if in_subfolder else ""
     (project_path / "architecture.py").write_text(
         "from archetype import imports, rule\n"
         "@rule('no-db')\n"
@@ -472,7 +474,7 @@ def test_cli_reports_repository_paths_and_owners(
         f"* @fallback\n/{prefix}simple_project/ @repo-team\n",
         encoding="utf-8",
     )
-    if layout == "subproject":
+    if in_subfolder:
         # GitHub does not consult a nested ownership file.
         (project_path / "CODEOWNERS").write_text("* @wrong-team\n", encoding="utf-8")
 

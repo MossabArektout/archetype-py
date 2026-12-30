@@ -36,7 +36,8 @@
   for checks of subprojects, and CODEOWNERS matches against that same root
   (#244). JSON file paths remain relative to the checked project. A CODEOWNERS
   file inside a subproject is no longer used, only the repository's own, as on
-  GitHub.
+  GitHub. This also works where git is missing or refuses to run, such as
+  "dubious ownership" in a CI container.
 - JSON and SARIF reports explain rule errors and timeouts. The JSON summary
   counts timed-out rules separately (#232).
 - `fan_in_at_most()` now records importing files on its violations, so

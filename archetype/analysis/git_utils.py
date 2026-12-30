@@ -134,16 +134,20 @@ def _run_git(args: list[str], cwd: Path) -> str:
 
 
 def get_repository_root(project_root: Path) -> Path:
-    """Return the enclosing Git worktree root, or the project root outside Git."""
+    """Return the enclosing Git worktree root, or the project root outside Git.
+
+    Looks for ``.git`` instead of asking git, which can refuse to answer
+    ("dubious ownership" in a CI container), be missing, or, with ``GIT_DIR``
+    set in a hook, name the current folder as the root.
+    """
     project_root = project_root.resolve()
-    try:
-        output = _run_git(["rev-parse", "--show-toplevel"], project_root).rstrip("\r\n")
-        if output:
-            repository_root = Path(output).resolve()
-            if project_root.is_relative_to(repository_root):
-                return repository_root
-    except (OSError, subprocess.CalledProcessError):
-        pass
+    for folder in (project_root, *project_root.parents):
+        git_path = folder / ".git"
+        # A file in linked worktrees and submodules. A folder without HEAD is
+        # not a repository, and git skips it too. os.path, unlike Path, returns
+        # False for a folder it may not read.
+        if os.path.isfile(git_path) or os.path.isfile(git_path / "HEAD"):
+            return folder
     return project_root
 
 
