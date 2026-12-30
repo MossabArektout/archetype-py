@@ -11,7 +11,7 @@ import sys
 import traceback
 import uuid
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import click
 from click.core import ParameterSource
@@ -341,7 +341,15 @@ def _describe_rules_file_error(exc: Exception, architecture_file: Path) -> str:
     return f" (line {line}): {text}" if line is not None else f": {text}"
 
 
-@click.group()
+class _LiteralPatternGroup(click.Group):
+    """Leave pattern expansion to Archetype rather than Click on Windows."""
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        kwargs.setdefault("windows_expand_args", False)
+        return super().main(*args, **kwargs)
+
+
+@click.group(cls=_LiteralPatternGroup)
 @click.version_option(package_name="archetype-py", prog_name="archetype")
 def cli() -> None:
     """Enforce architectural rules as code in Python projects.
