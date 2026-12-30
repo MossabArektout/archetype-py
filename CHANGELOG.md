@@ -20,6 +20,9 @@
   After regenerating the file, select the contract with `--rule "<contract name>"`.
 
 ### Fixed
+- `classes_in()`, `functions_in()`, and `public_api()` now suppress
+  `SyntaxWarning` when parsing analyzed source files, sharing a thread-safe
+  `parse_source()` helper with import-graph building (#236).
 - Stacked `@warn`, `@since` and `@escalate` decorators preserve the registered
   rule name in reports and baselines (#242). Rewrite existing baselines that
   contain the Python function name instead of the name passed to `@rule`.

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import shutil
+import sys
+import threading
+import warnings
 from pathlib import Path
 
 import pytest
@@ -94,3 +97,63 @@ def test_a_missing_function_violation_names_its_file_only_in_the_file_field(
     assert violations
     assert str(tmp_path) not in violations[0].message
     assert violations[0].file is not None
+
+
+def test_naming_rules_ignore_syntax_warning_in_analyzed_code(tmp_path: Path) -> None:
+    project_path = tmp_path / "project"
+    pkg = project_path / "myapp"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "a.py").write_text(
+        'PATTERN = "\\d+"\n\nclass FooService:\n    pass\n\ndef handle():\n    pass\n',
+        encoding="utf-8",
+    )
+    load_project(project_path)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SyntaxWarning)
+        classes_in("myapp.a").all_match(r".*Service$")
+        functions_in("myapp.a").must_include("handle")
+
+
+def test_naming_rules_still_raise_on_real_syntax_error(tmp_path: Path) -> None:
+    project_path = _make_project_copy(tmp_path)
+    load_project(project_path)
+    (project_path / "simple_project" / "services.py").write_text(
+        "class Broken(:\n    pass\n", encoding="utf-8"
+    )
+
+    with pytest.raises(SyntaxError):
+        classes_in("simple_project.services").all_match(r".*Service$")
+
+
+def test_parse_source_ignores_syntax_warning_across_threads(tmp_path: Path) -> None:
+    from archetype.analysis.ast_utils import parse_source
+
+    source = b'PATTERN = "\\d+"\nclass FooService:\n    pass\n'
+    errors: list[BaseException] = []
+    barrier = threading.Barrier(4)
+    old_interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+
+    def worker() -> None:
+        try:
+            barrier.wait()
+            for _ in range(50):
+                tree = parse_source(source, str(tmp_path / "a.py"))
+                assert isinstance(tree.body, list)
+        except BaseException as exc:
+            errors.append(exc)
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", SyntaxWarning)
+            threads = [threading.Thread(target=worker) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+    finally:
+        sys.setswitchinterval(old_interval)
+
+    assert not errors
