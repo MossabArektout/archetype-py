@@ -103,6 +103,10 @@ archetype check . --format sarif > archetype.sarif
 
 Each Archetype rule is emitted as a SARIF rule descriptor using the rule name as the stable `ruleId`. Each violation is emitted as a SARIF result with a readable message, severity level, source module, imported target, and file/line location when available.
 
+When checking a subfolder of a Git worktree, SARIF locations and GitHub
+annotations use paths relative to the repository root. Outside Git, they use
+the checked project folder. JSON report paths remain project-relative.
+
 If a rule crashes or times out, its SARIF result points to the rules file (`architecture.py`). A crash uses the rule's configured severity. A timeout always has level `error`, even for a warning rule, because it fails the check. The message names the rule and the reason. The result properties include the same `error` or `timeout_seconds` as the JSON report.
 
 An import allowed by an [`Allow` exception](rules.md#allowing-specific-imports) is also emitted, with a `suppressions` entry (`kind: inSource`, `status: accepted`) whose `justification` is the exception's reason. GitHub Code Scanning shows such results as dismissed rather than as open alerts.
