@@ -6,7 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from archetype.analysis.codeowners import Codeowners, parse_codeowners_text
+from archetype.analysis.codeowners import (
+    Codeowners,
+    load_codeowners,
+    parse_codeowners_text,
+)
 from archetype.analysis.models import RuleResult, Violation
 from archetype.reporter import (
     JSON_SCHEMA_VERSION,
@@ -481,6 +485,62 @@ def test_format_github_annotations_escapes_reserved_characters() -> None:
 
     assert "title=archetype%3A rule%3Acore%2Cimports" in annotations[0]
     assert "::rule:core,imports: invalid: one,two%25three%0Anext line" in annotations[0]
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_nested_report_paths_preserve_escaping_and_json_contract(
+    tmp_path: Path, absolute: bool
+) -> None:
+    project_root = tmp_path / "backend"
+    project_root.mkdir()
+    (tmp_path / "CODEOWNERS").write_text("/backend/src/ @team\n", encoding="utf-8")
+    codeowners = load_codeowners(project_root, repository_root=tmp_path)
+    file = Path("src/a %,.py")
+    violation = Violation(
+        module="src.a",
+        file=project_root / file if absolute else file,
+        line=7,
+        message="synthetic violation",
+    )
+    results = [RuleResult(name="test-rule", passed=False, violations=[violation])]
+    payload = format_results_json(
+        results, project_root=project_root, codeowners=codeowners
+    )
+    [result] = payload["rules"][0]["violations"]
+    assert result["file"] == file.as_posix()
+    assert result["owners"] == ["@team"]
+    sarif = format_results_sarif(
+        results, project_root=project_root, repository_root=tmp_path, codeowners=codeowners
+    )
+    [result] = sarif["runs"][0]["results"]
+    assert result["locations"][0]["physicalLocation"]["artifactLocation"] == {
+        "uri": "backend/src/a%20%25%2C.py"
+    }
+    assert result["properties"]["owners"] == ["@team"]
+    [annotation] = format_github_annotations(
+        results, project_root=project_root, repository_root=tmp_path, codeowners=codeowners
+    )
+    assert "file=backend/src/a %25%2C.py,line=7," in annotation
+    assert "::@team: test-rule:" in annotation
+
+
+def test_nested_codeowners_ignores_local_file_without_repository_codeowners(tmp_path: Path) -> None:
+    project_root = tmp_path / "backend"
+    project_root.mkdir()
+    (project_root / "CODEOWNERS").write_text("* @nested\n", encoding="utf-8")
+
+    assert load_codeowners(project_root, repository_root=tmp_path).is_empty
+
+
+def test_repository_codeowners_does_not_assign_external_files(tmp_path: Path) -> None:
+    repository_root = tmp_path / "repo"
+    project_root = repository_root / "backend"
+    project_root.mkdir(parents=True)
+    (repository_root / "CODEOWNERS").write_text("* @repo\n", encoding="utf-8")
+    codeowners = load_codeowners(project_root, repository_root=repository_root)
+    external_file = tmp_path / "unrelated.py"
+    assert codeowners.owners_for(external_file) == ()
+    assert codeowners.owners_for(Path("../../unrelated.py")) == ()
 
 
 def test_cycle_chains_are_shown_as_paths() -> None:

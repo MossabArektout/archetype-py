@@ -133,6 +133,20 @@ def _run_git(args: list[str], cwd: Path) -> str:
     return completed.stdout
 
 
+def get_repository_root(project_root: Path) -> Path:
+    """Return the enclosing Git worktree root, or the project root outside Git."""
+    project_root = project_root.resolve()
+    try:
+        output = _run_git(["rev-parse", "--show-toplevel"], project_root).rstrip("\r\n")
+        if output:
+            repository_root = Path(output).resolve()
+            if project_root.is_relative_to(repository_root):
+                return repository_root
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return project_root
+
+
 def get_files_changed_from(
     ref: str,
     project_root: Path,

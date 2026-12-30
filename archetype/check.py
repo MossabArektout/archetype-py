@@ -35,7 +35,7 @@ from archetype.analysis.coverage import (
     require_modules,
     scope_coverage,
 )
-from archetype.analysis.git_utils import get_files_changed_from
+from archetype.analysis.git_utils import get_files_changed_from, get_repository_root
 from archetype.analysis.imports import (
     ImportGraphBuildError,
     build_import_graph,
@@ -711,7 +711,11 @@ def check(
         if (not result.passed and not result.warned) or result.timed_out
     )
     warned = sum(1 for result in results if result.warned)
-    codeowners = load_codeowners(project_path)
+    repository_root = get_repository_root(project_path)
+    # When no enclosing worktree differs from the project, retain the
+    # existing report and ownership paths.
+    nested_repository_root = repository_root if repository_root != project_path else None
+    codeowners = load_codeowners(project_path, repository_root=nested_repository_root)
     if record_trend_path is not None:
         entry = build_trend_entry(results, violation_counts)
         try:
@@ -741,6 +745,7 @@ def check(
                 format_results_sarif(
                     results,
                     project_root=project_path,
+                    repository_root=nested_repository_root,
                     scope=scope_metadata,
                     codeowners=codeowners,
                 ),
@@ -758,7 +763,10 @@ def check(
 
     if github_annotations:
         for annotation in format_github_annotations(
-            results, project_root=project_path, codeowners=codeowners
+            results,
+            project_root=project_path,
+            repository_root=nested_repository_root,
+            codeowners=codeowners,
         ):
             click.echo(annotation, err=True)
     raise SystemExit(

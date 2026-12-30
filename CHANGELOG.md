@@ -19,6 +19,9 @@
   wildcards into filenames, for both `archetype` and `python -m archetype`
   (#246). Click no longer expands `~` or environment variables either; use
   shell-expanded or explicit paths when needed.
+- GitHub annotations and SARIF locations now use the Git repository root
+  for checks of subprojects, and CODEOWNERS matches against that same root
+  (#244). JSON file paths remain relative to the checked project.
 - JSON and SARIF reports explain rule errors and timeouts. The JSON summary
   counts timed-out rules separately (#232).
 - `fan_in_at_most()` now records importing files on its violations, so
