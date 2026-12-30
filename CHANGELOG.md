@@ -15,6 +15,10 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- Windows commands preserve literal `--exclude` patterns instead of expanding
+  wildcards into filenames, for both `archetype` and `python -m archetype`
+  (#246). Click no longer expands `~` or environment variables either; use
+  shell-expanded or explicit paths when needed.
 - JSON and SARIF reports explain rule errors and timeouts. The JSON summary
   counts timed-out rules separately (#232).
 - `fan_in_at_most()` now records importing files on its violations, so
