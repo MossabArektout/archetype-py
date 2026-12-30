@@ -301,6 +301,10 @@ class RuleRegistry:
         try:
             outcome = run_func()
             if isinstance(outcome, RuleResult):
+                # Stacked decorators (warn/since/escalate) create their own
+                # RuleResult and do not know the name given to @rule on the
+                # outermost wrapper, so use the registered name here.
+                outcome.name = rule_name
                 if outcome.group is None:
                     outcome.group = group_name
                 if outcome.since_date is None:

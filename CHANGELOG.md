@@ -15,6 +15,10 @@
   folder that archetype created and that holds nothing else.
 
 ### Fixed
+- Rules with stacked `@warn`, `@since` or `@escalate` decorators now report the
+  name given to `@rule` in text, JSON, SARIF and baselines, instead of the
+  Python function name. Baselines that stored the function name need to be
+  written again with `--write-baseline`.
 - JSON and SARIF reports explain rule errors and timeouts. The JSON summary
   counts timed-out rules separately (#232).
 - `fan_in_at_most()` now records importing files on its violations, so
