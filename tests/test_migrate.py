@@ -176,7 +176,7 @@ def test_unreadable_configuration_raises(tmp_path: Path, name: str, text: str, m
 # --- Forbidden -----------------------------------------------------------------
 
 
-def test_forbidden_becomes_one_call_per_pair_with_only_the_exceptions_it_uses(
+def test_forbidden_keeps_exceptions_on_the_pairs_that_use_them(
     tmp_path: Path, write_modules
 ) -> None:
     _project(
@@ -196,40 +196,30 @@ def test_forbidden_becomes_one_call_per_pair_with_only_the_exceptions_it_uses(
             "myapp.gone -> myapp.db",
         ]
         """,
+        # The workers package appears on both sides. Its internal import is fine.
+        **{"myapp.workers.jobs": "from myapp.workers import tools\n", "myapp.workers.tools": ""},
     )
 
     migration = _migrate(tmp_path)
 
     content = migration.content
-    # Several calls: one rule each, grouped under the contract's name.
-    assert 'with group("API and workers do not use the database"):' in content
-    assert migration.rule_names == [
-        "API and workers do not use the database: myapp.api must not depend on myapp.db",
-        "API and workers do not use the database: myapp.api must not depend on myapp.workers",
-        "API and workers do not use the database: myapp.workers must not depend on myapp.db",
-    ]
+    assert "group(" not in content
+    assert migration.rule_names == ["API and workers do not use the database"]
     assert migration.contract_count == 1
-    assert 'imports("myapp.api").must_not_depend_on(\n            "myapp.db",\n            allow=[' in content
     assert 'Allow("myapp.api.health", "myapp.db.ping", reason=' in content
-    # The exception goes only on the call that uses it.
     assert content.count("Allow(") == 1
-    assert 'imports("myapp.api").must_not_depend_on("myapp.workers")' in content
-    assert 'imports("myapp.workers").must_not_depend_on("myapp.db")' in content
-    # A module is never checked against itself.
-    assert 'imports("myapp.workers").must_not_depend_on("myapp.workers")' not in content
     assert "#   myapp.gone -> myapp.db  (ignored_imports)" in content
 
-    results = _results(tmp_path, migration)
+    result = _results(tmp_path, migration)["API and workers do not use the database"]
     # api.views reaches the database through services; health is allowed.
-    assert {module for module, _ in _group_violations(results, "API and workers do not use the database")} == {
-        "myapp.api.views"
-    }
-    assert not any(result.violation_context for result in results.values())  # no stale exception
+    assert {module for module, _ in _violations(result)} == {"myapp.api.views"}
+    assert [(item.module, item.target) for item in result.allowed_imports] == [
+        ("myapp.api.health", "myapp.db.ping")
+    ]
+    assert not result.violation_context  # no stale exception on the other pairs
 
 
 def test_a_failing_call_does_not_hide_the_next_one(tmp_path: Path, write_modules) -> None:
-    # A built-in call raises at its first violation, so each call needs its
-    # own rule for every violation to be reported, as import-linter does.
     _project(
         tmp_path,
         write_modules,
@@ -238,21 +228,27 @@ def test_a_failing_call_does_not_hide_the_next_one(tmp_path: Path, write_modules
         root_package = "myapp"
 
         [[tool.importlinter.contracts]]
-        name = "Nothing uses the database"
+        name = "No direct imports"
         type = "forbidden"
         source_modules = ["myapp.api", "myapp.workers"]
-        forbidden_modules = ["myapp.db"]
+        forbidden_modules = ["myapp.db", "myapp.services"]
+        allow_indirect_imports = true
         """,
-        **{"myapp.workers.jobs": "from myapp.db import session\n"},
+        **{"myapp.workers.jobs": "from myapp.db import session\nfrom myapp.services import orders\n"},
     )
 
-    results = _results(tmp_path, _migrate(tmp_path))
+    migration = _migrate(tmp_path)
 
-    assert {module for module, _ in _group_violations(results, "Nothing uses the database")} == {
-        "myapp.api.health",
-        "myapp.api.views",
-        "myapp.workers.jobs",
-    }
+    assert migration.rule_names == ["No direct imports"]
+    assert migration.content.count(".must_not_import(") == 1
+    [result] = migrate.check_migration(migration, tmp_path)
+    assert result.name == "No direct imports"
+    assert _violations(result) == [
+        ("myapp.api.health", "myapp.db.ping"),
+        ("myapp.api.views", "myapp.services.orders"),
+        ("myapp.workers.jobs", "myapp.db.session"),
+        ("myapp.workers.jobs", "myapp.services.orders"),
+    ]
 
 
 def test_a_contract_with_one_call_is_a_single_rule(tmp_path: Path, write_modules) -> None:
@@ -275,6 +271,28 @@ def test_a_contract_with_one_call_is_a_single_rule(tmp_path: Path, write_modules
 
     assert "group(" not in migration.content
     assert migration.rule_names == ["API does not use the database"]
+
+
+def test_forbidden_compares_module_names_before_expanding_wildcards(tmp_path: Path, write_modules) -> None:
+    _project(
+        tmp_path,
+        write_modules,
+        """
+        [tool.importlinter]
+        root_package = "myapp"
+
+        [[tool.importlinter.contracts]]
+        name = "Check features"
+        type = "forbidden"
+        source_modules = ["myapp.*", "myapp.workers"]
+        forbidden_modules = ["myapp.*.**", "myapp.workers"]
+        allow_indirect_imports = true
+        """,
+    )
+
+    # Both wildcards translate to myapp.*.**, but they are distinct expressions.
+    result = _results(tmp_path, _migrate(tmp_path))["Check features"]
+    assert ("myapp.api.health", "myapp.db.ping") in _violations(result)
 
 
 def test_an_exception_broader_than_its_ignored_import_is_noted(tmp_path: Path, write_modules) -> None:

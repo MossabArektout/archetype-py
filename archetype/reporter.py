@@ -452,7 +452,9 @@ def format_results_json(
                         "target": _extract_target(violation),
                         "import_kind": violation.import_kind,
                         "message": violation.message,
-                        "owners": list(_violation_owners(violation, codeowners)),
+                        "owners": list(
+                            _violation_owners(violation, codeowners, project_root=project_root)
+                        ),
                     }
                     for violation in result.violations
                 ],
@@ -514,20 +516,28 @@ def _sarif_rule(result: RuleResult) -> dict[str, object]:
     }
 
 
-def _sarif_artifact_uri(violation: Violation, project_root: Path) -> str | None:
+def _report_file_path(
+    file: Path, project_root: Path, repository_root: Path | None = None
+) -> Path:
+    """Location used by GitHub, not by project-relative JSON or baselines."""
+    if str(file) in {"", "<unknown>"}:
+        return file
+    if not file.is_absolute() and repository_root is None:
+        return file
+    file_path = (project_root / file).resolve()
+    root = (repository_root or project_root).resolve()
+    try:
+        return file_path.relative_to(root)
+    except ValueError:
+        return file_path
+
+
+def _sarif_artifact_uri(
+    violation: Violation, project_root: Path, repository_root: Path | None = None
+) -> str | None:
     if str(violation.file) in {"", "<unknown>"}:
         return None
-
-    raw_file = Path(violation.file)
-    file_path = raw_file.resolve() if raw_file.is_absolute() else raw_file
-    resolved_root = project_root.resolve()
-
-    if file_path.is_absolute():
-        try:
-            file_path = file_path.relative_to(resolved_root)
-        except ValueError:
-            pass
-
+    file_path = _report_file_path(Path(violation.file), project_root, repository_root)
     return quote(file_path.as_posix(), safe="/._-~")
 
 
@@ -535,8 +545,9 @@ def _sarif_location(
     violation: Violation,
     *,
     project_root: Path,
+    repository_root: Path | None = None,
 ) -> dict[str, object] | None:
-    artifact_uri = _sarif_artifact_uri(violation, project_root)
+    artifact_uri = _sarif_artifact_uri(violation, project_root, repository_root)
     if artifact_uri is None:
         return None
 
@@ -582,6 +593,7 @@ def _sarif_allowed_result(
     *,
     rule_index: int,
     project_root: Path,
+    repository_root: Path | None = None,
 ) -> dict[str, object]:
     """A SARIF result for an allowed import, marked as an accepted suppression.
 
@@ -607,6 +619,7 @@ def _sarif_allowed_result(
     location = _sarif_location(
         Violation(module=allowed.module, file=allowed.file, line=allowed.line, message=""),
         project_root=project_root,
+        repository_root=repository_root,
     )
     if location is not None:
         sarif_result["locations"] = [location]
@@ -617,6 +630,7 @@ def format_results_sarif(
     results: list[RuleResult],
     *,
     project_root: Path,
+    repository_root: Path | None = None,
     scope: Mapping[str, object] | None = None,
     codeowners: Codeowners | None = None,
 ) -> Mapping[str, object]:
@@ -640,6 +654,7 @@ def format_results_sarif(
                 allowed,
                 rule_index=rule_index_by_id[result.name],
                 project_root=project_root,
+                repository_root=repository_root,
             )
             for allowed in result.allowed_imports
         )
@@ -653,6 +668,9 @@ def format_results_sarif(
                 if result.timed_out
                 else f"{type(result.error).__name__}: {result.error}"
             )
+            rules_path = _report_file_path(
+                Path("architecture.py"), project_root, repository_root
+            )
             sarif_results.append({
                 "ruleId": result.name,
                 "ruleIndex": rule_index_by_id[result.name],
@@ -660,7 +678,13 @@ def format_results_sarif(
                 "kind": "fail",
                 "message": {"text": f"{result.name}: {reason}"},
                 "locations": [
-                    {"physicalLocation": {"artifactLocation": {"uri": "architecture.py"}}}
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {
+                                "uri": quote(rules_path.as_posix(), safe="/._-~")
+                            }
+                        }
+                    }
                 ],
                 "properties": _execution_details(result),
             })
@@ -679,7 +703,9 @@ def format_results_sarif(
                     project_root=project_root,
                 ),
             }
-            location = _sarif_location(violation, project_root=project_root)
+            location = _sarif_location(
+                violation, project_root=project_root, repository_root=repository_root
+            )
             if location is not None:
                 sarif_result["locations"] = [location]
             sarif_results.append(sarif_result)
@@ -717,11 +743,11 @@ def format_github_annotations(
     results: list[RuleResult],
     *,
     project_root: Path,
+    repository_root: Path | None = None,
     codeowners: Codeowners | None = None,
 ) -> list[str]:
     """Build GitHub Actions workflow annotation commands for rule violations."""
     annotations: list[str] = []
-    resolved_root = project_root.resolve()
 
     for result in results:
         if result.skipped or result.passed:
@@ -738,13 +764,9 @@ def format_github_annotations(
             continue
 
         for violation in result.violations:
-            file_value = str(violation.file)
-            file_path = Path(file_value)
-            if file_path.is_absolute():
-                try:
-                    file_path = file_path.resolve().relative_to(resolved_root)
-                except ValueError:
-                    file_path = file_path.resolve()
+            file_path = _report_file_path(
+                Path(violation.file), project_root, repository_root
+            )
             line = violation.line if violation.line > 0 else 1
             file_prop = _github_escape_property(file_path.as_posix())
             owners = _violation_owners(violation, codeowners, project_root=project_root)
