@@ -8,6 +8,7 @@ none of the project's own imports, write a one-rule ``architecture.py`` from
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,13 @@ RULES = (
     "def api_not_db():\n"
     "    imports('backend.app.api').must_not_import('backend.app.db')\n"
 )
+
+
+def _split_runner() -> CliRunner:
+    """A runner that keeps stderr apart from stdout. click before 8.2 mixes them by default."""
+    if "mix_stderr" in inspect.signature(CliRunner).parameters:
+        return CliRunner(mix_stderr=False)
+    return CliRunner()
 
 
 def _write(root: Path, files: dict[str, str]) -> Path:
@@ -336,7 +344,7 @@ def test_init_infer_names_modules_the_rules_do_not_cover(
         },
     )
 
-    result = CliRunner().invoke(cli, ["init", str(project), "--infer", *extra])
+    result = _split_runner().invoke(cli, ["init", str(project), "--infer", *extra])
 
     note = "Note: the rules only cover models. Not covered: app, worker."
     assert result.exit_code == 0, result.output
@@ -350,7 +358,7 @@ def test_init_infer_is_silent_when_every_package_is_analyzed(tmp_path: Path) -> 
         {"src/helper/__init__.py": "", "src/helper/run.py": "x = 1\n"},
     )
 
-    result = CliRunner().invoke(cli, ["init", str(project), "--infer"])
+    result = _split_runner().invoke(cli, ["init", str(project), "--infer"])
 
     assert result.exit_code == 0, result.output
     assert result.stderr == ""

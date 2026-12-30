@@ -301,6 +301,7 @@ class RuleRegistry:
         try:
             outcome = run_func()
             if isinstance(outcome, RuleResult):
+                outcome.name = rule_name
                 if outcome.group is None:
                     outcome.group = group_name
                 if outcome.since_date is None:

@@ -444,6 +444,102 @@ def test_cli_routes_violation_to_codeowners_owner(tmp_path: Path) -> None:
     assert "@acme/api-team" in result.output
 
 
+@pytest.mark.parametrize("layout", ["subproject", "root", "standalone", "git-unavailable"])
+@pytest.mark.parametrize("output", ["json", "sarif", "annotations", "text"])
+def test_cli_reports_repository_paths_and_owners(
+    tmp_path: Path, layout: str, output: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_path = _make_project_copy(tmp_path)
+    if layout == "git-unavailable":
+        def missing_git(*args: object) -> str:
+            raise FileNotFoundError("git")
+
+        monkeypatch.setattr("archetype.analysis.git_utils._run_git", missing_git)
+    repository_root = tmp_path if layout == "subproject" else project_path
+    if layout != "standalone":
+        subprocess.run(["git", "init", "-q", str(repository_root)], check=True)
+    prefix = "project/" if layout == "subproject" else ""
+    (project_path / "architecture.py").write_text(
+        "from archetype import imports, rule\n"
+        "@rule('no-db')\n"
+        "def check():\n"
+        "    imports('simple_project.api').must_not_import('simple_project.db')\n",
+        encoding="utf-8",
+    )
+    github_dir = repository_root / ".github"
+    github_dir.mkdir()
+    (github_dir / "CODEOWNERS").write_text(
+        f"* @fallback\n/{prefix}simple_project/ @repo-team\n",
+        encoding="utf-8",
+    )
+    if layout == "subproject":
+        # GitHub does not consult a nested ownership file.
+        (project_path / "CODEOWNERS").write_text("* @wrong-team\n", encoding="utf-8")
+
+    args = ["check", str(project_path), "--no-cache"]
+    if output in {"json", "sarif"}:
+        args += ["--format", output]
+    elif output == "annotations":
+        # Run from elsewhere, not the project directory.
+        args += ["--github-annotations"]
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 1, result.output
+    if output == "json":
+        [violation] = json.loads(result.output)["rules"][0]["violations"]
+        assert violation["file"] == "simple_project/api.py"
+        assert violation["owners"] == ["@repo-team"]
+    elif output == "sarif":
+        [violation] = json.loads(result.output)["runs"][0]["results"]
+        assert violation["locations"][0]["physicalLocation"] == {
+            "artifactLocation": {"uri": f"{prefix}simple_project/api.py"},
+            "region": {"startLine": 7},
+        }
+        assert violation["properties"]["owners"] == ["@repo-team"]
+    elif output == "annotations":
+        assert f"::error file={prefix}simple_project/api.py,line=7," in result.output
+        assert "::@repo-team: no-db:" in result.output
+    else:
+        assert "simple_project/api.py:7" in result.output
+        assert "owner: @repo-team" in result.output
+        assert "@wrong-team" not in result.output
+
+
+def test_subproject_sarif_rule_error_and_allowed_import_paths(tmp_path: Path) -> None:
+    project_root = tmp_path / "backend with space"
+    package = project_root / "app"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "api.py").write_text("import app.db\n", encoding="utf-8")
+    (package / "db.py").write_text("", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (project_root / "architecture.py").write_text(
+        "from archetype import Allow, imports, rule\n"
+        "@rule('allowed-db')\n"
+        "def check_allowed():\n"
+        "    imports('app.api').must_not_import('app.db', allow=[Allow('app.api', 'app.db', reason='legacy')])\n"
+        "@rule('error')\n"
+        "def check_error():\n"
+        "    raise RuntimeError('synthetic failure')\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        cli, ["check", str(project_root), "--format", "sarif", "--no-cache"]
+    )
+    assert result.exit_code == 1, result.output
+    by_rule = {
+        violation["ruleId"]: violation
+        for violation in json.loads(result.output)["runs"][0]["results"]
+    }
+    assert by_rule["allowed-db"]["suppressions"][0]["justification"] == "legacy"
+    assert by_rule["allowed-db"]["locations"][0]["physicalLocation"]["artifactLocation"] == {
+        "uri": "backend%20with%20space/app/api.py",
+    }
+    assert by_rule["error"]["locations"][0]["physicalLocation"]["artifactLocation"] == {
+        "uri": "backend%20with%20space/architecture.py",
+    }
+
+
 def test_cli_prints_violation_messages_for_failing_rules(tmp_path: Path) -> None:
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
@@ -1590,7 +1686,7 @@ def test_cli_format_json_outputs_parseable_json(tmp_path: Path) -> None:
 
 
 def test_cli_format_json_file_paths_are_relative_to_the_project(tmp_path: Path) -> None:
-    """Schema 3: `file` is relative to the project root, as in SARIF and baselines."""
+    """Schema 3: `file` is relative to the project root, like baselines."""
     project_path = _make_project_copy(tmp_path)
     (project_path / "architecture.py").write_text(
         "from archetype import imports, rule\n"
@@ -1659,6 +1755,7 @@ def test_cli_format_json_summary_counts_are_correct(tmp_path: Path) -> None:
         "failed": 1,
         "warned": 2,
         "skipped": 1,
+        "timed_out": 0,
         "total": 6,
     }
     assert payload["violations"] == {"total": 3, "new": 3, "suppressed": 0}
@@ -1681,6 +1778,7 @@ def test_cli_format_json_quiet_outputs_parseable_json_with_full_summary(
         "failed": 1,
         "warned": 2,
         "skipped": 1,
+        "timed_out": 0,
         "total": 6,
     }
     assert payload["violations"] == {"total": 3, "new": 3, "suppressed": 0}
@@ -2160,6 +2258,7 @@ def test_cli_changed_from_json_violation_counts_reflect_scoped_results(
         "failed": 0,
         "warned": 0,
         "skipped": 0,
+        "timed_out": 0,
         "total": 1,
     }
     assert payload["violations"] == {"total": 0, "new": 0, "suppressed": 0}

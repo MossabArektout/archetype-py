@@ -14,10 +14,30 @@
 - `archetype cache clear` deletes a project's cache (#129). It only deletes a
   folder that archetype created and that holds nothing else.
 
+### Changed
+- `archetype migrate import-linter` writes one rule per `forbidden` contract
+  (#245). It checks every source and target pair and collects all violations.
+  After regenerating the file, select the contract with `--rule "<contract name>"`.
+
 ### Fixed
 - `classes_in()`, `functions_in()`, and `public_api()` now suppress
   `SyntaxWarning` when parsing analyzed source files, sharing a thread-safe
   `parse_source()` helper with import-graph building (#236).
+- Stacked `@warn`, `@since` and `@escalate` decorators preserve the registered
+  rule name in reports and baselines (#242). Rewrite existing baselines that
+  contain the Python function name instead of the name passed to `@rule`.
+- Windows commands preserve literal `--exclude` patterns instead of expanding
+  wildcards into filenames, for both `archetype` and `python -m archetype`
+  (#246). Click no longer expands `~` or environment variables either; use
+  shell-expanded or explicit paths when needed.
+- GitHub annotations and SARIF locations now use the Git repository root
+  for checks of subprojects, and CODEOWNERS matches against that same root
+  (#244). JSON file paths remain relative to the checked project.
+- JSON and SARIF reports explain rule errors and timeouts. The JSON summary
+  counts timed-out rules separately (#232).
+- `fan_in_at_most()` now records importing files on its violations, so
+  `--changed-from` reports fan-in violations caused by a changed importer
+  (#234).
 - `archetype add django-best-practices` also comments out
   `django-apps-do-not-reach-into-other-apps` when no app has a module it
   protects, such as `views` or `admin`. It showed as passing in projects

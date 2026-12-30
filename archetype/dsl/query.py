@@ -804,6 +804,11 @@ class ImportQuery:
             if count <= max_count:
                 continue
             violation_file, violation_line = _module_violation_location(node)
+            edge_files = dict.fromkeys(
+                import_file
+                for importer in importers
+                for import_file, _ in _edge_violation_locations(self.graph, importer, node)
+            )
             violations.append(
                 Violation(
                     module=node,
@@ -814,6 +819,7 @@ class ImportQuery:
                         f"({_format_module_list(importers)}), exceeding the maximum "
                         f"of {max_count}."
                     ),
+                    edge_files=tuple(edge_files),
                 )
             )
 
