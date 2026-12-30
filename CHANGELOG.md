@@ -20,6 +20,9 @@
   After regenerating the file, select the contract with `--rule "<contract name>"`.
 
 ### Fixed
+- Stacked `@warn`, `@since` and `@escalate` decorators preserve the registered
+  rule name in reports and baselines (#242). Rewrite existing baselines that
+  contain the Python function name instead of the name passed to `@rule`.
 - Windows commands preserve literal `--exclude` patterns instead of expanding
   wildcards into filenames, for both `archetype` and `python -m archetype`
   (#246). Click no longer expands `~` or environment variables either; use
