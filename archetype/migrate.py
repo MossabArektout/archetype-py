@@ -5,10 +5,9 @@ itself would read, writes a rule for each contract, and comments out what
 has no archetype equivalent, with the reason.
 
 Each contract becomes one or more built-in rule calls. A forbidden contract
-with two source and two forbidden modules, for example, becomes four
-``must_not_depend_on()`` calls. A call raises at its first violation, so a
-contract with several calls becomes one rule per call, in a ``group()``
-named after the contract.
+checks all source and target pairs in a single rule, collecting violations
+as it goes. Other contracts with several calls get one rule per call in a
+``group()`` named after the contract.
 
 archetype flags an ``Allow`` exception as stale when the call it is attached
 to never uses it, so the ignored imports are not copied onto every call:
@@ -331,8 +330,13 @@ class _Rule:
     exemptions: list[_Exemption] = field(default_factory=list)
     guidance: str = ""
     name: str = ""
+    function: str = ""
     # Imports an exception allows that its import-linter expression did not.
     broader: dict[_Exemption, set[tuple[str, str]]] = field(default_factory=dict)
+
+    @property
+    def grouped(self) -> bool:
+        return len(self.checks) > 1 and self.contract.type != "forbidden"
 
     def broader_notes(self) -> list[str]:
         notes = []
@@ -364,7 +368,7 @@ class Migration:
 
     config: ImportLinterConfig
     content: str
-    # One per call; a contract with several calls has one rule per call.
+    # The names registered by the generated @rule decorators, in order.
     rule_names: list[str]
     # Contracts translated into rules.
     contract_count: int
@@ -510,7 +514,6 @@ class _Translator:
                     method,
                     [_q(target_pattern)],
                     candidates=candidates,
-                    label=f"{source} {method.replace('_', ' ')} {target}",
                 )
             )
         return _Rule(contract, checks, notes, exemptions)
@@ -816,13 +819,15 @@ def _keep_used_exemptions(
 
 
 def _imports_for(body: str) -> str:
-    """The import lines for the archetype names ``body`` calls."""
+    """The import lines for the archetype names ``body`` uses."""
     code = "\n".join(line for line in body.splitlines() if not line.lstrip().startswith("#"))
 
     def used(name: str) -> bool:
         return re.search(rf"(?<![\w.]){name}\(", code) is not None
 
     top = [name for name in _TOP_NAMES if used(name)]
+    if re.search(r"^ +except ArchitectureViolation as ", code, re.MULTILINE):
+        top = sorted([*top, "ArchitectureViolation", "Violation"])
     rules = [name for name in _RULE_NAMES if used(name)]
     lines = [f"from archetype import {', '.join([*top, 'rule'])}"]
     if rules:
@@ -867,14 +872,65 @@ def _unique(base: str, taken: set[str]) -> str:
     return candidate
 
 
-def _render_rule(rule: _Rule) -> str:
-    """The contract's rule, or a group of rules when it makes several calls.
+def _render_forbidden(rule: _Rule) -> list[str]:
+    """Loop over the pairs and keep the exceptions found by each pair's probe."""
+    sources = rule.contract.strings("source_modules")
+    targets = rule.contract.strings("forbidden_modules")
+    lines = [f"def {rule.function}() -> list[Violation]:"]
+    # Keep the original names for the self-pair test. Two different wildcard
+    # expressions, such as a.* and a.*.**, can expand to the same pattern.
+    expanded: dict[str, str] = {}
+    if rule.contract.flag("as_packages", True):
+        for name in sources + targets:
+            pattern = _package_pattern(name)
+            if pattern != name:
+                expanded[name] = pattern
+    if expanded:
+        lines.append("    patterns = {")
+        lines += [f"        {_q(name)}: {_q(pattern)}," for name, pattern in expanded.items()]
+        lines.append("    }")
+    allowed = {
+        f"({check.subject[0]}, {check.args[0]})": check.allows
+        for check in rule.checks
+        if check.allows
+    }
+    if allowed:
+        lines.append("    exceptions = {")
+        for pair, exemptions in allowed.items():
+            lines.append(f"        {pair}: [")
+            lines += [f"            {exemption.render()}," for exemption in exemptions]
+            lines.append("        ],")
+        lines.append("    }")
+    source, target = ("source_name", "target_name") if expanded else ("source", "target")
+    lines += [
+        f"    sources = {_render_arg([_q(s) for s in sources], _INDENT)}",
+        f"    targets = {_render_arg([_q(t) for t in targets], _INDENT)}",
+        "    violations = []",
+        f"    for {source} in sources:",
+        f"        for {target} in targets:",
+        f"            if {source} == {target}:",
+        "                continue",
+    ]
+    if expanded:
+        lines += [
+            "            source = patterns.get(source_name, source_name)",
+            "            target = patterns.get(target_name, target_name)",
+        ]
+    lines.append("            try:")
+    call = _Check("imports", ["source"], rule.checks[0].method, ["target"])
+    if allowed:
+        call.kwargs.append("allow=exceptions.get((source, target))")
+    lines += [
+        call.render([], 4 * _INDENT),
+        "            except ArchitectureViolation as exc:",
+        "                violations.extend(exc.violations)",
+        "    return violations",
+    ]
+    return lines
 
-    A built-in call raises at its first violation, so two calls in one rule
-    function would hide the second call's violations whenever the first
-    fails. Each call gets its own rule instead, grouped under the contract's
-    name.
-    """
+
+def _render_rule(rule: _Rule) -> str:
+    """Render the contract as a single rule or a group of rules."""
     lines: list[str] = []
     if rule.guidance:
         lines += _comment(f"When this rule fails: {rule.guidance}")
@@ -887,17 +943,23 @@ def _render_rule(rule: _Rule) -> str:
             f"#   {exemption.source} -> {exemption.target}  ({exemption.option})"
             for exemption in unused
         ]
-    grouped = len(rule.checks) > 1
-    indent = _INDENT if grouped else ""
-    if grouped:
-        lines.append(f"with group({_q(rule.name)}):")
+    if not rule.grouped:
+        lines.append(f"@rule({_q(rule.name)})")
+        if len(rule.checks) == 1:
+            [check] = rule.checks
+            lines += [f"def {rule.function}() -> None:", check.render(check.allows)]
+        else:
+            lines += _render_forbidden(rule)
+        return "\n".join(lines)
+
+    lines.append(f"with group({_q(rule.name)}):")
     for index, check in enumerate(rule.checks):
-        if grouped and index:
+        if index:
             lines.append("")
         lines += [
-            f"{indent}@rule({_q(check.name)})",
-            f"{indent}def {check.function}() -> None:",
-            check.render(check.allows, indent + _INDENT),
+            f"    @rule({_q(check.name)})",
+            f"    def {check.function}() -> None:",
+            check.render(check.allows, 2 * _INDENT),
         ]
     return "\n".join(lines)
 
@@ -977,16 +1039,19 @@ def migrate_import_linter(project_root: Path, config_path: Path | None = None) -
     items = [translator.translate(contract) for contract in config.contracts]
     rules = [item for item in items if isinstance(item, _Rule)]
     rule_names: set[str] = set()
-    # A rule function must not shadow a name the file imports.
-    functions = {*_TOP_NAMES, *_RULE_NAMES, "rule"}
+    emitted_names: list[str] = []
+    # Avoid shadowing imports or the list built-in used in return annotations.
+    functions = {*_TOP_NAMES, *_RULE_NAMES, "rule", "list"}
     for rule in rules:
         rule.name = _rule_name(rule.contract, rule_names)
+        if not rule.grouped:
+            rule.function = _function_name(rule.name, functions)
+            emitted_names.append(rule.name)
+            continue
         for check in rule.checks:
-            if len(rule.checks) == 1:
-                check.name = rule.name
-            else:
-                check.name = _unique(f"{rule.name}: {check.label}", rule_names)
+            check.name = _unique(f"{rule.name}: {check.label}", rule_names)
             check.function = _function_name(check.name, functions)
+            emitted_names.append(check.name)
     _keep_used_exemptions(rules, graph, analysis_root=analysis_root, project_root=root)
 
     nodes = list(graph.nodes)
@@ -997,7 +1062,7 @@ def migrate_import_linter(project_root: Path, config_path: Path | None = None) -
     return Migration(
         config=config,
         content=_render(config, items, type_checking_differs),
-        rule_names=[check.name for rule in rules for check in rule.checks],
+        rule_names=emitted_names,
         contract_count=len(rules),
         skipped=[
             (contract_label(item.contract), item.reason)

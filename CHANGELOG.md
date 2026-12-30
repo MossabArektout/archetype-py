@@ -14,6 +14,11 @@
 - `archetype cache clear` deletes a project's cache (#129). It only deletes a
   folder that archetype created and that holds nothing else.
 
+### Changed
+- `archetype migrate import-linter` writes one rule per `forbidden` contract
+  (#245). It checks every source and target pair and collects all violations.
+  After regenerating the file, select the contract with `--rule "<contract name>"`.
+
 ### Fixed
 - JSON and SARIF reports explain rule errors and timeouts. The JSON summary
   counts timed-out rules separately (#232).
