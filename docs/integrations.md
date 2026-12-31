@@ -369,7 +369,10 @@ The owner also appears in JSON (`owners`), SARIF (`properties.owners`), and
 GitHub Actions inline annotations (prefixed to the message, e.g.
 `@acme/data-team: api-must-not-import-db: ...`).
 
-Archetype checks the same locations and precedence GitHub itself uses:
+Archetype checks the same locations and precedence GitHub itself uses,
+relative to the Git repository root (or the project folder outside Git).
+When checking a subproject, its own nested CODEOWNERS is not used and patterns
+are matched against repository-relative paths:
 
 1. `.github/CODEOWNERS`
 2. `CODEOWNERS` (repository root)

@@ -25,6 +25,15 @@ Everything else is internal and may change in any release, including `archetype.
 
 Before a public API is removed, it is deprecated: using it emits a `DeprecationWarning` for at least one minor release first. Python hides these warnings by default outside your own scripts; pytest shows them, and `python -W default::DeprecationWarning` shows them anywhere.
 
+## 0.9.0
+
+- **SARIF reports and GitHub annotations give paths from the repository root** when the checked project is a subfolder of a Git repository. `archetype check backend` used to report `app/api.py`; it now reports `backend/app/api.py`, so GitHub can match the file. GitHub code scanning may close existing alerts for these projects and open new ones. Paths in JSON reports and baselines are still relative to the project folder.
+- **Only the repository's own `CODEOWNERS` file is used**, as on GitHub. A `CODEOWNERS` file inside a subproject is now ignored: move its entries to the one at the repository root, with paths from the root, such as `/backend/app/`. See [CODEOWNERS integration](integrations.md#codeowners-integration).
+- **Some rule names change, so baselines may need to be written again.** Violations recorded under the old name show up as new. Run `archetype check . --write-baseline <file>` and review the diff if either applies to you:
+    - A rule with two or more of `@warn`, `@since` and `@escalate` could be recorded under its Python function name. It now always has the name given to `@rule`.
+    - `archetype migrate import-linter` writes one rule for a `forbidden` contract with several modules, instead of one per pair. This only matters if you generate `architecture.py` again; an existing file keeps working. Select the contract with `--rule "<contract name>"` instead of `--group`.
+- **On Windows, archetype no longer expands wildcards, `~` or environment variables in its arguments.** `--exclude "gen/*"` now works as written. If your shell doesn't expand `~` either, as in `cmd.exe`, write the full path or use `%USERPROFILE%`. Otherwise `~` is taken as a folder name.
+
 ## 0.8.0
 
 - **`archetype.load_project` and `archetype.registry` are deprecated.** They still work, but importing them from `archetype` now emits a `DeprecationWarning`, and they are no longer listed in `archetype.__all__` or the documentation. Instead of `load_project(path)`, use `archetype.run(path)` to check a project, or `archetype.Project.load(path)` with `archetype.using_project()` to load one; neither changes process-wide state. `registry` is internal: use `archetype.run()` to run a project's rules. See [Python API](python-api.md).

@@ -301,6 +301,7 @@ class RuleRegistry:
         try:
             outcome = run_func()
             if isinstance(outcome, RuleResult):
+                outcome.name = rule_name
                 if outcome.group is None:
                     outcome.group = group_name
                 if outcome.since_date is None:
@@ -545,7 +546,9 @@ def warn(func: RuleFn) -> RuleFn:
         try:
             outcome = _invoke(func)
             if isinstance(outcome, RuleResult) and outcome.since_date is not None:
+                outcome.name = rule_name
                 outcome.is_warning = True
+                outcome.warned = not outcome.passed
                 return outcome
             return RuleResult(name=rule_name, passed=True, is_warning=True)
         except AssertionError as exc:

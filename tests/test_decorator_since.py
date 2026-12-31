@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ from archetype.analysis.git_utils import (
     get_files_modified_after,
     parse_date_string,
 )
-from archetype.analysis.models import Violation
+from archetype.analysis.models import RuleResult, Violation
 from archetype.check import cli
 from archetype.dsl import query as query_module
 from archetype.rule import escalate, registry, rule, since, warn
@@ -331,3 +332,54 @@ def test_cli_since_and_warning_decorators_filter_old_violations(
     result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
     assert result.exit_code == 0, result.output
     assert "myapp/db/models.py:1" in result.output
+
+
+@_needs_git
+def test_warn_outside_since_returned_failure_is_nonblocking(tmp_path: Path) -> None:
+    repo = _old_repo(tmp_path)
+    (repo / "architecture.py").write_text(
+        "from pathlib import Path\n"
+        "from archetype import rule, since, warn\n"
+        "from archetype.analysis.models import RuleResult, Violation\n"
+        "@rule('registered-warning')\n"
+        "@warn\n"
+        "@since('2021-01-01')\n"
+        "def returned_failure():\n"
+        "    violation = Violation(module='myapp.db.models', file=Path('myapp/db/models.py'), "
+        "line=1, message='new violation')\n"
+        "    return RuleResult(name='function-name', passed=False, violations=[violation])\n",
+        encoding="utf-8",
+    )
+    models = repo / "myapp" / "db" / "models.py"
+    models.write_text("# changed\n", encoding="utf-8")
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache", "--format", "json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["summary"]["warned"] == 1
+    assert payload["rules"][0]["name"] == "registered-warning"
+    assert payload["rules"][0]["status"] == "warned"
+
+
+def test_warn_outside_since_filtered_result_keeps_registered_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query_module._current_root = tmp_path
+    old = Violation(module="old", file=tmp_path / "old.py", line=1, message="old")
+    monkeypatch.setattr(rule_module, "get_files_modified_after", lambda *_args, **_kwargs: set())
+
+    @rule("registered-warning")
+    @warn
+    @since("2025-01-01")
+    def function_name() -> RuleResult:
+        return RuleResult(name="function-name", passed=False, violations=[old])
+
+    # Check the decorator result itself, before the registry normalizes its name.
+    outcome = function_name()
+    assert isinstance(outcome, RuleResult)
+    assert outcome.name == "registered-warning"
+    assert outcome.passed is True
+    assert outcome.warned is False
+    assert outcome.is_warning is True
+    assert outcome.violations == []
+    assert outcome.filtered_violations == [old]
+    assert outcome.since_date == "2025-01-01"
