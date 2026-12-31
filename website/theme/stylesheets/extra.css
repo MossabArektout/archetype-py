@@ -527,6 +527,14 @@ html {
   border: 1px solid var(--md-default-fg-color--lightest);
   background: #0b0d12;
 }
+/* As wide as the other home page video. */
+.md-typeset .ax-video--map {
+  max-width: min(100%, 48.4rem);
+}
+
+.ax-video--map video {
+  aspect-ratio: 1200 / 724;
+}
 .ax-video figcaption {
   margin-top: 0.6rem;
   max-width: none;

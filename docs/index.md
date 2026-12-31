@@ -22,6 +22,7 @@ and fail CI the moment someone breaks one. Think ArchUnit, for Python.
 <div class="ax-hero__actions" markdown>
 
 [Get started](quickstart.md){ .md-button .md-button--primary }
+[:fontawesome-brands-github: View on GitHub](https://github.com/MossabArektout/archetype-py){ .md-button }
 [Tutorial](tutorial.md){ .md-button }
 
 </div>
@@ -65,11 +66,11 @@ Summary: 0 passed, 1 failed, 0 warned, 0 skipped, 1 total rules.
 
 </div>
 
-<figure class="ax-video">
-  <video controls muted playsinline preload="metadata" poster="assets/demo-real-bugs-poster.png">
-    <source src="assets/demo-real-bugs.mp4" type="video/mp4">
+<figure class="ax-video ax-video--map">
+  <video controls muted playsinline preload="metadata" poster="assets/demo-map-poster.png" aria-label="Demo of the interactive import map">
+    <source src="assets/demo-map.mp4" type="video/mp4">
   </video>
-  <figcaption>Two real import-cycle bugs, from <a href="https://github.com/httpie/cli/issues/925">HTTPie issue #925</a> and <a href="https://github.com/psf/requests/commit/2af059797a33a1ee2132ed13e456413c18bc7aa2">Requests commit 2af05979</a>, and the exact files and lines where archetype reports them.</figcaption>
+  <figcaption>See what a change can affect. This is the backend of <a href="https://github.com/langgenius/dify">Dify</a>, 3,300 modules: only 3 import this file directly, but a change to it can affect 1,455. Make this map of your own project with <code>archetype graph . --format html &gt; graph.html</code>.</figcaption>
 </figure>
 
 <p class="ax-why">
@@ -224,6 +225,13 @@ Archetype reads your source files without importing or running them.
 <text class="ax-d-caption" x="824" y="267">Report</text>
 <text class="ax-d-sub" x="790" y="292">Exact line, exit code for CI.</text>
 </svg>
+</figure>
+
+<figure class="ax-video">
+  <video controls muted playsinline preload="metadata" poster="assets/demo-real-bugs-poster.png">
+    <source src="assets/demo-real-bugs.mp4" type="video/mp4">
+  </video>
+  <figcaption>Two real import-cycle bugs, from <a href="https://github.com/httpie/cli/issues/925">HTTPie issue #925</a> and <a href="https://github.com/psf/requests/commit/2af059797a33a1ee2132ed13e456413c18bc7aa2">Requests commit 2af05979</a>, and the exact files and lines where archetype reports them.</figcaption>
 </figure>
 
 ## Where to go next { .ax-section-title }
