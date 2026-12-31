@@ -22,6 +22,8 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- `@since` filters old violations when combined with `@warn` or
+  `@escalate`, regardless of decorator order (#243).
 - `classes_in()`, `functions_in()`, and `public_api()` now suppress
   `SyntaxWarning` when parsing analyzed source files, sharing a thread-safe
   `parse_source()` helper with import-graph building (#236).

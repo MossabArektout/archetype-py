@@ -91,6 +91,8 @@ def recent_code_must_not_use_legacy() -> None:
     imports("myapp.api").must_not_import("myapp.legacy")
 ```
 
+Combine `@since` with `@warn` or `@escalate` in either order: only violations in recent files are reported, and those remain warnings during the warning period.
+
 `@since` reads Git history, so CI needs the full history (`fetch-depth: 0` in `actions/checkout`).
 
 **Start with a smaller scope.** A rule for one package passes sooner than a rule for the whole codebase:

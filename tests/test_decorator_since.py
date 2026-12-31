@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import shutil
 import subprocess
@@ -17,10 +18,10 @@ from archetype.analysis.git_utils import (
     get_files_modified_after,
     parse_date_string,
 )
-from archetype.analysis.models import Violation
+from archetype.analysis.models import RuleResult, Violation
 from archetype.check import cli
 from archetype.dsl import query as query_module
-from archetype.rule import registry, rule, since
+from archetype.rule import escalate, registry, rule, since, warn
 
 rule_module = importlib.import_module("archetype.rule")
 
@@ -251,3 +252,134 @@ def test_since_rule_fails_on_an_uncommitted_violation_in_an_old_file(tmp_path: P
     result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
 
     assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("severity", ["warn", "escalate"])
+@pytest.mark.parametrize("since_outermost", [False, True])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_since_and_warning_decorators_compose(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    severity: str,
+    since_outermost: bool,
+    mixed: bool,
+) -> None:
+    query_module._current_root = tmp_path
+    recent_file = (tmp_path / "recent.py").resolve()
+    old_file = (tmp_path / "old.py").resolve()
+    monkeypatch.setattr(
+        rule_module,
+        "get_files_modified_after",
+        lambda *_args, **_kwargs: {recent_file},
+    )
+    monkeypatch.setattr(rule_module, "_today", lambda: date(2026, 1, 1))
+    old = Violation(module="old", file=old_file, line=1, message="old")
+    recent = Violation(module="recent", file=recent_file, line=1, message="recent")
+
+    def fails() -> None:
+        exc = AssertionError("rule failed")
+        setattr(exc, "violations", [old, recent] if mixed else [old])
+        raise exc
+
+    severity_decorator = warn if severity == "warn" else escalate("2026-02-01")
+    since_decorator = since("2025-01-01")
+    decorated = (
+        since_decorator(severity_decorator(fails))
+        if since_outermost
+        else severity_decorator(since_decorator(fails))
+    )
+    rule("scoped-warning")(decorated)
+    [result] = registry.run_all()
+
+    assert result.passed is not mixed
+    assert result.warned is mixed
+    assert result.violations == ([recent] if mixed else [])
+    assert result.filtered_violations == [old]
+    assert result.since_date == "2025-01-01"
+    if severity == "escalate":
+        assert result.escalate_date == "2026-02-01"
+
+
+@_needs_git
+@pytest.mark.parametrize("severity", ["@warn", '@escalate(warn_until="2099-01-01")'])
+@pytest.mark.parametrize("since_outermost", [False, True])
+def test_cli_since_and_warning_decorators_filter_old_violations(
+    tmp_path: Path, severity: str, since_outermost: bool
+) -> None:
+    repo = _old_repo(tmp_path)
+    decorators = ['@since("2021-01-01")', severity]
+    if not since_outermost:
+        decorators.reverse()
+    (repo / "architecture.py").write_text(
+        "from archetype import imports, rule, since, warn, escalate\n"
+        "@rule('db-must-not-import-api')\n"
+        + "\n".join(decorators)
+        + "\ndef db_must_not_import_api() -> None:\n"
+        "    imports('myapp.db').must_not_import('myapp.api')\n",
+        encoding="utf-8",
+    )
+    models = repo / "myapp" / "db" / "models.py"
+    models.write_text("from myapp.api import views\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "old violation", when=_OLD_DATE)
+
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
+    assert result.exit_code == 0, result.output
+    assert "myapp/db/models.py:1" not in result.output
+
+    # An edit to that file after the date makes the warning visible again.
+    models.write_text("from myapp.api import views\n# edited\n", encoding="utf-8")
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache"])
+    assert result.exit_code == 0, result.output
+    assert "myapp/db/models.py:1" in result.output
+
+
+@_needs_git
+def test_warn_outside_since_returned_failure_is_nonblocking(tmp_path: Path) -> None:
+    repo = _old_repo(tmp_path)
+    (repo / "architecture.py").write_text(
+        "from pathlib import Path\n"
+        "from archetype import rule, since, warn\n"
+        "from archetype.analysis.models import RuleResult, Violation\n"
+        "@rule('registered-warning')\n"
+        "@warn\n"
+        "@since('2021-01-01')\n"
+        "def returned_failure():\n"
+        "    violation = Violation(module='myapp.db.models', file=Path('myapp/db/models.py'), "
+        "line=1, message='new violation')\n"
+        "    return RuleResult(name='function-name', passed=False, violations=[violation])\n",
+        encoding="utf-8",
+    )
+    models = repo / "myapp" / "db" / "models.py"
+    models.write_text("# changed\n", encoding="utf-8")
+    result = CliRunner().invoke(cli, ["check", str(repo), "--no-cache", "--format", "json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["summary"]["warned"] == 1
+    assert payload["rules"][0]["name"] == "registered-warning"
+    assert payload["rules"][0]["status"] == "warned"
+
+
+def test_warn_outside_since_filtered_result_keeps_registered_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query_module._current_root = tmp_path
+    old = Violation(module="old", file=tmp_path / "old.py", line=1, message="old")
+    monkeypatch.setattr(rule_module, "get_files_modified_after", lambda *_args, **_kwargs: set())
+
+    @rule("registered-warning")
+    @warn
+    @since("2025-01-01")
+    def function_name() -> RuleResult:
+        return RuleResult(name="function-name", passed=False, violations=[old])
+
+    # Check the decorator result itself, before the registry normalizes its name.
+    outcome = function_name()
+    assert isinstance(outcome, RuleResult)
+    assert outcome.name == "registered-warning"
+    assert outcome.passed is True
+    assert outcome.warned is False
+    assert outcome.is_warning is True
+    assert outcome.violations == []
+    assert outcome.filtered_violations == [old]
+    assert outcome.since_date == "2025-01-01"
