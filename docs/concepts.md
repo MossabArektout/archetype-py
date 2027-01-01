@@ -73,6 +73,10 @@ Violations from imports inside a function are marked in the terminal, since they
         imports flask (inside a function)
 ```
 
+When text output goes to a file or pipe instead of a terminal, each violation
+location stays on one line even if its path is long, so you can copy or search
+for the complete location in a log.
+
 For a chain or a cycle, the location is that of its first import, and so is the mark: `(first import is inside a function)`. The [JSON report](reports.md#json-report-contract) gives every import violation an `import_kind`.
 
 You can see the graph archetype built with `archetype graph .` (Mermaid, JSON, DOT or an offline HTML page), and a summary with `archetype doctor .`. See the [CLI reference](usage.md#diagnostics).

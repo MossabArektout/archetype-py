@@ -30,6 +30,7 @@ from archetype.analysis.cache import (
 from archetype.analysis.codeowners import load_codeowners
 from archetype.analysis.coverage import (
     ScopeCoverage,
+    format_duplicate_modules,
     format_scope_coverage,
     format_unanalyzed_packages,
     require_modules,
@@ -187,11 +188,12 @@ def _warn_about_skipped_code(
     exclude_patterns: list[str],
     packages: list[str],
 ) -> bool:
-    """Print a warning for each kind of project code the rules don't see.
+    """Print a warning for each kind of project code the rules don't see or mix up.
 
     Shared by ``check`` and ``init --infer``, so the rules are never written
     without a warning that checking them would print. Returns whether imports
-    or packages were missed; modules left out by ``packages`` don't count.
+    or packages were missed, or modules with the same name merged; modules left
+    out by ``packages`` don't count.
     """
     missed = False
     if coverage is not None and not coverage.is_complete:
@@ -202,6 +204,13 @@ def _warn_about_skipped_code(
             click.echo(line, err=True)
         if coverage.is_blocking:
             return True
+        missed = True
+
+    if coverage is not None and coverage.duplicates:
+        headline, *details = format_duplicate_modules(coverage.duplicates, project_path)
+        click.echo(f"Warning: {headline}", err=True)
+        for line in details:
+            click.echo(line, err=True)
         missed = True
 
     unanalyzed = unanalyzed_packages(
@@ -936,6 +945,10 @@ def doctor(path: Path) -> None:
     click.echo(f"Unresolved own imports: {coverage.missed}")
     if not coverage.is_complete:
         for line in format_scope_coverage(coverage, project_path):
+            click.echo(f"  {line}")
+    if coverage.duplicates:
+        click.echo(f"Duplicate module names: {len(coverage.duplicates)}")
+        for line in format_duplicate_modules(coverage.duplicates, project_path):
             click.echo(f"  {line}")
     click.echo(f"Cache: {cache_status} ({_relative_or_absolute(cache_path, project_path)})")
 

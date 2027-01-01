@@ -17,6 +17,12 @@
 ### Changed
 - `archetype migrate import-linter` notes that archetype follows package
   `__init__.py` files above imported submodules when checking indirect imports.
+- The page of `archetype graph --format html` has a new design. It opens with a
+  diagram of the packages, each one above what it imports, with cycles marked.
+  Click a package, then a module, to see what it imports and what imports it.
+  A side panel lists the modules to start with and the packages that import each
+  other. **All modules** shows a map of every module, where the ones imported
+  the most are the largest. There is also a button for light and dark.
 - `archetype migrate import-linter` writes one rule per `forbidden` contract
   (#245). It checks every source and target pair and collects all violations.
   After regenerating the file, select the contract with `--rule "<contract name>"`.
@@ -24,6 +30,13 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- `archetype check` keeps long violation file paths and line numbers on one
+  line when text output is redirected to a file, pipe or CI log (#254).
+- Archetype warns when files in several folders have the same module name, such
+  as `common.x` in two services of a monorepo (#235). It treats them as one
+  module, so it can report a cycle that is in neither service. The warning
+  lists the names and suggests checking each service separately; it fails the
+  run under `--strict`. Packages split across folders on purpose don't warn.
 - `@since` filters old violations when combined with `@warn` or
   `@escalate`, regardless of decorator order (#243).
 - `classes_in()`, `functions_in()`, and `public_api()` now suppress

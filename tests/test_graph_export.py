@@ -262,7 +262,7 @@ def _imports(page: str) -> list[dict[str, object]]:
 
 def _rows(page: str) -> list[list[str]]:
     """The module names in each row of the map."""
-    rows = page[page.index('<div id="map">') : page.index("</main>")].split('<div class="row">')[1:]
+    rows = page[page.index('<div id="map"') : page.index("</main>")].split('<div class="row">')[1:]
     return [re.findall(r'data-name="([^"]+)"', row) for row in rows]
 
 
@@ -382,6 +382,25 @@ def test_format_html_draws_all_arrows_only_when_they_are_few() -> None:
     assert '<input id="all" type="checkbox" >' in graph_export.format_html(crowded)
 
 
+def test_format_html_has_a_diagram_and_a_map() -> None:
+    page = graph_export.format_html(_graph(("app.api.views", "app.db.models")))
+
+    assert '<div id="diagram" role="region" aria-label="Diagram" hidden></div>' in page
+    assert '<button id="view-diagram" type="button" aria-pressed="false">Diagram</button>' in page
+    assert '<button id="view-map" type="button" aria-pressed="true">All modules</button>' in page
+
+
+def test_format_html_shows_how_many_modules_a_package_has() -> None:
+    graph = _graph(*((f"app.api.m{index}", "app.db.base") for index in range(1000)))
+    page = graph_export.format_html(graph)
+
+    assert re.findall(r'<h2>(.*?)</h2><span class="size">(.*?)</span>', page) == [
+        ("app.api", "1,000"),
+        ("app.db", "1"),
+    ]
+    assert "1,001 modules, 1,000 imports" in page
+
+
 def test_format_html_marks_focused_modules_and_module_counts() -> None:
     graph = _graph(("app.api.views", "app.db"), ("app.api.forms", "app.db"))
     graph = graph_export.collapse(graph_export.focus(graph, ["app.db"]), 2)
@@ -418,8 +437,9 @@ def test_format_html_has_search_and_reset_controls() -> None:
 
     assert '<input id="search" type="search"' in page
     assert '<span id="found" role="status">' in page
-    assert 'aria-label="Previous match"' in page
-    assert 'aria-label="Next match"' in page
+    assert '<div id="results" hidden></div>' in page
+    assert 'aria-label="Zoom in"' in page
+    assert 'aria-label="Zoom out"' in page
     assert '<button id="reset" type="button">Reset view</button>' in page
 
 

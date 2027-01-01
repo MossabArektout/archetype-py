@@ -795,6 +795,8 @@ def print_results(
 ) -> None:
     """Print rule results using rich colors for pass/fail states."""
     console = Console()
+    # Keep file locations copyable in redirected output, even with forced colors.
+    soft_wrap_locations = not getattr(console.file, "isatty", lambda: False)()
     skipped = sum(1 for result in results if result.skipped)
     warned = sum(1 for result in results if result.warned)
     timed_out = sum(1 for result in results if result.timed_out)
@@ -838,7 +840,12 @@ def print_results(
                     for violation in result.violations:
                         location = _violation_location(violation)
                         if location is not None:
-                            console.print(f"    - {location}", style="yellow", markup=False)
+                            console.print(
+                                f"    - {location}",
+                                style="yellow",
+                                markup=False,
+                                soft_wrap=soft_wrap_locations,
+                            )
                             detail = _violation_detail(violation)
                             console.print(f"        {detail}", style="yellow", markup=False)
                         else:
@@ -864,7 +871,12 @@ def print_results(
             for violation in result.violations:
                 location = _violation_location(violation)
                 if location is not None:
-                    console.print(f"    - {location}", style="red", markup=False)
+                    console.print(
+                        f"    - {location}",
+                        style="red",
+                        markup=False,
+                        soft_wrap=soft_wrap_locations,
+                    )
                     detail = _violation_detail(violation)
                     console.print(f"        {detail}", style="red", markup=False)
                 else:
