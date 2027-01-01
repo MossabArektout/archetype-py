@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from archetype.analysis.coverage import (
+    format_duplicate_modules,
     format_unanalyzed_packages,
     require_modules,
     require_scope_coverage,
@@ -100,9 +101,12 @@ class ArchetypeFile(pytest.File):
                 self.warn(pytest.PytestWarning(f"archetype: {message}"))
             try:
                 require_modules(project.graph, project_root, packages)
-                require_scope_coverage(project.graph, project_root)
+                coverage = require_scope_coverage(project.graph, project_root)
             except ImportGraphBuildError as exc:
                 raise self.CollectError(f"archetype: {exc}") from exc
+            if coverage.duplicates:
+                message = "\n".join(format_duplicate_modules(coverage.duplicates, project_root))
+                self.warn(pytest.PytestWarning(f"archetype: {message}"))
             unanalyzed = unanalyzed_packages(
                 project_root, exclude_patterns=config.exclude_patterns, packages=packages
             )

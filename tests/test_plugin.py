@@ -413,3 +413,25 @@ def test_plugin_reports_syntax_error_in_a_rules_file(pytester) -> None:
 
     assert result.ret != 0
     result.stdout.fnmatch_lines(["*architecture.py*"])
+
+
+def test_plugin_warns_about_modules_with_the_same_name(pytester) -> None:
+    for service, x, y in (("a", "import common.y\n", ""), ("b", "", "import common.x\n")):
+        package = pytester.path / "services" / service / "src" / "common"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        (package / "x.py").write_text(x, encoding="utf-8")
+        (package / "y.py").write_text(y, encoding="utf-8")
+    (pytester.path / "architecture.py").write_text(
+        "from archetype import rule\n"
+        "from archetype.rules import no_cycles\n"
+        "@rule('no-cycles')\n"
+        "def cycles():\n"
+        "    no_cycles()\n",
+        encoding="utf-8",
+    )
+
+    result = pytester.runpytest_inprocess("-p", "no:cacheprovider")
+
+    result.assert_outcomes(failed=1, warnings=1)
+    result.stdout.fnmatch_lines(["*archetype: 2 module names are used in more than one folder*"])

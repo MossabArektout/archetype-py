@@ -163,7 +163,7 @@ Use `doctor` when a rule does not behave as expected:
 archetype doctor .
 ```
 
-It reports the resolved analysis scope (the packages whose modules are graphed), detected layout, package roots, Python module count, import edge count, how many of the project's own imports did not resolve (and why), config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
+It reports the resolved analysis scope (the packages whose modules are graphed), detected layout, package roots, Python module count, import edge count, how many of the project's own imports did not resolve (and why), module names used in more than one folder, config source, excludes, cache status, detected layers, internal packages, and whether `architecture.py` exists.
 
 Export the import graph for debugging or documentation:
 

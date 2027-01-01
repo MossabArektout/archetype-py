@@ -108,6 +108,19 @@ Move `architecture.py` into that folder and run archetype there, as in a [monore
 
 An import only counts when the module it names exists in the project under a longer name, inside a plain folder (no `__init__.py`). A subpackage named like a library, such as `myapp/graphql/` next to `import graphql.error`, is not mistaken for one, and neither is a standard library name.
 
+### `Warning: N module names are used in more than one folder`
+
+Two projects in the repository have a module with the same name, such as `common.x` in both `services/a/src` and `services/b/src`. Archetype treats them as one module and combines their imports, so it can report a cycle or another violation that is in neither project:
+
+```text
+Warning: 2 module names are used in more than one folder. Archetype treats files with the same module name as one module and combines their imports, so it can report cycles and other violations that are in none of them.
+  common.x: services/a/src/common/x.py, services/b/src/common/x.py
+  common.y: services/a/src/common/y.py, services/b/src/common/y.py
+Fix: check each project separately (archetype check services/a), with its own architecture.py. See https://archetype-py.com/monorepo/
+```
+
+Give each project its own `architecture.py`, as in a [monorepo](monorepo.md), or leave one copy out with [`exclude`](configuration.md#exclude). The warning fails the run under `--strict`. A package split across folders on purpose, where only `__init__.py` is repeated, doesn't cause it, unless the `__init__.py` files in several folders import the project's own modules.
+
 ### A pattern matches no modules
 
 Patterns use dotted module names, not file paths: `myapp.api`, not `src/myapp/api.py`. Run `archetype doctor .` to see the package roots and modules archetype found, or `archetype graph . --format json` for the full list.
