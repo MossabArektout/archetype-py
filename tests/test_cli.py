@@ -835,8 +835,8 @@ def test_doctor_reports_detected_project_shape(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "Archetype doctor" in result.output
     assert "architecture.py: missing" in result.output
-    assert "Layout: unknown" in result.output
-    assert "Package: not detected" in result.output
+    assert "Layout: namespace" in result.output
+    assert "Package: simple_project" in result.output
     assert "Modules discovered:" in result.output
     assert "Package roots:" in result.output
 
