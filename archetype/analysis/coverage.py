@@ -16,7 +16,12 @@ from pathlib import Path
 
 import networkx as nx
 
-from archetype.analysis.imports import ImportGraphBuildError, misrooted_imports
+from archetype.analysis.imports import (
+    ImportGraphBuildError,
+    edge_import_sites,
+    misrooted_imports,
+    module_files,
+)
 
 _EXAMPLES_SHOWN = 3
 
@@ -32,6 +37,16 @@ class MissedImport:
 
 
 @dataclass(frozen=True)
+class DuplicateModule:
+    """A module name that files under several package roots share."""
+
+    name: str
+    files: tuple[Path, ...]
+    roots: tuple[Path, ...]
+    """The package roots of ``files``, such as ``services/a/src``."""
+
+
+@dataclass(frozen=True)
 class ScopeCoverage:
     """Resolved versus misrooted imports of the project's own modules."""
 
@@ -42,6 +57,8 @@ class ScopeCoverage:
     import_roots: tuple[tuple[str, int], ...]
     """Directories the missed imports are written against, most used first."""
     examples: tuple[MissedImport, ...]
+    duplicates: tuple[DuplicateModule, ...] = ()
+    """Modules merged into one because they have the same name."""
 
     @property
     def is_complete(self) -> bool:
@@ -55,6 +72,51 @@ class ScopeCoverage:
         or ``sys.path``-patched subtree, for example), so it is a warning.
         """
         return self.missed > 0 and self.missed >= self.resolved
+
+
+def _package_root(module: str, file: Path) -> Path:
+    """Return the directory that ``module`` is imported from when ``file`` defines it."""
+    depth = module.count(".") + (1 if file.name == "__init__.py" else 0)
+    return file.parents[min(depth, len(file.parents) - 1)]
+
+
+def duplicate_modules(graph: nx.DiGraph) -> tuple[DuplicateModule, ...]:
+    """Return the modules whose node merges the imports of unrelated files.
+
+    The graph has one node per module name, so ``common.x`` of two services
+    is one node with the imports of both, which can form a cycle that is in
+    neither service.
+
+    A package split across folders on purpose repeats only ``__init__.py``,
+    and at most one of its folders puts code of the project in it. Such a
+    package is not reported; one whose ``__init__.py`` files import project
+    modules in several folders is.
+    """
+    duplicates: list[DuplicateModule] = []
+    initializers: dict[str, list[DuplicateModule]] = {}
+    importing_roots: dict[str, set[Path]] = {}
+    for name in graph.nodes:
+        files = tuple(sorted(set(module_files(graph, name))))
+        if len(files) < 2:
+            continue
+        roots = tuple(sorted({_package_root(name, file) for file in files}))
+        if len(roots) < 2:
+            continue
+        duplicate = DuplicateModule(name=name, files=files, roots=roots)
+        if any(file.name != "__init__.py" for file in files):
+            duplicates.append(duplicate)
+            continue
+        package = name.split(".", 1)[0]
+        initializers.setdefault(package, []).append(duplicate)
+        importing_roots.setdefault(package, set()).update(
+            _package_root(name, Path(str(site["file"])))
+            for target in graph.successors(name)
+            for site in edge_import_sites(graph, name, target)
+        )
+    for package, found in initializers.items():
+        if len(importing_roots[package]) > 1:
+            duplicates.extend(found)
+    return tuple(sorted(duplicates, key=lambda item: item.name))
 
 
 def scope_coverage(graph: nx.DiGraph) -> ScopeCoverage:
@@ -85,6 +147,7 @@ def scope_coverage(graph: nx.DiGraph) -> ScopeCoverage:
         missed=len(pairs),
         import_roots=tuple(roots.most_common()),
         examples=tuple(examples[:_EXAMPLES_SHOWN]),
+        duplicates=duplicate_modules(graph),
     )
 
 
@@ -130,6 +193,48 @@ def format_scope_coverage(coverage: ScopeCoverage, project_root: Path) -> list[s
     lines.append(
         "If those files are not part of this project (vendored code, for example), "
         "leave them out with --exclude or `exclude` in archetype.toml."
+    )
+    return lines
+
+
+def format_duplicate_modules(
+    duplicates: tuple[DuplicateModule, ...], project_root: Path
+) -> list[str]:
+    """Describe the modules ``duplicate_modules()`` found and how to separate them.
+
+    The first line is the headline; the caller prefixes it with ``Warning:``.
+    """
+    one = len(duplicates) == 1
+    lines = [
+        f"{len(duplicates)} module {'name is' if one else 'names are'} used in more than one "
+        "folder. Archetype treats files with the same module name as one module and combines "
+        "their imports, so it can report cycles and other violations that are in none of them.",
+    ]
+    for duplicate in duplicates[:_EXAMPLES_SHOWN]:
+        files = [_display_path(str(file), project_root) for file in duplicate.files]
+        shown = ", ".join(files[:_EXAMPLES_SHOWN])
+        if len(files) > _EXAMPLES_SHOWN:
+            shown += f" and {len(files) - _EXAMPLES_SHOWN} more"
+        lines.append(f"  {duplicate.name}: {shown}")
+    if len(duplicates) > _EXAMPLES_SHOWN:
+        lines.append(f"  ... and {len(duplicates) - _EXAMPLES_SHOWN} more")
+
+    # ``services/a/src`` is checked by running archetype on ``services/a``.
+    projects = {
+        root.parent if root.name in {"src", "lib"} else root
+        for duplicate in duplicates
+        for root in duplicate.roots
+    }
+    if project_root.resolve() not in projects:
+        example = _display_path(str(min(projects)), project_root)
+        argument = f'"{example}"' if " " in example else example
+        lines.append(
+            f"Fix: check each project separately (archetype check {argument}), with its own "
+            "architecture.py. See https://archetype-py.com/monorepo/"
+        )
+    lines.append(
+        "If one of the copies is not part of this project, leave it out with --exclude or "
+        "`exclude` in archetype.toml."
     )
     return lines
 

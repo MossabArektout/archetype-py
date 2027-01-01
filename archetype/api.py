@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TypeVar, cast
 
 from archetype.analysis.coverage import (
+    format_duplicate_modules,
     format_unanalyzed_packages,
     require_modules,
     require_scope_coverage,
@@ -220,7 +221,10 @@ def run(
         packages=packages,
     )
     require_modules(project.graph, project_root, packages)
-    require_scope_coverage(project.graph, project_root)
+    coverage = require_scope_coverage(project.graph, project_root)
+    if coverage.duplicates:
+        message = "\n".join(format_duplicate_modules(coverage.duplicates, project_root))
+        print(f"Warning: {message}", file=sys.stderr)
     unanalyzed = unanalyzed_packages(
         project_root, exclude_patterns=effective_exclude, packages=packages
     )

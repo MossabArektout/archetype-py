@@ -22,6 +22,11 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- Archetype warns when files in several folders have the same module name, such
+  as `common.x` in two services of a monorepo (#235). It treats them as one
+  module, so it can report a cycle that is in neither service. The warning
+  lists the names and suggests checking each service separately; it fails the
+  run under `--strict`. Packages split across folders on purpose don't warn.
 - `@since` filters old violations when combined with `@warn` or
   `@escalate`, regardless of decorator order (#243).
 - `classes_in()`, `functions_in()`, and `public_api()` now suppress
