@@ -22,6 +22,8 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- `archetype check` keeps long violation file paths and line numbers on one
+  line when text output is redirected to a file, pipe or CI log (#254).
 - Archetype warns when files in several folders have the same module name, such
   as `common.x` in two services of a monorepo (#235). It treats them as one
   module, so it can report a cycle that is in neither service. The warning
