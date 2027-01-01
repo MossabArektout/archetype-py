@@ -12,7 +12,7 @@
 archetype-py is an architecture testing tool that helps Python teams stop unwanted dependencies between modules before they merge. You write rules like "the API layer must not import the database" as plain Python functions, and CI fails with the exact file and line when someone breaks one.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MossabArektout/archetype-py/main/assets/demo-map.gif" alt="Interactive import map of Dify's backend: clicking the module libs.workspace_permission shows that 3 modules import it, then Show impact highlights the 1,455 modules a change to it can affect" width="800">
+  <img src="https://raw.githubusercontent.com/MossabArektout/archetype-py/main/assets/demo-map.gif" alt="Diagram of the packages in Dify's backend and the imports between them. Searching for the module libs.workspace_permission shows that 3 modules import it, then Show impact lists the 1,455 modules a change to it can affect, and why" width="800">
 </p>
 
 <p align="center"><em>Dify's backend, 3,300 modules. Only 3 import this file directly, but a change to it can affect 1,455.<br>Make this map of your own project with <code>archetype graph . --format html &gt; graph.html</code></em></p>
