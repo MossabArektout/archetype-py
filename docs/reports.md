@@ -144,14 +144,19 @@ archetype graph . --format dot | dot -Tsvg > graph.svg
 
 HTML output is one page that works offline: it loads nothing from the network, so you can attach it to a CI run or open it from disk.
 
-The page is a map of your project. Each package is a box with its modules inside, and packages sit above the ones they import: entry points at the top, the code everything relies on at the bottom. A project with a single package gets one row of modules per level instead.
+The page opens with a **diagram** of your packages. Each package is above the ones it imports, except in cycles, and thicker arrows stand for more imports. A dashed blue arrow goes back up: it closes a cycle. A label such as **3 in** means that three packages import it. In a large project, the diagram shows the packages with the most imports between them and their strongest connections. It says how many connections it draws, and lists the other packages below. Packages whose names start the same way can share a box, such as `plugins_db_*`. A project with a single package gets a diagram of modules instead.
 
-- **See one module's imports:** point at it. What it imports turns blue, and what imports it turns amber. Click it to keep that view and list both in the side panel, with the file and line of each import. Click a name in the list to go to that module, and press Escape to go back.
-- **See what a change can affect:** click a module, then **Show impact** in the side panel. Every module that imports it, directly or through others, lights up, lighter with each step away. Click one of them to see the chain of imports that connects the two. This follows imports, so it shows what could break, not what will. Imports for type checking only are left out. For a package's `__init__.py`, modules that only import something inside the package are not counted, even though Python runs that file for them too.
-- **Find a module:** type part of its name, then press Enter to go to the first match. Enter again goes to the next one, Shift+Enter to the previous one, and so do the arrow buttons. `/` moves to the search box.
-- **See what matters first:** with nothing selected, the side panel lists the imports that break a rule (with `--highlight-violations`) and the modules imported the most.
+- **Know where to start:** the side panel lists the modules imported the most, and the packages that import each other.
+- **See one package:** click it. What imports it is on the left, what it imports is on the right. Click one of those to list the imports between the two, with the file and line of each.
+- **See one module:** click it in a package, in the side panel, or in the search results. Its imports are drawn the same way. When there are too many to read, they are grouped by package: click a package to see its modules.
+- **Go back:** use the path at the top, or press Escape.
+- **See what a change can affect:** open a module, then click **Show impact** in the side panel. Three columns show the modules that import it directly, through one other module, and through two or more. Click one of them to see the chain of imports that connects the two. This follows imports, so it shows what could break, not what will. Imports for type checking only are left out. For a package's `__init__.py`, modules that only import something inside the package are not counted, even though Python runs that file for them too.
+- **Find a module:** press `/` and type part of its name. Press Enter to go to the first match, or pick one with the arrow keys. Enter again goes to the next one, Shift+Enter to the previous one.
+- **See what breaks a rule:** with `--highlight-violations`, the side panel starts with the list of imports that break a rule, and they are drawn in red.
 
-With 100 imports or more, only the arrows that break a rule are drawn at first. **Show all arrows** draws the rest, and **Reset view** goes back to the start.
+**All modules** switches to a map of every module. Inside a package, the more modules import a module, the larger it is. The color is also stronger the more modules import it, and that compares across the whole project. Scroll to zoom, drag to move, and click the name of a package to fill the window with it. When there is no room to name every module, the ones imported the least share a block such as **+12 more**. Selecting a module colors what it imports blue and what imports it amber, and **Show impact** spreads over the whole map. On a phone, the page opens with this map.
+
+With the keyboard, press Tab to reach the diagram or the map. On the map, the arrow keys move between modules, Enter selects one, and `+`, `-` and `0` zoom. The page follows the light or dark theme of your system, and a button switches between them.
 
 ```bash
 archetype graph . --format html > graph.html

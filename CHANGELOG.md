@@ -15,6 +15,12 @@
   folder that archetype created and that holds nothing else.
 
 ### Changed
+- The page of `archetype graph --format html` has a new design. It opens with a
+  diagram of the packages, each one above what it imports, with cycles marked.
+  Click a package, then a module, to see what it imports and what imports it.
+  A side panel lists the modules to start with and the packages that import each
+  other. **All modules** shows a map of every module, where the ones imported
+  the most are the largest. There is also a button for light and dark.
 - `archetype migrate import-linter` writes one rule per `forbidden` contract
   (#245). It checks every source and target pair and collects all violations.
   After regenerating the file, select the contract with `--rule "<contract name>"`.
