@@ -91,6 +91,69 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
         candidates.append((child, python_file_count))
 
     if not candidates:
+        # Namespace packages and nested src layouts have no __init__.py at
+        # the project root. Reuse the same module discovery as the analyzer.
+        from archetype.analysis.imports import (
+            MODULE_FILES_KEY,
+            ImportGraphBuildError,
+            build_import_graph,
+        )
+
+        try:
+            graph = build_import_graph(root, packages=())
+        except ImportGraphBuildError:
+            # The command's analysis step reports source errors with context.
+            graph = None
+        files_by_package: dict[str, set[str]] = {}
+        for module, data in graph.nodes(data=True) if graph is not None else ():
+            for file in data.get(MODULE_FILES_KEY, ()):
+                path = Path(file)
+                if not path.is_relative_to(root):
+                    continue
+                relative = path.relative_to(root)
+                if (
+                    relative.parts[0].lower() in _EXCLUDED_TOP_LEVEL_DIRS
+                    or _is_test_file(path)
+                    or any(part.lower() in {"tests", "test"} for part in relative.parts)
+                ):
+                    continue
+                files_by_package.setdefault(module.split(".", 1)[0], set()).add(file)
+        if files_by_package:
+            names = sorted(
+                files_by_package, key=lambda name: (-len(files_by_package[name]), name)
+            )
+            package = names[0]
+            modules = [
+                name
+                for name in graph
+                if name == package or name.startswith(package + ".")
+            ]
+            layers = [
+                f"{package}.{layer}"
+                for _, group in _LAYER_GROUPS
+                for layer in group
+                if any(
+                    name == f"{package}.{layer}"
+                    or name.startswith(f"{package}.{layer}.")
+                    for name in modules
+                )
+            ]
+            internal = sorted(
+                {
+                    ".".join(name.split(".")[: name.split(".").index("internal") + 1])
+                    for name in modules
+                    if "internal" in name.split(".")[1:]
+                }
+            )
+            return {
+                "top_level_package": package,
+                "detected_layers": layers,
+                "has_internal": bool(internal),
+                "internal_paths": internal,
+                "total_python_files": len(set().union(*files_by_package.values())),
+                "layout": "namespace",
+                "package_candidates": names,
+            }
         return {
             "top_level_package": None,
             "detected_layers": [],
@@ -201,6 +264,8 @@ def generate_architecture_py(structure: dict[str, object]) -> str:
         layout_line = f"# Detected layout: src (package found at src/{top_level_package})"
     elif layout == "flat" and isinstance(top_level_package, str):
         layout_line = f"# Detected layout: flat (package found at {top_level_package}/)"
+    elif layout == "namespace" and isinstance(top_level_package, str):
+        layout_line = f"# Detected layout: namespace (package {top_level_package})"
     else:
         layout_line = "# Detected layout: unknown (package not detected)"
 

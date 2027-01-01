@@ -138,6 +138,20 @@ def test_detect_project_structure_returns_unknown_layout_when_no_package_found(
     }
 
 
+def test_namespace_packages_in_nested_src_roots_are_detected(tmp_path: Path) -> None:
+    _write(tmp_path / "pkg-a" / "src" / "acme" / "api" / "__init__.py")
+    _write(tmp_path / "pkg-b" / "src" / "acme" / "services" / "__init__.py")
+    _write(tmp_path / "tests" / "test_example.py")
+
+    structure = detect_project_structure(tmp_path)
+
+    assert structure["layout"] == "namespace"
+    assert structure["top_level_package"] == "acme"
+    assert structure["total_python_files"] == 2
+    assert set(structure["detected_layers"]) == {"acme.api", "acme.services"}
+    assert "no_cycles('acme')" in generate_architecture_py(structure)
+
+
 def test_detect_project_structure_selects_largest_src_package_when_multiple_exist(
     tmp_path: Path,
 ) -> None:
