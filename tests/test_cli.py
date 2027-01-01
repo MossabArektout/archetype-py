@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -89,6 +90,46 @@ def test_cli_shows_full_dependency_path(
     violation = json.loads(sarif_result.output)["runs"][0]["results"][0]
     assert violation["message"] == {"text": f"no-transitive-dependency: {path}"}
     assert violation["properties"]["target"] == f"myapp.{modules[-1]}"
+
+
+@pytest.mark.parametrize("force_color", [False, True])
+def test_cli_preserves_long_violation_locations_in_redirected_output(
+    tmp_path: Path, force_color: bool
+) -> None:
+    package = tmp_path / "myapp"
+    package.mkdir()
+    module = "module_" + "a" * 100
+    source = package / f"{module}.py"
+    source.write_text("import myapp.target\n", encoding="utf-8")
+    (package / "target.py").write_text("", encoding="utf-8")
+    (tmp_path / "architecture.py").write_text(
+        "from archetype import imports, rule, warn\n"
+        "@rule('blocked')\n"
+        "def blocked():\n"
+        f"    imports('myapp.{module}').must_not_import('myapp.target')\n"
+        "@rule('warned')\n"
+        "@warn\n"
+        "def warned():\n"
+        f"    imports('myapp.{module}').must_not_import('myapp.target')\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(
+        cli,
+        ["check", str(tmp_path), "--no-cache"],
+        env={
+            "COLUMNS": "80",
+            "FORCE_COLOR": "1" if force_color else None,
+            "NO_COLOR": None,
+            "TTY_COMPATIBLE": None,
+        },
+    )
+
+    assert result.exit_code == 1, result.output
+    location = f"    - myapp/{source.name}:1"
+    output = click.unstyle(result.output)
+    assert output.splitlines().count(location) == 2
+    assert "1 failed, 1 warned" in output
 
 
 def _write_quiet_mode_fixture(project_path: Path) -> None:
