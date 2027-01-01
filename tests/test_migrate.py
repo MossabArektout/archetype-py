@@ -999,3 +999,44 @@ def test_cli_fails_clearly(
     assert result.exit_code == 1
     assert message in result.output
     assert not (tmp_path / "architecture.py").exists()
+
+
+def test_cli_notes_init_following_when_migrated_forbidden_rule_fails_via_package_init(
+    tmp_path: Path, write_modules
+) -> None:
+    write_modules(
+        tmp_path,
+        {
+            "app": "",
+            "app.a": "from app.b.leaf import x\n",
+            "app.a.sub": "",
+            "app.b": "from app.b.other import y\n",
+            "app.b.leaf": "x = 1\n",
+            "app.b.other": "import app.c\ny = 1\n",
+            "app.c": "",
+            "app.c.sub": "",
+        },
+    )
+    (tmp_path / "setup.cfg").write_text(
+        textwrap.dedent(
+            """
+            [importlinter]
+            root_package = app
+
+            [importlinter:contract:1]
+            name = A must not import C
+            type = forbidden
+            source_modules =
+                app.a
+            forbidden_modules =
+                app.c
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(cli, ["migrate", "import-linter", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "failing: A must not import C (1 violation)" in result.output
+    assert "__init__.py" in result.output

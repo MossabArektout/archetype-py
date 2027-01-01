@@ -1449,7 +1449,12 @@ def _echo_template_info(template: templates.Template) -> None:
     )
 
 
-def _echo_template_results(results: list[RuleResult], path: Path) -> None:
+def _echo_template_results(
+    results: list[RuleResult],
+    path: Path,
+    *,
+    note_init_following: bool = False,
+) -> None:
     failing = [result for result in results if not result.passed and not result.warned]
     warned = [result for result in results if result.warned]
     passing = len(results) - len(failing) - len(warned)
@@ -1468,6 +1473,12 @@ def _echo_template_results(results: list[RuleResult], path: Path) -> None:
             detail = "; ".join(result.violation_context) or "see archetype check"
         click.echo(f"  {label}: {result.name} ({detail})")
     if failing:
+        if note_init_following:
+            click.echo(
+                "Note: archetype also follows package __init__.py files above imported "
+                "submodules, so indirect chains through __init__.py can fail even when "
+                "import-linter passed."
+            )
         click.echo(
             f"Run archetype check {path} to see each violation. Fix them, adjust the rules "
             "to your layout, or mark a rule @warn while you migrate."
@@ -1787,7 +1798,11 @@ def migrate_import_linter(path: Path, config_file: Path | None, dry_run: bool) -
             "archetype skips them; set include_type_checking_imports = true to check them."
         )
 
-    _echo_template_results(migrate.check_migration(migration, project_path), path)
+    _echo_template_results(
+        migrate.check_migration(migration, project_path),
+        path,
+        note_init_following=True,
+    )
     raise SystemExit(0)
 
 
