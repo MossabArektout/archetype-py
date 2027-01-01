@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -126,8 +127,9 @@ def test_cli_preserves_long_violation_locations_in_redirected_output(
 
     assert result.exit_code == 1, result.output
     location = f"    - myapp/{source.name}:1"
-    assert result.output.splitlines().count(location) == 2
-    assert "1 failed, 1 warned" in result.output
+    output = click.unstyle(result.output)
+    assert output.splitlines().count(location) == 2
+    assert "1 failed, 1 warned" in output
 
 
 def _write_quiet_mode_fixture(project_path: Path) -> None:
