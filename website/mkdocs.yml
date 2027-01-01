@@ -57,6 +57,7 @@ nav:
   - Project:
       - Changelog: changelog.md
       - Contributing: contributing.md
+      - Contributors: contributors.md
       - Code of conduct: code-of-conduct.md
       - Security: security.md
       - License: license.md
