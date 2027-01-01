@@ -15,6 +15,8 @@
   folder that archetype created and that holds nothing else.
 
 ### Changed
+- `archetype migrate import-linter` notes that archetype follows package
+  `__init__.py` files above imported submodules when checking indirect imports.
 - `archetype migrate import-linter` writes one rule per `forbidden` contract
   (#245). It checks every source and target pair and collects all violations.
   After regenerating the file, select the contract with `--rule "<contract name>"`.
