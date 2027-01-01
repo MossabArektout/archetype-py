@@ -15,6 +15,8 @@
   folder that archetype created and that holds nothing else.
 
 ### Changed
+- `archetype migrate import-linter` notes that archetype follows package
+  `__init__.py` files above imported submodules when checking indirect imports.
 - The page of `archetype graph --format html` has a new design. It opens with a
   diagram of the packages, each one above what it imports, with cycles marked.
   Click a package, then a module, to see what it imports and what imports it.
