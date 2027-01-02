@@ -30,6 +30,7 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- Group totals include warnings and skips and count hidden rules in `--quiet` mode (#266).
 - Project template folders, whose name contains `{{` or `{%`, such as
   `{{ cookiecutter.repo_name }}`, are skipped (#255). Python can't import them,
   and a template file that isn't valid Python used to stop the whole run.

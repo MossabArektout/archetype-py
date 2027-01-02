@@ -187,18 +187,21 @@ def _group_results(results: list[RuleResult]) -> list[tuple[str | None, list[Rul
     return [(key, grouped[key]) for key in ordered_keys]
 
 
-def _group_passed(results: list[RuleResult]) -> int:
-    return sum(1 for result in results if result.passed and not result.skipped)
-
-
-def _group_failed(results: list[RuleResult]) -> int:
-    return sum(
-        1 for result in results if not result.passed and not result.warned and not result.timed_out
-    )
-
-
-def _group_timed_out(results: list[RuleResult]) -> int:
-    return sum(1 for result in results if result.timed_out)
+def _format_group_totals(results: list[RuleResult]) -> str:
+    skipped = sum(1 for result in results if result.skipped)
+    warned = sum(1 for result in results if result.warned)
+    timed_out = sum(1 for result in results if result.timed_out)
+    passed = sum(1 for result in results if result.passed and not result.skipped)
+    failed = len(results) - passed - warned - skipped - timed_out
+    totals = f"  {passed} passed, {failed} failed"
+    if warned:
+        totals += f", {warned} warned"
+    if skipped:
+        totals += f", {skipped} skipped"
+    if timed_out:
+        label = "timeout" if timed_out == 1 else "timeouts"
+        totals += f", {timed_out} {label}"
+    return totals
 
 
 def _format_timeout_seconds(timeout_seconds: float | None) -> str:
@@ -321,15 +324,7 @@ def format_results(
             if not quiet:
                 lines.extend(_allowed_lines(result))
 
-        timeout_segment = ""
-        group_timed_out = _group_timed_out(visible_group_results)
-        if group_timed_out > 0:
-            label = "timeout" if group_timed_out == 1 else "timeouts"
-            timeout_segment = f", {group_timed_out} {label}"
-        lines.append(
-            f"  {_group_passed(visible_group_results)} passed, "
-            f"{_group_failed(visible_group_results)} failed{timeout_segment}"
-        )
+        lines.append(_format_group_totals(group_results))
         rendered_sections += 1
 
     timeout_summary = ""
@@ -889,17 +884,7 @@ def print_results(
             if not quiet:
                 _print_allowed(console, result)
 
-        timeout_segment = ""
-        group_timed_out = _group_timed_out(visible_group_results)
-        if group_timed_out > 0:
-            label = "timeout" if group_timed_out == 1 else "timeouts"
-            timeout_segment = f", {group_timed_out} {label}"
-        console.print(
-            "[bold]"
-            f"  {_group_passed(visible_group_results)} passed, "
-            f"{_group_failed(visible_group_results)} failed{timeout_segment}"
-            "[/bold]"
-        )
+        console.print(f"[bold]{_format_group_totals(group_results)}[/bold]")
         rendered_sections += 1
 
     timeout_summary = ""

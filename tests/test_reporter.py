@@ -875,3 +875,17 @@ def test_sarif_warning_rule_crashes_warn_but_timeouts_fail(tmp_path: Path) -> No
     crash, slow = report["runs"][0]["results"]
     assert crash["level"] == "warning"
     assert slow["level"] == "error"
+
+
+@pytest.mark.parametrize("renderer", ["format", "print"])
+@pytest.mark.parametrize("quiet", [False, True])
+def test_group_totals_include_hidden_rules(
+    renderer: str, quiet: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = _render_output(renderer, _results_fixture(), quiet=quiet, capsys=capsys)
+    lines = [line.strip() for line in output.splitlines()]
+
+    assert "1 passed, 1 failed, 1 warned, 1 skipped" in lines
+    assert "0 passed, 0 failed, 1 warned" in lines
+    if not quiet:
+        assert "1 passed, 0 failed" in lines
