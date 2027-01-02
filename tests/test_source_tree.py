@@ -48,6 +48,27 @@ def test_walk_skips_ignored_and_hidden_directories(tmp_path: Path) -> None:
     assert tree.directories == [("app",)]
 
 
+@pytest.mark.parametrize(
+    "folder",
+    ["{{ cookiecutter.repo_name }}", "{{cookiecutter.repo_name}}", "{% if docs %}docs{% endif %}"],
+)
+def test_walk_skips_template_directories(tmp_path: Path, folder: str) -> None:
+    _write(tmp_path, {"app/a.py": "", f"app/{folder}/src/x.py": "", f"{folder}/y.py": ""})
+
+    tree = scan_source_tree(tmp_path)
+
+    assert [file.parts for file in tree.files] == [("app", "a.py")]
+    assert tree.directories == [("app",)]
+
+
+def test_walk_keeps_other_directories_that_are_not_identifiers(tmp_path: Path) -> None:
+    _write(tmp_path, {"opentelemetry-api/src/a.py": "", "{single}/b.py": ""})
+
+    files = {file.parts for file in scan_source_tree(tmp_path).files}
+
+    assert files == {("opentelemetry-api", "src", "a.py"), ("{single}", "b.py")}
+
+
 def test_files_under_returns_only_that_directory(tmp_path: Path) -> None:
     _write(tmp_path, {"a/x.py": "", "a/b/y.py": "", "ab/z.py": "", "c.py": ""})
     tree = scan_source_tree(tmp_path)

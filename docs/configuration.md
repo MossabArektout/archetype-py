@@ -101,7 +101,7 @@ Patterns are matched against paths relative to the project root, with `/` as the
 | `/src/myapp/legacy` | That exact path and everything under it. |
 | `*/generated/*.py` | Paths matching the wildcard. `*`, `?` and `[...]` work as in shell globs. |
 
-Hidden folders (any name starting with a dot, such as `.venv`, `.github` or `.tox`) and `venv`, `env`, `__pycache__` and `node_modules` are always skipped, so you don't need to list them.
+Hidden folders (any name starting with a dot, such as `.venv`, `.github` or `.tox`) and `venv`, `env`, `__pycache__` and `node_modules` are always skipped, and so are project template folders whose name contains `{{` or `{%`, such as `{{ cookiecutter.repo_name }}`. You don't need to list them.
 
 ### `format`
 

@@ -91,6 +91,14 @@ def test_namespace_packages_are_scanned(tmp_path: Path) -> None:
     assert "acme.billing.api" in graph.nodes
 
 
+def test_template_folders_are_not_in_the_detected_scope(tmp_path: Path) -> None:
+    for folder in ("shop", "{{ cookiecutter.repo_name }}"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "__init__.py").write_text("", encoding="utf-8")
+
+    assert resolve_packages(tmp_path, []) == ["shop"]
+
+
 def test_configured_packages_are_parsed(tmp_path: Path) -> None:
     root = _flat_project(
         tmp_path,
