@@ -30,6 +30,10 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- Poetry `packages` entries with file glob patterns such as `app/**/*.py`
+  now keep only the path before the first wildcard (`app`), and patterns
+  with nothing before the wildcard (`**/*.py`) leave the scope unrestricted
+  (#262).
 - Project template folders, whose name contains `{{` or `{%`, such as
   `{{ cookiecutter.repo_name }}`, are skipped (#255). Python can't import them,
   and a template file that isn't valid Python used to stop the whole run.

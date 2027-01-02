@@ -406,6 +406,28 @@ def _package_names_in_build_value(raw: object) -> list[str]:
     return names
 
 
+def _poetry_package_names(raw: object) -> tuple[list[str], bool]:
+    """Extract package names from Poetry ``packages`` entries, trimming wildcards."""
+    names: list[str] = []
+    uncertain = False
+    for raw_name in _package_names_in_build_value(raw):
+        normalized = raw_name.strip().replace("\\", "/").lstrip("/")
+        if not normalized:
+            continue
+        wildcard_positions = [
+            pos for ch in ("*", "?", "[") if (pos := normalized.find(ch)) != -1
+        ]
+        if wildcard_positions:
+            prefix = normalized[: min(wildcard_positions)].rstrip("/")
+            if not prefix:
+                uncertain = True
+                continue
+            names.append(prefix)
+        else:
+            names.append(normalized)
+    return names, uncertain
+
+
 def _detect_packages_from_pyproject(project_root: Path) -> tuple[list[str], bool]:
     """Return declared package names and whether detection was uncertain."""
     pyproject_path = project_root.resolve() / "pyproject.toml"
@@ -457,7 +479,9 @@ def _detect_packages_from_pyproject(project_root: Path) -> tuple[list[str], bool
 
     poetry = tool.get("poetry")
     if isinstance(poetry, dict) and "packages" in poetry:
-        found.extend(_package_names_in_build_value(poetry["packages"]))
+        poetry_names, poetry_uncertain = _poetry_package_names(poetry["packages"])
+        found.extend(poetry_names)
+        uncertain = uncertain or poetry_uncertain
 
     uv = tool.get("uv")
     if isinstance(uv, dict):
