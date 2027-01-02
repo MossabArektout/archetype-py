@@ -28,14 +28,26 @@ _IGNORED_DIRS = {
 }
 
 
+def is_template_dir(name: str) -> bool:
+    """Return whether a directory name is a project template placeholder.
+
+    Cookiecutter and Copier name folders ``{{ cookiecutter.repo_name }}`` or
+    ``{% if docs %}docs{% endif %}``. Other names that are not identifiers,
+    such as ``opentelemetry-api``, can hold real packages and do not count.
+    """
+    return "{{" in name or "{%" in name
+
+
 def is_ignored_dir(name: str) -> bool:
     """Return whether a directory is skipped while looking for modules.
 
     Besides the fixed list, every hidden directory (``.github``, ``.semgrep``,
     ``.claude`` ...) is skipped: a name starting with a dot cannot be imported,
     so the files inside are scripts or tool config, not modules of the project.
+    Template folders cannot be imported either, and the files inside are often
+    not valid Python until the template is filled in.
     """
-    return name in _IGNORED_DIRS or name.startswith(".")
+    return name in _IGNORED_DIRS or name.startswith(".") or is_template_dir(name)
 
 
 @dataclass(frozen=True, slots=True)

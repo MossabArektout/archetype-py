@@ -7,6 +7,7 @@ import sys
 import uuid
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from archetype.check import cli
@@ -136,6 +137,23 @@ def test_detect_project_structure_returns_unknown_layout_when_no_package_found(
         "layout": "unknown",
         "package_candidates": [],
     }
+
+
+@pytest.mark.parametrize("container", ["", "src"])
+def test_detect_project_structure_ignores_template_folders(
+    tmp_path: Path, container: str
+) -> None:
+    root = tmp_path / container
+    _write(root / "shop" / "__init__.py")
+    for template in (root / "{{ cookiecutter.slug }}", root / "shop" / "{{ cookiecutter.slug }}"):
+        _write(template / "__init__.py")
+        _write(template / "internal" / "core.py")
+
+    structure = detect_project_structure(tmp_path)
+
+    assert structure["package_candidates"] == ["shop"]
+    assert structure["total_python_files"] == 1
+    assert structure["internal_paths"] == []
 
 
 def test_detect_project_structure_selects_largest_src_package_when_multiple_exist(

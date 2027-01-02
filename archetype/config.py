@@ -9,6 +9,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from archetype.analysis.source_tree import is_template_dir
+
 
 @dataclass(frozen=True)
 class CheckConfig:
@@ -515,6 +517,8 @@ def _scope_names(root: Path, *, project_root: Path) -> list[str]:
         ):
             continue
         if child.is_dir():
+            if is_template_dir(child.name):
+                continue
             if root == project_root and (
                 child.name == "src" or (child.name == "lib" and _is_container_dir(child))
             ):

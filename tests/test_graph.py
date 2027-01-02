@@ -229,6 +229,19 @@ def test_build_import_graph_skips_hidden_directories(tmp_path: Path) -> None:
     assert set(graph.nodes) == {"myapp", "myapp.core"}
 
 
+def test_build_import_graph_skips_template_directories(tmp_path: Path) -> None:
+    template = tmp_path / "shop" / "templates" / "{{ cookiecutter.repo_name }}"
+    template.mkdir(parents=True)
+    (tmp_path / "shop" / "__init__.py").write_text("", encoding="utf-8")
+    (template / "conf.py").write_text(
+        "import {{ cookiecutter.python_package }}\n", encoding="utf-8"
+    )
+
+    graph = build_import_graph(tmp_path)
+
+    assert set(graph.nodes) == {"shop"}
+
+
 def test_build_import_graph_analyzes_a_project_inside_a_hidden_directory(tmp_path: Path) -> None:
     project = tmp_path / ".local" / "project"
     package = project / "myapp"

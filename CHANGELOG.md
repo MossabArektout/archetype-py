@@ -30,6 +30,9 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- Project template folders, whose name contains `{{` or `{%`, such as
+  `{{ cookiecutter.repo_name }}`, are skipped (#255). Python can't import them,
+  and a template file that isn't valid Python used to stop the whole run.
 - `archetype check` keeps long violation file paths and line numbers on one
   line when text output is redirected to a file, pipe or CI log (#254).
 - Archetype warns when files in several folders have the same module name, such

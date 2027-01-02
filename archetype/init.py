@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from archetype.analysis.source_tree import is_template_dir
+
 _EXCLUDED_TOP_LEVEL_DIRS = {"tests", "test", "docs", "doc", "scripts", "build"}
 _LAYER_GROUPS = [
     ("top", ["api", "views", "routes", "handlers", "endpoints"]),
@@ -25,6 +27,8 @@ def _iter_python_files(package_root: Path) -> list[Path]:
             continue
         if any(part.lower() in {"tests", "test"} for part in path.parts):
             continue
+        if any(is_template_dir(part) for part in path.relative_to(package_root).parts[:-1]):
+            continue
         if _is_test_file(path):
             continue
         files.append(path)
@@ -39,7 +43,7 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
     src_candidates: list[tuple[Path, int]] = []
     if src_root.is_dir():
         for child in src_root.iterdir():
-            if not child.is_dir():
+            if not child.is_dir() or is_template_dir(child.name):
                 continue
             if not (child / "__init__.py").is_file():
                 continue
@@ -65,6 +69,8 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
             if "__pycache__" in directory.parts:
                 continue
             relative = directory.relative_to(package_root)
+            if any(is_template_dir(part) for part in relative.parts):
+                continue
             module_path = ".".join([package_name, *relative.parts])
             internal_paths.append(module_path)
 
@@ -81,7 +87,7 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
 
     candidates: list[tuple[Path, int]] = []
     for child in root.iterdir():
-        if not child.is_dir():
+        if not child.is_dir() or is_template_dir(child.name):
             continue
         if child.name in _EXCLUDED_TOP_LEVEL_DIRS:
             continue
@@ -119,6 +125,8 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
         if "__pycache__" in directory.parts:
             continue
         relative = directory.relative_to(package_root)
+        if any(is_template_dir(part) for part in relative.parts):
+            continue
         module_path = ".".join([package_name, *relative.parts])
         internal_paths.append(module_path)
 
