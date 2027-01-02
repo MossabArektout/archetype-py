@@ -176,6 +176,7 @@ def test_hatch_lib_layout_keeps_the_package_modules(tmp_path: Path) -> None:
     graph = build_import_graph(root)
 
     assert set(graph.nodes) == {"myapp", "myapp.api", "myapp.db"}
+    assert graph.has_edge("myapp.api", "myapp.db")
 
 
 def test_poetry_file_glob_include_discovers_package_modules(tmp_path: Path) -> None:
