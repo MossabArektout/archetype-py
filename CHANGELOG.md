@@ -30,6 +30,10 @@
   existing baselines again with `--write-baseline`.
 
 ### Fixed
+- A file pattern in Poetry's `include`, such as `app/**/*.py`, is read as the
+  package `app` (#262). Before, no modules were found and `archetype check`
+  stopped with an error. A pattern that names no package, such as `**/*.py`,
+  leaves the scope unrestricted.
 - Project template folders, whose name contains `{{` or `{%`, such as
   `{{ cookiecutter.repo_name }}`, are skipped (#255). Python can't import them,
   and a template file that isn't valid Python used to stop the whole run.

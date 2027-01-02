@@ -406,6 +406,37 @@ def _package_names_in_build_value(raw: object) -> list[str]:
     return names
 
 
+def _poetry_package_path(include: str) -> str | None:
+    """Return the package path of a Poetry ``include``, which may be a file pattern.
+
+    ``app/**/*.py`` -> ``app``. Returns ``None`` when the pattern names no
+    package, such as ``**/*.py`` or ``src/**/*.py``.
+    """
+    parts = [
+        part
+        for part in include.strip().replace("\\", "/").split("/")
+        if part not in {"", "."}
+    ]
+    wildcard = next(
+        (i for i, part in enumerate(parts) if any(char in part for char in "*?[")),
+        None,
+    )
+    if wildcard is None:
+        return include
+    before = parts[:wildcard]
+    if before and before not in (["src"], ["lib"]):
+        return "/".join(before)
+    # ``app*`` names a package by prefix; ``_normalize_packages`` handles it.
+    prefix = parts[wildcard].rstrip("*")
+    if (
+        wildcard == len(parts) - 1
+        and prefix
+        and not any(char in prefix for char in "*?[")
+    ):
+        return "/".join(parts)
+    return None
+
+
 def _detect_packages_from_pyproject(project_root: Path) -> tuple[list[str], bool]:
     """Return declared package names and whether detection was uncertain."""
     pyproject_path = project_root.resolve() / "pyproject.toml"
@@ -457,7 +488,13 @@ def _detect_packages_from_pyproject(project_root: Path) -> tuple[list[str], bool
 
     poetry = tool.get("poetry")
     if isinstance(poetry, dict) and "packages" in poetry:
-        found.extend(_package_names_in_build_value(poetry["packages"]))
+        for include in _package_names_in_build_value(poetry["packages"]):
+            package_path = _poetry_package_path(include)
+            if package_path is None:
+                # The pattern can match any package; leave the scope unrestricted.
+                uncertain = True
+            else:
+                found.append(package_path)
 
     uv = tool.get("uv")
     if isinstance(uv, dict):

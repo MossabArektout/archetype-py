@@ -134,6 +134,18 @@ def test_invalid_packages_value_is_reported(tmp_path: Path) -> None:
             ["myapp"],
         ),
         ('[tool.poetry]\npackages = [{ include = "myapp" }]\n', ["myapp"]),
+        ('[tool.poetry]\npackages = [{ include = "myapp/**/*.py" }]\n', ["myapp"]),
+        ('[tool.poetry]\npackages = [{ include = "src/myapp/*.py" }]\n', ["myapp"]),
+        ('[tool.poetry]\npackages = [{ include = "acme/pkg/**/*" }]\n', ["acme.pkg"]),
+        ('[tool.poetry]\npackages = [{ include = "myapp/api*.py" }]\n', ["myapp"]),
+        ('[tool.poetry]\npackages = [{ include = "myapp*" }]\n', ["myapp"]),
+        ('[tool.poetry]\npackages = [{ include = "src/myapp*" }]\n', ["myapp"]),
+        ('[tool.poetry]\npackages = [{ include = "**/*.py" }]\n', []),
+        ('[tool.poetry]\npackages = [{ include = "src/**/*.py" }]\n', []),
+        (
+            '[tool.poetry]\npackages = [{ include = "myapp" }, { include = "**/*.py" }]\n',
+            [],
+        ),
         ('[tool.uv.build-backend]\nmodule-name = "myapp"\n', ["myapp"]),
         ('[tool.setuptools.packages.find]\nwhere = ["src"]\n', []),
         ('[tool.uv]\npackages = ["myapp"]\n', []),
@@ -146,6 +158,15 @@ def test_packages_detected_from_build_config(
 
     assert detect_packages_from_pyproject(tmp_path) == expected
     assert resolve_packages(tmp_path) == expected
+
+
+def test_poetry_file_pattern_finds_the_package_modules(tmp_path: Path) -> None:
+    root = _flat_project(
+        tmp_path,
+        pyproject='[tool.poetry]\npackages = [{ include = "myapp/**/*.py" }]\n',
+    )
+
+    assert set(build_import_graph(root).nodes) == {"myapp", "myapp.api", "myapp.db"}
 
 
 def test_root_scripts_do_not_appear_in_suggestions(tmp_path: Path) -> None:
