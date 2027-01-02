@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- Namespace layout detection in doctor and init respects configured exclusions and no longer builds an import graph on every check.
+
 ### Added
 - `archetype check` marks violations that come from an import inside a function
   with "(inside a function)", in the terminal and in pytest output (#213). For

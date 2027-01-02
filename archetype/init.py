@@ -31,7 +31,13 @@ def _iter_python_files(package_root: Path) -> list[Path]:
     return files
 
 
-def detect_project_structure(project_root: Path) -> dict[str, object]:
+def detect_project_structure(
+    project_root: Path,
+    *,
+    include_namespace: bool = False,
+    exclude_patterns: list[str] | None = None,
+    packages: list[str] | None = None,
+) -> dict[str, object]:
     """Detect package and architecture hints from a project root."""
     root = project_root.resolve()
 
@@ -90,7 +96,7 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
         python_file_count = len(_iter_python_files(child))
         candidates.append((child, python_file_count))
 
-    if not candidates:
+    if not candidates and include_namespace:
         # Namespace packages and nested src layouts have no __init__.py at
         # the project root. Reuse the same module discovery as the analyzer.
         from archetype.analysis.imports import (
@@ -100,7 +106,7 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
         )
 
         try:
-            graph = build_import_graph(root, packages=())
+            graph = build_import_graph(root, exclude_patterns=exclude_patterns, packages=packages or ())
         except ImportGraphBuildError:
             # The command's analysis step reports source errors with context.
             graph = None
@@ -112,7 +118,9 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
                     continue
                 relative = path.relative_to(root)
                 if (
-                    relative.parts[0].lower() in _EXCLUDED_TOP_LEVEL_DIRS
+                    len(relative.parts) < 2
+                    or module.split(".", 1)[0] not in relative.parts[:-1]
+                    or relative.parts[0].lower() in _EXCLUDED_TOP_LEVEL_DIRS
                     or _is_test_file(path)
                     or any(part.lower() in {"tests", "test"} for part in relative.parts)
                 ):
@@ -164,6 +172,12 @@ def detect_project_structure(project_root: Path) -> dict[str, object]:
             "package_candidates": [],
         }
 
+    if not candidates:
+        return {
+            "top_level_package": None, "detected_layers": [], "has_internal": False,
+            "internal_paths": [], "total_python_files": 0, "layout": "unknown",
+            "package_candidates": [],
+        }
     candidates.sort(key=lambda item: (-item[1], item[0].name))
     package_root, total_python_files = candidates[0]
     package_name = package_root.name

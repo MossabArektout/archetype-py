@@ -871,7 +871,10 @@ def doctor(path: Path) -> None:
 
     effective_excludes = config.exclude_patterns or []
     effective_packages = resolve_packages(project_path, config.packages or [])
-    structure = detect_project_structure(project_path)
+    structure = detect_project_structure(
+        project_path, include_namespace=True,
+        exclude_patterns=effective_excludes, packages=effective_packages,
+    )
     analysis_root = _analysis_root(project_path)
     package_roots = discover_package_roots(
         project_path,
@@ -1359,8 +1362,18 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
         click.echo(f"Run archetype check {path} to see them.")
         raise SystemExit(0)
 
+    try:
+        config = load_check_config(project_path)
+    except ValueError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+    structure = detect_project_structure(
+        project_path, include_namespace=True,
+        exclude_patterns=config.exclude_patterns,
+        packages=resolve_packages(project_path, config.packages or []),
+    )
     if dry_run:
-        click.echo(generate_architecture_py(detect_project_structure(project_path)), nl=False)
+        click.echo(generate_architecture_py(structure), nl=False)
         raise SystemExit(0)
 
     existing_file = find_existing_architecture_py(project_path)
@@ -1371,8 +1384,6 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
             raise SystemExit(0)
         existing_file.unlink()
 
-    structure = detect_project_structure(project_path)
-
     click.echo("\nDetected project structure:")
     layout = structure.get("layout")
     package_name = structure.get("top_level_package")
@@ -1380,6 +1391,8 @@ def init(path: Path, infer: bool, dry_run: bool) -> None:
         click.echo(f"  Layout:  src (src/{package_name})")
     elif layout == "flat" and isinstance(package_name, str):
         click.echo(f"  Layout:  flat ({package_name}/)")
+    elif layout == "namespace" and isinstance(package_name, str):
+        click.echo(f"  Layout:  namespace ({package_name})")
     else:
         click.echo("  Layout:  unknown")
     click.echo(f"  Package: {package_name if package_name is not None else 'not detected'}")

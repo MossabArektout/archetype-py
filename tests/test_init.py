@@ -143,13 +143,23 @@ def test_namespace_packages_in_nested_src_roots_are_detected(tmp_path: Path) -> 
     _write(tmp_path / "pkg-b" / "src" / "acme" / "services" / "__init__.py")
     _write(tmp_path / "tests" / "test_example.py")
 
-    structure = detect_project_structure(tmp_path)
+    structure = detect_project_structure(tmp_path, include_namespace=True)
 
     assert structure["layout"] == "namespace"
     assert structure["top_level_package"] == "acme"
     assert structure["total_python_files"] == 2
     assert set(structure["detected_layers"]) == {"acme.api", "acme.services"}
     assert "no_cycles('acme')" in generate_architecture_py(structure)
+
+
+def test_namespace_detection_respects_excludes_and_ignores_top_level_modules(tmp_path: Path) -> None:
+    _write(tmp_path / "vendor" / "src" / "vendored" / "__init__.py")
+    _write(tmp_path / "app" / "src" / "realapp" / "__init__.py")
+    _write(tmp_path / "main.py")
+    structure = detect_project_structure(tmp_path, include_namespace=True, exclude_patterns=["vendor"])
+    assert structure["top_level_package"] == "realapp"
+    assert "main" not in structure["package_candidates"]
+    assert "vendored" not in structure["package_candidates"]
 
 
 def test_detect_project_structure_selects_largest_src_package_when_multiple_exist(
