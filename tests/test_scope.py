@@ -134,6 +134,9 @@ def test_invalid_packages_value_is_reported(tmp_path: Path) -> None:
             ["myapp"],
         ),
         ('[tool.poetry]\npackages = [{ include = "myapp" }]\n', ["myapp"]),
+        ('[tool.poetry]\npackages = [{ include = "app/**/*.py" }]\n', ["app"]),
+        ('[tool.poetry]\npackages = [{ include = "src/app/**/*.py" }]\n', ["app"]),
+        ('[tool.poetry]\npackages = [{ include = "**/*.py" }]\n', []),
         ('[tool.uv.build-backend]\nmodule-name = "myapp"\n', ["myapp"]),
         ('[tool.setuptools.packages.find]\nwhere = ["src"]\n', []),
         ('[tool.uv]\npackages = ["myapp"]\n', []),
@@ -174,6 +177,39 @@ def test_hatch_lib_layout_keeps_the_package_modules(tmp_path: Path) -> None:
 
     assert set(graph.nodes) == {"myapp", "myapp.api", "myapp.db"}
     assert graph.has_edge("myapp.api", "myapp.db")
+
+
+def test_poetry_file_glob_include_discovers_package_modules(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app" / "a.py").write_text("from app import b\n", encoding="utf-8")
+    (root / "app" / "b.py").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        '[tool.poetry]\nname = "app"\npackages = [{ include = "app/**/*.py" }]\n',
+        encoding="utf-8",
+    )
+
+    assert resolve_packages(root) == ["app"]
+    graph = build_import_graph(root)
+    assert set(graph.nodes) == {"app", "app.a", "app.b"}
+
+
+def test_poetry_root_glob_leaves_scope_unrestricted(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app" / "a.py").write_text("from app import b\n", encoding="utf-8")
+    (root / "app" / "b.py").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        '[tool.poetry]\nname = "app"\npackages = [{ include = "**/*.py" }]\n',
+        encoding="utf-8",
+    )
+
+    assert resolve_packages(root) == []
+    graph = build_import_graph(root)
+    assert set(graph.nodes) == {"app", "app.a", "app.b"}
+    assert graph.has_edge("app.a", "app.b")
 
 
 def test_setuptools_find_without_include_scans_namespace_packages(
