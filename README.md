@@ -142,6 +142,7 @@ You can also start from generated rules:
 - `archetype init . --infer` writes rules from [the structure your code already has](docs/rules.md#inferring-rules-from-your-code).
 - `archetype add --list` shows [templates](docs/templates.md) for Django, FastAPI, Flask, Celery and common architecture styles.
 - [Presets](docs/presets.md) enforce a whole style in one line of `architecture.py`.
+- `archetype ai interview` turns written policy into rules, using your own model endpoint. It is off by default and installed with `pip install "archetype-py[ai]"`. `--ai-draft` sends your policy text and architecture files to the endpoint you configure; see [AI setup and interview](docs/usage.md#ai-setup-and-interview-opt-in).
 
 If your code already breaks some rules, record today's violations once and fail only on new ones:
 
@@ -205,7 +206,7 @@ Archetype needs two inputs, both already in your project:
 | `architecture.py` | Yes | Your rules, at the root of the folder you check |
 | `archetype.toml`, or `[tool.archetype]` in `pyproject.toml` | No | Default settings |
 
-There are no datasets to download, and no environment variables, accounts or API keys to set. An example `archetype.toml`, where every setting is optional:
+There are no datasets to download, and no environment variables, accounts or API keys to set. Only the optional, opt-in `archetype ai` commands make network requests; `archetype check` never does. An example `archetype.toml`, where every setting is optional:
 
 ```toml
 packages = ["myapp"]                   # default: auto-detected
